@@ -1,0 +1,16 @@
+[package]
+name = "siege-sim"
+description = "Siege's deterministic simulation: the field, siege engines, structures and the rules, on physics-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+physics-engine.workspace = true
+hash-kernels.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
