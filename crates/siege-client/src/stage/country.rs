@@ -26,7 +26,7 @@ pub fn build(world: &mut World, palette: &Palette, siege: &Siege) {
     let height = |x: f32, z: f32| {
         let far = (Vec2::new(x - middle.x, z - middle.z).length() - FLAT).max(0.0);
         let rise = (far / 160.0).min(1.0);
-        rise * rise * (16.0 + 12.0 * noise(x, z, 130.0)) + rise * 2.0 * noise(x, z, 40.0)
+        rise * rise * (36.0 + 17.0 * noise(x, z, 130.0)) + rise * 2.0 * noise(x, z, 40.0)
     };
     let mut ground = Shaper::new(7.0);
     #[allow(clippy::cast_precision_loss)]

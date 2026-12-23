@@ -1,10 +1,11 @@
-// Opens the built page (or --url) in headless Chromium, turns a setting with the keyboard and one
-// with the mouse, looses a stone and waits for it to come down, then saves pictures.
+// Opens the built page (or --url) in headless Chromium, aims with the mouse and the keyboard,
+// looses a stone and waits for it to come down, then saves pictures.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2]
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
-// with its software renderer, so this shows that the page loads, draws and plays, not how fast.
+// with its software renderer, a second or more a frame: this takes some minutes and shows that the
+// page loads, draws and plays, not how fast.
 import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -76,14 +77,15 @@ try {
     for (let i = 0; i < times; i++) await page.keyboard.press(key, { delay: 20 });
     console.log(name, JSON.stringify((await until(name, () => true)).settings));
   };
-  await turn("heading", "ArrowRight", 4);
+  // The heading's + button.
+  for (let i = 0; i < 4; i++) await page.mouse.click(229, 333, { delay: 20 });
   await page.keyboard.press("ArrowDown");
   await turn("counterweight", "ArrowRight", 20);
   await page.keyboard.press("ArrowDown");
   await turn("sling", "ArrowLeft", 10);
   const aimed = await until("the settings", (s) => s.settings.Heading === 2 && s.settings.Counterweight === 12 && Math.abs(s.settings.Sling - 5) < 0.01);
   if (JSON.stringify(aimed.settings) === JSON.stringify(settings)) throw new Error("no setting turned");
-  await page.keyboard.press("Space");
+  await page.mouse.click(133, 497);
   await until("the loosing", (s) => s.shots === 1);
   const from = await state();
   const clock = Date.now();
