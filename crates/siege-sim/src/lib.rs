@@ -1,0 +1,31 @@
+//! Siege's simulation: a field of rigid pieces, the siege engines that shoot at them, the
+//! structures they stand in and the rules of a siege. It draws nothing and reads no input: a
+//! client sends [`Command`]s, calls [`Siege::tick`] 60 times a second and draws
+//! [`Field::pieces`].
+//!
+//! Units are metres, kilograms and seconds; Y is up. Heading 0 looks along −Z, and a positive
+//! heading turns right as seen from above.
+
+pub mod breach;
+pub mod engine;
+pub mod field;
+mod hash;
+pub mod material;
+pub mod math;
+pub mod scenario;
+pub mod siege;
+pub mod structure;
+
+pub use engine::{Engine, EngineState, Setting};
+pub use field::{Event, Field, Form, Piece, PieceId, Pose, Role};
+pub use material::Material;
+pub use math::{Quaternion, Vector};
+pub use scenario::Scenario;
+pub use siege::{Command, Outcome, Shot, Siege, WonBy};
+pub use structure::{Block, Blueprint, Passage};
+
+/// Simulation ticks per second.
+pub const TICK_HZ: u16 = 60;
+
+/// Seconds per tick.
+pub const TICK: f32 = 1.0 / TICK_HZ as f32;

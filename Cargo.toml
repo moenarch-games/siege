@@ -1,0 +1,31 @@
+[workspace]
+members = ["crates/siege-sim"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+siege-sim = { path = "crates/siege-sim" }
+physics-engine = { git = "https://github.com/moritzbrantner/physics-engine", rev = "aa0510adcf41d6734be386795e2c451deb66b801" }
+hash-kernels = { git = "https://github.com/moritzbrantner/rust-kernels", branch = "main" }
+# The simulation's transcendental functions: pure Rust, so native and `wasm32` compute them alike.
+libm = "0.2.16"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# The simulation's time is spent inside the physics step.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
