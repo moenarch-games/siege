@@ -41,6 +41,8 @@ pub struct Shot {
     pub path: Vec<Vector>,
     /// It has come down.
     pub landed: bool,
+    /// The tick it was loosed in, or once it has landed the tick it landed in.
+    pub since: u64,
     /// Blocks broken since it was loosed.
     pub broken: u32,
 }
@@ -176,6 +178,7 @@ impl Siege {
                             stone,
                             path: Vec::new(),
                             landed: false,
+                            since: self.tick,
                             broken: 0,
                         });
                     }
@@ -214,6 +217,9 @@ impl Siege {
             Event::Struck { at, .. } => (*at - position).length() < 1.5,
             _ => false,
         });
+        if shot.landed {
+            shot.since = self.tick;
+        }
     }
 
     fn judge(&mut self) {

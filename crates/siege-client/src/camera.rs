@@ -1,0 +1,209 @@
+//! The elevated free camera: it looks down at a point on the field, turns around it, comes
+//! closer and moves over the ground.
+
+use render_engine::glam::{Vec2, Vec3};
+use siege_sim::Siege;
+
+use crate::stage::vec3;
+
+/// Vertical field of view (radians).
+pub const FOV_Y: f32 = 0.72;
+/// How steeply the camera may look down.
+const PITCH: (f32, f32) = (0.12, 1.45);
+const DISTANCE: (f32, f32) = (9.0, 190.0);
+/// How far from the middle of the field the camera may look.
+const LEASH: f32 = 150.0;
+/// How quickly the camera catches up with where it is sent (per second).
+const EASE: f32 = 9.0;
+
+/// Places to look from, by key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// Over the engine to the wall.
+    Field,
+    Engine,
+    Wall,
+    /// With the stone.
+    Stone,
+}
+
+impl View {
+    pub const ALL: [Self; 4] = [Self::Field, Self::Engine, Self::Wall, Self::Stone];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Field => "Field",
+            Self::Engine => "Engine",
+            Self::Wall => "Wall",
+            Self::Stone => "Stone",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|view| view.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// What the camera looks at and from where: `yaw` 0 looks along −Z, more turns right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Aim {
+    focus: Vec3,
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+}
+
+impl Aim {
+    fn forward(&self) -> Vec3 {
+        let (sin, cos) = self.pitch.sin_cos();
+        Vec3::new(self.yaw.sin() * cos, -sin, -self.yaw.cos() * cos)
+    }
+}
+
+pub struct Camera {
+    aim: Aim,
+    /// Where it is, on its way to `aim`.
+    shown: Aim,
+    /// The view it follows until the player takes over.
+    view: Option<View>,
+}
+
+impl Camera {
+    pub fn new(siege: &Siege) -> Self {
+        let aim = preset(View::Field, siege);
+        Self {
+            aim,
+            shown: aim,
+            view: Some(View::Field),
+        }
+    }
+
+    pub fn view(&self) -> Option<View> {
+        self.view
+    }
+
+    pub fn look(&mut self, view: View, siege: &Siege) {
+        self.aim = preset(view, siege);
+        // The short way round.
+        let turn = std::f32::consts::TAU;
+        self.shown.yaw -= ((self.shown.yaw - self.aim.yaw) / turn).round() * turn;
+        self.view = Some(view);
+    }
+
+    /// Turns around the point it looks at (radians); a positive `yaw` turns right.
+    pub fn orbit(&mut self, yaw: f32, pitch: f32) {
+        self.aim.yaw += yaw;
+        self.aim.pitch = (self.aim.pitch + pitch).clamp(PITCH.0, PITCH.1);
+        if self.view != Some(View::Stone) {
+            self.view = None;
+        }
+    }
+
+    /// Moves over the ground: `right` and `ahead` in metres as the camera sees them.
+    pub fn pan(&mut self, right: f32, ahead: f32) {
+        let (sin, cos) = self.aim.yaw.sin_cos();
+        let by = Vec3::new(right * cos + ahead * sin, 0.0, right * sin - ahead * cos);
+        let to = self.aim.focus + by;
+        let flat = Vec2::new(to.x, to.z).clamp_length_max(LEASH);
+        self.aim.focus = Vec3::new(flat.x, self.aim.focus.y, flat.y);
+        self.view = None;
+    }
+
+    /// Comes closer by `factor` below 1 or backs away.
+    pub fn zoom(&mut self, factor: f32) {
+        self.aim.distance = (self.aim.distance * factor).clamp(DISTANCE.0, DISTANCE.1);
+    }
+
+    /// Metres on the ground under a pixel, in a frame `height` pixels high.
+    pub fn metres_per_pixel(&self, height: f32) -> f32 {
+        2.0 * self.aim.distance * (FOV_Y / 2.0).tan() / height.max(1.0)
+    }
+
+    pub fn distance(&self) -> f32 {
+        self.aim.distance
+    }
+
+    /// Follows a stone at `stone`, where the view asks for it, and eases towards its aim.
+    pub fn tick(&mut self, seconds: f32, stone: Option<Vec3>) {
+        if self.view == Some(View::Stone)
+            && let Some(at) = stone
+        {
+            self.aim.focus = at.max(Vec3::new(f32::MIN, 0.5, f32::MIN));
+        }
+        let share = 1.0 - (-EASE * seconds).exp();
+        let (from, to) = (&mut self.shown, &self.aim);
+        from.focus = from.focus.lerp(to.focus, share);
+        from.yaw += (to.yaw - from.yaw) * share;
+        from.pitch += (to.pitch - from.pitch) * share;
+        from.distance += (to.distance - from.distance) * share;
+    }
+
+    /// The eye and the way it looks; never under the ground.
+    pub fn eye(&self) -> (Vec3, Vec3) {
+        let forward = self.shown.forward();
+        let mut eye = self.shown.focus - forward * self.shown.distance;
+        eye.y = eye.y.max(0.8);
+        (eye, forward)
+    }
+
+    pub fn right(&self) -> Vec3 {
+        Vec3::new(self.shown.yaw.cos(), 0.0, self.shown.yaw.sin())
+    }
+}
+
+fn preset(view: View, siege: &Siege) -> Aim {
+    let engine = vec3(siege.scenario().engine_foot);
+    let wall = siege
+        .scenario()
+        .structure
+        .passage
+        .map_or(Vec3::ZERO, |passage| vec3(passage.centre));
+    let far = wall.distance(engine);
+    match view {
+        View::Field => Aim {
+            focus: engine.lerp(wall, 0.52) - Vec3::X * 3.0,
+            yaw: 0.22,
+            pitch: 0.36,
+            distance: far * 0.98,
+        },
+        View::Engine => Aim {
+            focus: engine + Vec3::Y * 3.0,
+            yaw: -0.95,
+            pitch: 0.3,
+            distance: 27.0,
+        },
+        View::Wall => Aim {
+            focus: wall + Vec3::Y * 1.5,
+            yaw: -0.45,
+            pitch: 0.45,
+            distance: 31.0,
+        },
+        View::Stone => Aim {
+            focus: engine + Vec3::Y * 2.0,
+            yaw: -0.5,
+            pitch: 0.32,
+            distance: 26.0,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use siege_sim::Scenario;
+
+    #[test]
+    fn panning_goes_the_way_the_camera_looks() {
+        let mut camera = Camera::new(&Siege::new(Scenario::first_breach()));
+        for _ in 0..4 {
+            camera.orbit(0.7, 0.0);
+            let before = camera.aim.focus;
+            camera.pan(0.0, 5.0);
+            let moved = camera.aim.focus - before;
+            let ahead = camera.aim.forward().with_y(0.0).normalize();
+            assert!((moved - ahead * 5.0).length() < 1e-3);
+        }
+    }
+}

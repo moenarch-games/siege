@@ -1,0 +1,475 @@
+//! A siege being played: the simulation at its fixed rate, the player's input as its commands,
+//! and the frame that shows it. It knows no window; [`crate::app`] and the offscreen run feed it.
+
+use crate::audio::Sounds;
+use crate::camera::{Camera, FOV_Y, View};
+use crate::controls::{self, Controls};
+use crate::effects::Effects;
+use crate::gpu::Gpu;
+use crate::hud::{Button, Hud, Shown};
+use crate::script::Script;
+use crate::stage::{Motion, Stage, vec3};
+use render_engine::glam::{Vec2, Vec3};
+use render_engine::grading::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+use render_engine::scene::{
+    Ambient, Camera as Lens, Fog, FogFalloff, Scene, ShadowFilter, ShadowMapSizes, Sky, Sun,
+    SunShadows, Tonemapping,
+};
+use siege_sim::{Command, Outcome, Scenario, Siege, TICK};
+
+/// A slow frame plays at most so many ticks: the siege slows down instead of falling behind.
+const MOST_TICKS: u32 = 4;
+/// Particles catch up by at most so many ticks a frame.
+const MOST_PARTICLE_STEPS: u32 = 120;
+/// A held button or key turns its setting again after this long, and then this often (seconds).
+const HOLD: f32 = 0.35;
+const REPEAT: f32 = 0.06;
+/// Keys move the camera by this share of its distance, and turn it by so many radians, a second.
+const PAN: f32 = 0.75;
+const TURN: f32 = 1.5;
+const ZOOM: f32 = 1.4;
+/// Dragging turns the camera by this many radians per layout pixel.
+const ORBIT: f32 = 0.006;
+/// The last ticks in which a stone is looked at after it came down, before the camera stays.
+const LINGER: u64 = 150;
+
+/// What a held pointer does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drag {
+    Orbit,
+    Pan,
+}
+
+/// A setting being turned: which way, and when it turns again.
+struct Turning {
+    setting: usize,
+    steps: i16,
+    again: f32,
+}
+
+pub struct Game {
+    siege: Siege,
+    script: Script,
+    commands: Vec<Command>,
+    /// Time not yet played (seconds), and the time shown.
+    owed: f32,
+    seconds: f32,
+    motion: Motion,
+    stage: Stage,
+    effects: Effects,
+    sounds: Option<Sounds>,
+    camera: Camera,
+    controls: Controls,
+    hud: Hud,
+    selected: usize,
+    turning: Option<Turning>,
+    pointer: Vec2,
+    /// Physical pixels per layout pixel.
+    density: f32,
+    whole: f32,
+    ended: bool,
+    /// Ticks the particles have not seen yet.
+    particle_steps: u32,
+}
+
+impl Game {
+    /// Sets the first siege up in `gpu`'s world.
+    pub fn new(gpu: &mut Gpu, sounds: Option<Sounds>, script: Script) -> Self {
+        let siege = Siege::new(Scenario::first_breach());
+        let stage = Stage::new(&mut gpu.world, &siege);
+        let effects = Effects::new(gpu);
+        gpu.set_grading(grading());
+        let mut motion = Motion::default();
+        motion.read(&siege);
+        Self {
+            whole: siege.breach().map_or(1.0, |breach| breach.height),
+            camera: Camera::new(&siege),
+            siege,
+            script,
+            commands: Vec::new(),
+            owed: 0.0,
+            seconds: 0.0,
+            motion,
+            stage,
+            effects,
+            sounds,
+            controls: Controls::new(),
+            hud: Hud::default(),
+            selected: 0,
+            turning: None,
+            pointer: Vec2::ZERO,
+            density: 1.0,
+            ended: false,
+            particle_steps: 0,
+        }
+    }
+
+    pub fn controls(&mut self) -> &mut Controls {
+        &mut self.controls
+    }
+
+    pub fn set_density(&mut self, density: f32) {
+        self.density = density;
+    }
+
+    /// A user gesture happened: the browser lets sound start.
+    pub fn unlock_sound(&mut self) {
+        if let Some(sounds) = &mut self.sounds {
+            sounds.unlock();
+        }
+    }
+
+    pub fn look(&mut self, view: View) {
+        self.camera.look(view, &self.siege);
+    }
+
+    pub fn point(&mut self, at: Vec2) {
+        self.pointer = at;
+    }
+
+    /// The pointer went down at `at`; whether the HUD took it.
+    pub fn press(&mut self, world: &mut render_engine::world::World, at: Vec2) -> bool {
+        self.pointer = at;
+        let Some(button) = self.hud.button(at) else {
+            return false;
+        };
+        self.push(world, button);
+        true
+    }
+
+    pub fn release(&mut self) {
+        self.turning = None;
+    }
+
+    pub fn drag(&mut self, how: Drag, by: Vec2, frame: Vec2) {
+        match how {
+            Drag::Orbit => {
+                let by = by * (ORBIT / self.density);
+                self.camera.orbit(by.x, by.y);
+            }
+            // The ground stays under the pointer.
+            Drag::Pan => {
+                let metres = self.camera.metres_per_pixel(frame.y);
+                self.camera.pan(-by.x * metres, by.y * metres * 1.6);
+            }
+        }
+    }
+
+    /// Zooms by wheel notches or a pinch: positive comes closer.
+    pub fn zoom(&mut self, notches: f32) {
+        self.camera.zoom(0.88f32.powf(notches));
+    }
+
+    fn push(&mut self, world: &mut render_engine::world::World, button: Button) {
+        match button {
+            Button::Turn(setting, steps) => {
+                self.selected = setting;
+                self.turn(setting, steps);
+                self.turning = Some(Turning {
+                    setting,
+                    steps,
+                    again: HOLD,
+                });
+            }
+            Button::Select(setting) => {
+                if setting < self.siege.engine().settings().len() {
+                    self.selected = setting;
+                }
+            }
+            Button::Loose => self.commands.push(Command::Loose),
+            Button::Restart => self.restart(world),
+            Button::Look(view) => self.look(view),
+            Button::Sound => {
+                if let Some(sounds) = &mut self.sounds {
+                    sounds.toggle();
+                }
+            }
+        }
+    }
+
+    fn turn(&mut self, setting: usize, steps: i16) {
+        self.commands.push(Command::Adjust { setting, steps });
+        let now = self.now_ms();
+        if let Some(sounds) = &mut self.sounds {
+            sounds.cue("engine.adjusted", None, now);
+        }
+    }
+
+    /// Sets the siege up again; the engine keeps its settings.
+    fn restart(&mut self, world: &mut render_engine::world::World) {
+        let kept: Vec<f32> = self
+            .siege
+            .engine()
+            .settings()
+            .iter()
+            .map(|s| s.value)
+            .collect();
+        self.siege = Siege::new(self.siege.scenario().clone());
+        self.commands.clear();
+        for (index, (value, setting)) in kept.iter().zip(self.siege.engine().settings()).enumerate()
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            let steps = ((value - setting.value) / setting.step).round() as i16;
+            self.commands.push(Command::Adjust {
+                setting: index,
+                steps,
+            });
+        }
+        self.stage.clear(world);
+        self.motion = Motion::default();
+        self.motion.read(&self.siege);
+        self.ended = false;
+        if self.camera.view() == Some(View::Stone) {
+            self.look(View::Stone);
+        }
+    }
+
+    fn now_ms(&self) -> f64 {
+        f64::from(self.seconds) * 1000.0
+    }
+
+    fn take_input(&mut self, world: &mut render_engine::world::World, seconds: f32) {
+        for action in self.controls.take_pressed() {
+            let settings = self.siege.engine().settings().len();
+            match action.as_str() {
+                controls::LOOSE => self.push(world, Button::Loose),
+                controls::RESTART => self.push(world, Button::Restart),
+                controls::SOUND => self.push(world, Button::Sound),
+                controls::NEXT_SETTING => self.selected = (self.selected + 1) % settings,
+                controls::PREVIOUS_SETTING => {
+                    self.selected = (self.selected + settings - 1) % settings;
+                }
+                controls::MORE => self.push(world, Button::Turn(self.selected, 1)),
+                controls::LESS => self.push(world, Button::Turn(self.selected, -1)),
+                other => {
+                    if let Some(index) = controls::VIEWS.iter().position(|view| *view == other) {
+                        self.look(View::ALL[index]);
+                    }
+                }
+            }
+        }
+        let axis = |less, more| self.controls.axis(less, more);
+        let pan = self.camera.distance() * PAN * seconds;
+        let (right, ahead) = (
+            axis(controls::PAN_LEFT, controls::PAN_RIGHT) * pan,
+            axis(controls::PAN_BACK, controls::PAN_AHEAD) * pan,
+        );
+        let turn = axis(controls::TURN_LEFT, controls::TURN_RIGHT) * TURN * seconds;
+        let zoom = axis(controls::ZOOM_OUT, controls::ZOOM_IN) * ZOOM * seconds;
+        if right != 0.0 || ahead != 0.0 {
+            self.camera.pan(right, ahead);
+        }
+        if turn != 0.0 {
+            self.camera.orbit(turn, 0.0);
+        }
+        if zoom != 0.0 {
+            self.camera.zoom((-zoom).exp());
+        }
+        if let Some(turning) = &mut self.turning {
+            turning.again -= seconds;
+            if turning.again <= 0.0 {
+                turning.again += REPEAT;
+                let (setting, steps) = (turning.setting, turning.steps);
+                self.turn(setting, steps);
+            }
+        }
+    }
+
+    /// Lets a held key's turning go with the key.
+    pub fn key_released(&mut self) {
+        if self.controls.axis(controls::LESS, controls::MORE) == 0.0 {
+            self.turning = None;
+        }
+    }
+
+    fn tick(&mut self, gpu: &mut Gpu) {
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.extend(self.script.next(&self.siege));
+        self.siege.tick(&commands);
+        self.motion.read(&self.siege);
+        self.effects.tick(gpu, self.siege.events());
+        let now = self.now_ms();
+        if let Some(sounds) = &mut self.sounds {
+            sounds.tick(self.siege.events(), now);
+        }
+        if !self.ended && self.siege.outcome() != Outcome::Playing {
+            self.ended = true;
+            let kind = match self.siege.outcome() {
+                Outcome::Won(_) => "siege.won",
+                _ => "siege.lost",
+            };
+            if let Some(sounds) = &mut self.sounds {
+                sounds.cue(kind, None, now);
+            }
+        }
+    }
+
+    /// Where the stone to watch is: in the engine, in the air, or a while where it came down.
+    fn watched(&self) -> Option<Vec3> {
+        let engine = self.siege.engine();
+        let shot = self.siege.shots().last();
+        let at = |id| self.siege.field().pose(id).map(|pose| vec3(pose.position));
+        match shot {
+            Some(shot) if engine.loaded() != Some(shot.stone) => {
+                let down = shot.landed.then(|| shot.path.last().copied()).flatten();
+                if let Some(down) = down {
+                    let since = self.siege.ticks().saturating_sub(shot.since);
+                    if since > LINGER && engine.loaded().is_some() {
+                        return None;
+                    }
+                    return Some(vec3(down));
+                }
+                at(shot.stone)
+            }
+            _ => engine.loaded().and_then(at),
+        }
+    }
+
+    /// Plays `seconds`: the ticks that fit into them.
+    pub fn play(&mut self, gpu: &mut Gpu, seconds: f32) {
+        self.take_input(&mut gpu.world, seconds);
+        self.owed += seconds;
+        self.seconds += seconds;
+        let mut ticks = 0;
+        while self.owed >= TICK {
+            if ticks == MOST_TICKS {
+                self.owed = 0.0;
+                break;
+            }
+            self.owed -= TICK;
+            self.tick(gpu);
+            ticks += 1;
+        }
+        self.particle_steps = (self.particle_steps + ticks).min(MOST_PARTICLE_STEPS);
+        self.camera.tick(seconds, self.watched());
+    }
+
+    /// Draws the siege as it is.
+    ///
+    /// # Errors
+    ///
+    /// If the GPU fails.
+    pub fn draw(&mut self, gpu: &mut Gpu) -> Result<(), String> {
+        let share = (self.owed / TICK).clamp(0.0, 1.0);
+        self.stage.show(
+            &mut gpu.world,
+            &self.siege,
+            &self.motion,
+            share,
+            self.seconds,
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let size = Vec2::new(gpu.size().0 as f32, gpu.size().1 as f32);
+        self.hud.lay_out(
+            &Shown {
+                siege: &self.siege,
+                selected: self.selected,
+                pointer: self.pointer,
+                view: self.camera.view(),
+                sound: self.sounds.as_ref().is_some_and(Sounds::on),
+                whole: self.whole,
+            },
+            size,
+            self.density,
+        );
+        let (eye, forward) = self.camera.eye();
+        if let Some(sounds) = &mut self.sounds {
+            sounds.pump(eye, self.camera.right());
+        }
+        let mut scene = scene(eye, forward);
+        let steps = std::mem::take(&mut self.particle_steps);
+        gpu.render(&mut scene, self.hud.items(), steps)
+    }
+
+    /// What the page and its checks can read (`window.siege`).
+    pub fn state(&self, renderer: &str) -> String {
+        let siege = &self.siege;
+        let (outcome, by) = match siege.outcome() {
+            Outcome::Playing => ("playing", None),
+            Outcome::Won(by) => ("won", Some(format!("{by:?}"))),
+            Outcome::Lost => ("lost", None),
+        };
+        let settings: serde_json::Map<String, serde_json::Value> = siege
+            .engine()
+            .settings()
+            .iter()
+            .map(|s| (s.name.to_owned(), s.value.into()))
+            .collect();
+        serde_json::json!({
+            "renderer": renderer,
+            "ticks": siege.ticks(),
+            "stones": siege.stones(),
+            "shots": siege.shots().len(),
+            "broken": siege.shots().iter().map(|shot| shot.broken).sum::<u32>(),
+            "wall": siege.breach().map(|breach| breach.height),
+            "engine": format!("{:?}", siege.engine().state()),
+            "settings": settings,
+            "outcome": outcome,
+            "by": by,
+        })
+        .to_string()
+    }
+}
+
+fn grading() -> ColorGrading {
+    let section = ColorGradingSection {
+        saturation: 1.12,
+        contrast: 1.0,
+        ..ColorGradingSection::default()
+    };
+    ColorGrading::with_identical_sections(
+        ColorGradingGlobal {
+            temperature: 0.0,
+            ..ColorGradingGlobal::default()
+        },
+        section,
+    )
+}
+
+/// The light of the field: a clear afternoon, the sun behind the engine's left shoulder, so the
+/// wall's face is lit and its joints cast shadows.
+fn scene(eye: Vec3, forward: Vec3) -> Scene {
+    Scene {
+        camera: Lens {
+            eye,
+            target: eye + forward,
+            fov_y: FOV_Y,
+            near: 0.3,
+            ev100: 12.4,
+            shadow_filter: ShadowFilter::Gaussian,
+            tonemapping: Tonemapping::AcesFitted,
+        },
+        clear_color: Vec3::new(0.45, 0.6, 0.85),
+        sun: Some(Sun {
+            direction: Vec3::new(0.62, -0.72, -0.48).normalize(),
+            color: Vec3::new(1.0, 0.90, 0.74),
+            illuminance: 34_000.0,
+            shadows: Some(SunShadows {
+                first_cascade_far_bound: 28.0,
+                max_distance: 260.0,
+                min_caster_texels: 1.0,
+                ..SunShadows::default()
+            }),
+        }),
+        moon: None,
+        sky: Some(Sky::default()),
+        point_lights: Vec::new(),
+        spot_lights: Vec::new(),
+        shadow_maps: ShadowMapSizes::default(),
+        ambient: Ambient {
+            color: Vec3::new(0.68, 0.82, 1.0),
+            brightness: 3_200.0,
+        },
+        environment: None,
+        fog: Some(Fog {
+            color: Vec3::new(0.52, 0.64, 0.82).extend(0.55),
+            falloff: FogFalloff::Linear {
+                start: 120.0,
+                end: 520.0,
+            },
+            ..Fog::default()
+        }),
+        overlay: Vec::new(),
+        time: 0.0,
+    }
+}

@@ -8,7 +8,7 @@ use crate::structure::Passage;
 /// A breach is this wide (metres)…
 pub const WIDTH: f32 = 2.4;
 /// …and its stones and rubble are no higher than this: men can climb over it.
-pub const CLIMBABLE: f32 = 1.6;
+pub const CLIMBABLE: f32 = 1.9;
 /// The wall is read in columns this wide.
 const COLUMN: f32 = 0.3;
 

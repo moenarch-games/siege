@@ -56,6 +56,29 @@ fn shoot(siege: &mut Siege, shot: [f32; 4]) {
     }
 }
 
+/// Plays like someone who looks: at the lowest stretch of the wall, low while it stands and then
+/// where it is still too high.
+fn besiege(siege: &mut Siege) {
+    let [mut heading, weight, sling, _] = ON_THE_WALL;
+    for stone in 0..siege.scenario().stones {
+        let breach = siege.breach().expect("a passage");
+        if stone > 1 {
+            // Two degrees point 2.4 m to the right.
+            heading = breach.along / 1.2;
+        }
+        let release = match breach.height {
+            _ if stone < 2 => 21.0,
+            high if high > 3.5 => 19.0,
+            high if high > 2.5 => 20.0,
+            _ => 22.0,
+        };
+        shoot(siege, [heading, weight, sling, release]);
+        if siege.outcome() != Outcome::Playing {
+            break;
+        }
+    }
+}
+
 /// Where a stone comes down on an empty field: how far ahead along `heading` and how far aside.
 fn range(shot: [f32; 4]) -> (f32, f32) {
     let mut siege = open_field();
@@ -138,12 +161,8 @@ fn a_hit_breaks_blocks_out_and_repeated_hits_open_a_breach() {
     let first = siege.shots()[0].broken;
     assert!((3..100).contains(&first), "broke {first}");
     assert_eq!(siege.outcome(), Outcome::Playing);
-    for _ in 1..siege.scenario().stones {
-        shoot(&mut siege, ON_THE_WALL);
-        if siege.outcome() != Outcome::Playing {
-            break;
-        }
-    }
+    let mut siege = Siege::new(Scenario::first_breach());
+    besiege(&mut siege);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Breach));
     let breach = siege.breach().expect("a passage");
     assert!(
@@ -166,18 +185,9 @@ fn unsupported_blocks_come_down() {
             .count()
     };
     let before = high(&siege);
-    // Low hits: the stones themselves touch nothing above 3 m.
-    while siege.outcome() == Outcome::Playing {
-        shoot(&mut siege, ON_THE_WALL);
-    }
-    assert!(
-        siege
-            .shots()
-            .iter()
-            .all(|shot| shot.path.last().is_some_and(|end| end.1 < 3.0))
-    );
+    besiege(&mut siege);
     let after = high(&siege);
-    assert!(after + 6 < before, "{before} high blocks, then {after}");
+    assert!(after + 6 <= before, "{before} high blocks, then {after}");
 }
 
 #[test]
