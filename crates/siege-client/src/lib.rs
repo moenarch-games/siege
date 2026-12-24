@@ -10,6 +10,7 @@ mod effects;
 mod game;
 mod gpu;
 mod hud;
+mod kit;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 mod script;
@@ -32,7 +33,7 @@ use winit::event_loop::EventLoop;
 /// If the platform has no event loop.
 pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
-    let shots = match offscreen::Args::parse(std::env::args().skip(1)) {
+    let (shots, seed) = match offscreen::Args::parse(std::env::args().skip(1)) {
         Ok(args) if args.frames.is_some() => {
             if let Err(error) = offscreen::run(&args) {
                 fail(&error);
@@ -40,7 +41,7 @@ pub fn run() {
             }
             return;
         }
-        Ok(args) => args.shots,
+        Ok(args) => (args.shots, args.seed.unwrap_or_else(any_seed)),
         Err(error) => {
             fail(&error);
             std::process::exit(2);
@@ -51,11 +52,17 @@ pub fn run() {
         log(&error);
         Script::default()
     });
+    #[cfg(target_arch = "wasm32")]
+    let seed = web::query("seed")
+        .and_then(|seed| seed.parse().ok())
+        .unwrap_or_else(any_seed);
+    #[cfg(target_arch = "wasm32")]
+    web::remember(seed);
     let event_loop = EventLoop::<app::GpuReady>::with_user_event()
         .build()
         .expect("an event loop");
     #[allow(unused_mut)]
-    let mut app = app::App::new(event_loop.create_proxy(), shots);
+    let mut app = app::App::new(event_loop.create_proxy(), shots, seed);
     #[cfg(not(target_arch = "wasm32"))]
     if let Err(error) = event_loop.run_app(&mut app) {
         fail(&error.to_string());
@@ -65,6 +72,17 @@ pub fn run() {
         use winit::platform::web::EventLoopExtWebSys;
         event_loop.spawn_app(app);
     }
+}
+
+/// A seed from the clock, for a player who asks for none.
+fn any_seed() -> u32 {
+    let now = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .unwrap_or_default();
+    now.subsec_micros()
+        .wrapping_mul(7)
+        .wrapping_add(u32::try_from(now.as_secs() % 86_400).unwrap_or(0))
+        % 1_000_000
 }
 
 fn log(message: &str) {

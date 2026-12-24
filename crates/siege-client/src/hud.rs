@@ -5,8 +5,10 @@
 use crate::camera::View;
 use crate::ui::{self, CAP_HEIGHT, Item, advance};
 use render_engine::glam::{Vec2, Vec4};
-use siege_sim::breach::CLIMBABLE;
-use siege_sim::{EngineState, Outcome, Setting, Shot, Siege, WonBy};
+use siege_sim::breach::{Breach, CLIMBABLE};
+use siege_sim::math::turn;
+use siege_sim::structure::PassageKind;
+use siege_sim::{EngineState, Outcome, Scenario, Setting, Shot, Siege, WonBy};
 
 /// What a click does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,8 +16,13 @@ pub enum Button {
     /// Turn a setting down or up, for as long as it is held.
     Turn(usize, i16),
     Select(usize),
+    /// Haul the engine this many sides on.
+    Side(isize),
     Loose,
     Restart,
+    NewCastle,
+    /// Type the castle's seed.
+    Seed,
     Look(View),
     Sound,
 }
@@ -35,8 +42,10 @@ pub struct Shown<'a> {
     pub pointer: Vec2,
     pub view: Option<View>,
     pub sound: bool,
-    /// The wall's lowest stretch before the first shot (metres).
-    pub whole: f32,
+    /// The top of every passage before the first shot (metres).
+    pub whole: &'a [f32],
+    /// The seed being typed.
+    pub typed: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -65,6 +74,13 @@ enum Side {
 impl Hud {
     pub fn items(&self) -> &[Item] {
         &self.items
+    }
+
+    /// Every button and its middle, for the page's checks.
+    pub fn buttons(&self) -> impl Iterator<Item = (Button, Vec2)> + '_ {
+        self.regions
+            .iter()
+            .map(|region| (region.button, (region.from + region.to) / 2.0))
     }
 
     /// The button under `at`, topmost first.
@@ -117,6 +133,7 @@ impl Hud {
         // The layout is made for 1280×720 and shrinks on a phone, down to what can be read.
         let room = (size.x / density / 1280.0).min(size.y / density / 720.0);
         self.scale = density * room.clamp(0.62, 1.3);
+        self.castle_panel(shown);
         self.engine_panel(shown, size);
         self.siege_panel(shown, size);
         self.view_buttons(shown, size);
@@ -131,7 +148,7 @@ impl Hud {
         let s = self.scale;
         let settings = shown.siege.engine().settings();
         let (width, row) = (322.0 * s, 46.0 * s);
-        let height = 44.0 * s + row * settings.len() as f32 + 96.0 * s;
+        let height = 84.0 * s + row * settings.len() as f32 + 96.0 * s;
         let at = Vec2::new(16.0 * s, size.y - height - 16.0 * s);
         self.rect(at, Vec2::new(width, height), 8.0, PANEL);
         self.click(at, Vec2::new(width, height), Button::Select(usize::MAX));
@@ -151,7 +168,8 @@ impl Hud {
         let color = if ready { GOLD } else { FADED };
         self.text(doing, Vec2::new(right, title), 14.0, color, Side::Right);
 
-        let mut y = at.y + 44.0 * s;
+        self.side(shown, Vec2::new(left, at.y + 42.0 * s), right);
+        let mut y = at.y + 84.0 * s;
         for (index, setting) in settings.iter().enumerate() {
             let selected = index == shown.selected;
             let line = Vec2::new(at.x + 6.0 * s, y);
@@ -222,6 +240,56 @@ impl Hud {
         self.click(button, button_size, Button::Loose);
     }
 
+    /// Which side the engine stands at, with a button to either hand.
+    fn side(&mut self, shown: &Shown, at: Vec2, right: f32) {
+        let s = self.scale;
+        let siege = shown.siege;
+        let station = siege.scenario().stations[siege.station()];
+        let middle = at.y + 17.0 * s;
+        self.text("Side", Vec2::new(at.x, middle), 15.0, FADED, Side::Left);
+        let knob = Vec2::new(32.0 * s, 32.0 * s);
+        let less = Vec2::new(right - knob.x - 138.0 * s, at.y + s);
+        let more = Vec2::new(right - knob.x, at.y + s);
+        for (label, at, by) in [("‹", less, -1), ("›", more, 1)] {
+            self.push(label, at, knob, false, shown.pointer, Button::Side(by));
+        }
+        let between = Vec2::new((less.x + knob.x + more.x) / 2.0, middle);
+        self.text(station.name, between, 15.0, INK, Side::Middle);
+    }
+
+    /// The castle: its name, what it is built of, and its seed with the way to another.
+    fn castle_panel(&mut self, shown: &Shown) {
+        let s = self.scale;
+        let scenario = shown.siege.scenario();
+        let at = Vec2::splat(16.0 * s);
+        let panel = Vec2::new(250.0 * s, 104.0 * s);
+        self.rect(at, panel, 8.0, PANEL);
+        self.click(at, panel, Button::Select(usize::MAX));
+        let left = at.x + 14.0 * s;
+        let title = Vec2::new(left, at.y + 21.0 * s);
+        self.text(&scenario.name, title, 20.0, INK, Side::Left);
+        let built = Vec2::new(left, at.y + 45.0 * s);
+        self.text(&built_of(scenario), built, 13.0, FADED, Side::Left);
+        let button = Vec2::new(107.0 * s, 30.0 * s);
+        let place = Vec2::new(left, at.y + 63.0 * s);
+        let seed = match (shown.typed, scenario.seed) {
+            (Some(typed), _) => format!("Seed {typed}_"),
+            (None, Some(seed)) => format!("Seed {seed}"),
+            (None, None) => String::new(),
+        };
+        let typing = shown.typed.is_some();
+        self.push(&seed, place, button, typing, shown.pointer, Button::Seed);
+        let place = place + Vec2::new(button.x + 8.0 * s, 0.0);
+        self.push(
+            "N New castle",
+            place,
+            button,
+            false,
+            shown.pointer,
+            Button::NewCastle,
+        );
+    }
+
     fn siege_panel(&mut self, shown: &Shown, size: Vec2) {
         let s = self.scale;
         let siege = shown.siege;
@@ -242,17 +310,34 @@ impl Hud {
             };
             self.rect(place, Vec2::splat(dot), 6.5, color);
         }
-        let Some(breach) = siege.breach() else { return };
+        // The breach nearest to done, or what the engine faces before any is begun.
+        let structure = &siege.scenario().structure;
+        let facing = siege.scenario().stations[siege.station()].passage;
+        let share = |b: &&Breach| b.height / shown.whole[b.passage].max(0.1);
+        let lowest = siege
+            .breaches()
+            .iter()
+            .min_by(|a, b| share(a).total_cmp(&share(b)))
+            .filter(|b| share(b) < 0.97);
+        let Some(breach) = lowest.or(siege.breaches().get(facing)) else {
+            return;
+        };
+        let whole = shown.whole[breach.passage].max(0.1);
+        let what = match structure.passages[breach.passage].kind {
+            PassageKind::Wall => "WALL",
+            PassageKind::Tower => "TOWER",
+            PassageKind::Gate => "GATE",
+        };
         let line = at.y + 51.0 * s;
-        self.text("WALL", Vec2::new(left, line), 14.0, FADED, Side::Left);
+        self.text(what, Vec2::new(left, line), 14.0, FADED, Side::Left);
         let bar = Vec2::new(left + 72.0 * s, line - 5.0 * s);
         let bar_size = Vec2::new(176.0 * s, 10.0 * s);
         self.rect(bar, bar_size, 3.0, Vec4::new(0.12, 0.11, 0.10, 1.0));
-        let share = (breach.height / shown.whole.max(0.1)).clamp(0.0, 1.0);
+        let share = (breach.height / whole).clamp(0.0, 1.0);
         let filled = Vec2::new(bar_size.x * share, bar_size.y);
         self.rect(bar, filled, 3.0, if breach.is_open() { GOLD } else { INK });
         // The mark the wall has to come down to.
-        let mark = bar.x + bar_size.x * CLIMBABLE / shown.whole.max(0.1);
+        let mark = bar.x + bar_size.x * CLIMBABLE / whole;
         let mark = Vec2::new(mark - s, bar.y - 4.0 * s);
         self.rect(mark, Vec2::new(2.0 * s, 18.0 * s), 0.0, EMBER);
         let text = if breach.is_open() {
@@ -299,7 +384,7 @@ impl Hud {
                 },
             ],
             None => [
-                "Open a gap in the wall, or bring the banner down.".to_owned(),
+                "Open a way in anywhere, or bring the banner down.".to_owned(),
                 "Drag to turn, right-drag to move, wheel to zoom".to_owned(),
             ],
         };
@@ -327,7 +412,7 @@ impl Hud {
         let stones = if used == 1 { "stone" } else { "stones" };
         let (title, line, color) = match siege.outcome() {
             Outcome::Won(WonBy::Breach) => (
-                "THE WALL IS BREACHED",
+                "THE CASTLE IS BREACHED",
                 format!("The way in is open after {used} {stones}."),
                 GOLD,
             ),
@@ -336,7 +421,11 @@ impl Hud {
                 format!("The garrison gives up after {used} {stones}."),
                 GOLD,
             ),
-            _ => ("THE WALL HOLDS", "The last stone is spent.".to_owned(), INK),
+            _ => (
+                "THE CASTLE HOLDS",
+                "The last stone is spent.".to_owned(),
+                INK,
+            ),
         };
         let panel = Vec2::new(430.0 * s, 158.0 * s);
         let at = Vec2::new((size.x - panel.x) / 2.0, 104.0 * s).round();
@@ -357,18 +446,37 @@ impl Hud {
             INK,
             Side::Middle,
         );
-        let button = Vec2::new(200.0 * s, 44.0 * s);
-        let place = Vec2::new(middle - button.x / 2.0, at.y + 96.0 * s);
-        let over = shown.pointer.cmpge(place).all() && shown.pointer.cmplt(place + button).all();
-        self.rect(place, button, 6.0, if over { EMBER_LIT } else { EMBER });
-        self.text(
-            "SIEGE AGAIN  ·  R",
-            place + button / 2.0,
-            17.0,
-            Vec4::ONE,
-            Side::Middle,
-        );
-        self.click(place, button, Button::Restart);
+        let button = Vec2::new(188.0 * s, 44.0 * s);
+        for (label, what, side) in [
+            ("AGAIN  ·  R", Button::Restart, -1.0),
+            ("NEW CASTLE  ·  N", Button::NewCastle, 1.0),
+        ] {
+            let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 96.0 * s);
+            let over =
+                shown.pointer.cmpge(place).all() && shown.pointer.cmplt(place + button).all();
+            self.rect(place, button, 6.0, if over { EMBER_LIT } else { EMBER });
+            let centre = place + button / 2.0;
+            self.text(label, centre, 17.0, Vec4::ONE, Side::Middle);
+            self.click(place, button, what);
+        }
+    }
+}
+
+/// What a castle is built of, in a line.
+fn built_of(scenario: &Scenario) -> String {
+    let structure = &scenario.structure;
+    let of = |kind: PassageKind| {
+        let section = structure.passages.iter().position(|p| p.kind == kind)?;
+        // Every passage is a section's; both are listed in the order they were built.
+        let blocks = structure.sections.get(section)?.blocks.clone();
+        Some(structure.blocks[blocks.start].material.name())
+    };
+    let walls = of(PassageKind::Wall).unwrap_or("stone");
+    let towers = of(PassageKind::Tower).unwrap_or(walls);
+    if walls == towers {
+        format!("Built of {walls}")
+    } else {
+        format!("{walls} walls, {towers} towers")
     }
 }
 
@@ -399,10 +507,15 @@ fn hint(setting: &Setting) -> &'static str {
 
 /// Where a stone came down, seen from the engine.
 fn whereabouts(siege: &Siege, shot: &Shot) -> String {
-    let (Some(at), Some(passage)) = (shot.path.last(), siege.scenario().structure.passage) else {
+    let Some(&at) = shot.path.last() else {
         return "lost".to_owned();
     };
-    let off = *at - passage.centre;
+    let structure = &siege.scenario().structure;
+    let station = siege.scenario().stations[siege.station()];
+    let Some(passage) = structure.passages.get(station.passage) else {
+        return "down".to_owned();
+    };
+    let off = turn(-passage.yaw).rotate(at - passage.centre);
     let near = passage.half_depth + 1.5;
     let aside = if off.0.abs() < 0.5 {
         "in the middle".to_owned()
@@ -410,12 +523,12 @@ fn whereabouts(siege: &Siege, shot: &Shot) -> String {
         let side = if off.0 > 0.0 { "right" } else { "left" };
         format!("{:.0} m {side} of the middle", off.0.abs())
     };
-    if off.2 > near {
+    if off.2 > near && off.1 < 1.0 {
         format!("fell {:.0} m short, {aside}", off.2 - passage.half_depth)
     } else if off.2 < -near {
-        format!("flew {:.0} m too far, {aside}", -off.2)
+        format!("flew {:.0} m past the wall, {aside}", -off.2)
     } else {
-        format!("struck {:.1} m up, {aside}", at.1)
+        format!("struck {:.1} m up, {aside}", off.1.max(0.0))
     }
 }
 
@@ -426,7 +539,8 @@ mod tests {
 
     #[test]
     fn every_setting_can_be_turned_at_every_size() {
-        let siege = Siege::new(Scenario::first_breach());
+        let siege = Siege::new(Scenario::castle(1));
+        let whole = vec![5.0; siege.breaches().len()];
         for (size, density) in [
             (Vec2::new(1280.0, 720.0), 1.0),
             (Vec2::new(3840.0, 2160.0), 2.0),
@@ -440,14 +554,21 @@ mod tests {
                     pointer: Vec2::ZERO,
                     view: None,
                     sound: true,
-                    whole: 5.0,
+                    whole: &whole,
+                    typed: None,
                 },
                 size,
                 density,
             );
             for button in (0..siege.engine().settings().len())
                 .flat_map(|i| [Button::Turn(i, 1), Button::Turn(i, -1)])
-                .chain([Button::Loose, Button::Restart])
+                .chain([
+                    Button::Loose,
+                    Button::Restart,
+                    Button::NewCastle,
+                    Button::Seed,
+                ])
+                .chain([Button::Side(1), Button::Side(-1)])
             {
                 let region = hud.regions.iter().find(|r| r.button == button).unwrap();
                 let middle = (region.from + region.to) / 2.0;
@@ -459,7 +580,7 @@ mod tests {
 
     #[test]
     fn the_font_has_every_character_the_hud_uses() {
-        for character in "−+·°×".chars() {
+        for character in "−+·°×‹›ö".chars() {
             assert!(ui::FONT.lookup_glyph_index(character) != 0, "{character}");
         }
     }

@@ -19,22 +19,22 @@ const EASE: f32 = 9.0;
 /// Places to look from, by key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
-    /// Over the engine to the wall.
+    /// Over the engine to the castle.
     Field,
     Engine,
-    Wall,
+    Castle,
     /// With the stone.
     Stone,
 }
 
 impl View {
-    pub const ALL: [Self; 4] = [Self::Field, Self::Engine, Self::Wall, Self::Stone];
+    pub const ALL: [Self; 4] = [Self::Field, Self::Engine, Self::Castle, Self::Stone];
 
     pub const fn name(self) -> &'static str {
         match self {
             Self::Field => "Field",
             Self::Engine => "Engine",
-            Self::Wall => "Wall",
+            Self::Castle => "Castle",
             Self::Stone => "Stone",
         }
     }
@@ -154,35 +154,37 @@ impl Camera {
 }
 
 fn preset(view: View, siege: &Siege) -> Aim {
-    let engine = vec3(siege.scenario().engine_foot);
-    let wall = siege
-        .scenario()
-        .structure
-        .passage
-        .map_or(Vec3::ZERO, |passage| vec3(passage.centre));
-    let far = wall.distance(engine);
+    let scenario = siege.scenario();
+    let station = scenario.stations[siege.station()];
+    let engine = vec3(station.foot);
+    let foot = scenario.structure.mound.as_ref().map_or(0.0, |m| m.height);
+    let castle = Vec3::Y * foot;
+    // Everything is seen from the engine's side.
+    let towards = station.towards;
+    let right = Vec3::new(towards.cos(), 0.0, towards.sin());
+    let far = castle.distance(engine);
     match view {
         View::Field => Aim {
-            focus: engine.lerp(wall, 0.52) - Vec3::X * 3.0,
-            yaw: 0.22,
-            pitch: 0.36,
-            distance: far * 0.98,
+            focus: engine.lerp(castle, 0.62) - right * 3.0,
+            yaw: towards + 0.2,
+            pitch: 0.38,
+            distance: far * 0.86,
         },
         View::Engine => Aim {
             focus: engine + Vec3::Y * 3.0,
-            yaw: -0.95,
+            yaw: towards - 0.95,
             pitch: 0.3,
             distance: 27.0,
         },
-        View::Wall => Aim {
-            focus: wall + Vec3::Y * 1.5,
-            yaw: -0.45,
-            pitch: 0.45,
-            distance: 31.0,
+        View::Castle => Aim {
+            focus: castle + Vec3::Y * 2.0,
+            yaw: towards - 0.45,
+            pitch: 0.55,
+            distance: 58.0,
         },
         View::Stone => Aim {
             focus: engine + Vec3::Y * 2.0,
-            yaw: -0.5,
+            yaw: towards - 0.5,
             pitch: 0.32,
             distance: 26.0,
         },
@@ -196,7 +198,7 @@ mod tests {
 
     #[test]
     fn panning_goes_the_way_the_camera_looks() {
-        let mut camera = Camera::new(&Siege::new(Scenario::first_breach()));
+        let mut camera = Camera::new(&Siege::new(Scenario::practice()));
         for _ in 0..4 {
             camera.orbit(0.7, 0.0);
             let before = camera.aim.focus;

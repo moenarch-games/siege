@@ -1,0 +1,538 @@
+//! Castles from seeds. [`Castle::generate`] draws a plan (the ward's corners, how high and of
+//! what the walls are, the towers, the gate and what stands inside) and has
+//! [`crate::structure`]'s builders stack it. The same seed gives the same castle on every
+//! machine.
+//!
+//! The ward is a polygon on a circle, so any whole number of blocks a side closes: four equal
+//! pairs give a rectangle, anything else an irregular plan. Towers stand on its corners, walls
+//! between them and the gatehouse in the middle of the side that looks along +Z.
+
+use crate::hash::unit;
+use crate::material::Material;
+use crate::math::{Vector, turn};
+use crate::mound::Mound;
+use crate::structure::{
+    Blueprint, Courses, Frame, GAP, GATE_UNITS, PassageKind, Ring, Top, UNIT, hall_extents, side,
+};
+
+/// Blocks in one castle, at most: what a browser loads and draws without trouble. Asleep they
+/// cost the simulation nothing.
+pub const MOST_BLOCKS: usize = 2000;
+/// Blocks that wake together, at most: one structure of a castle.
+pub const MOST_IN_A_SECTION: usize = 340;
+
+/// How far the engine stands from the side it shoots at (metres).
+const RANGE: f32 = 66.0;
+/// Room left between what stands in the ward and the walls around it.
+const YARD: f32 = 1.6;
+/// The square towers beside the gate, in blocks a side.
+const FLANK: u16 = 2;
+
+/// What a castle is built of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style {
+    pub walls: Material,
+    pub towers: Material,
+    pub roofs: Material,
+}
+
+/// A place the engine may stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Station {
+    /// The side of the castle it faces, by the compass (−Z is north).
+    pub name: &'static str,
+    pub foot: Vector,
+    /// The heading that points at that side (radians).
+    pub towards: f32,
+    /// The wall or the gate straight ahead: an index into the passages.
+    pub passage: usize,
+}
+
+/// See the module.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Castle {
+    pub seed: u32,
+    pub name: String,
+    pub style: Style,
+    pub structure: Blueprint,
+    pub stations: Vec<Station>,
+    /// The stones its besieger gets.
+    pub stones: u16,
+}
+
+/// Draws numbers from a seed, one stream after the other.
+struct Draw {
+    seed: u64,
+    stream: u64,
+}
+
+impl Draw {
+    fn next(&mut self) -> f32 {
+        self.stream += 1;
+        unit(self.seed, self.stream)
+    }
+
+    fn chance(&mut self, share: f32) -> bool {
+        self.next() < share
+    }
+
+    /// A whole number from `least` to `most`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn between(&mut self, least: u16, most: u16) -> u16 {
+        least + (self.next() * f32::from(most - least + 1)) as u16
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        #[allow(clippy::cast_possible_truncation)]
+        let index = self.between(0, from.len() as u16 - 1);
+        from[usize::from(index)]
+    }
+}
+
+/// The towers on the corners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Corner {
+    Square(u16),
+    Round(Ring),
+}
+
+impl Corner {
+    /// From its middle to where a wall may begin.
+    fn reach(self) -> f32 {
+        match self {
+            Self::Square(blocks) => side(blocks) / 2.0,
+            Self::Round(ring) => ring.reach(),
+        }
+    }
+}
+
+/// What stands in the ward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Inner {
+    Keep(u16),
+    Hall,
+}
+
+impl Inner {
+    fn extents(self) -> (f32, f32) {
+        match self {
+            Self::Keep(blocks) => (side(blocks) / 2.0, side(blocks) / 2.0),
+            Self::Hall => hall_extents(),
+        }
+    }
+}
+
+/// The numbers a castle is stacked from.
+#[derive(Clone, Debug)]
+struct Plan {
+    style: Style,
+    corner: Corner,
+    /// Wall units a side between the towers; the first side is the gate's.
+    sides: Vec<u16>,
+    /// Wall units between each gate tower and the corner.
+    wings: u16,
+    wall_courses: u16,
+    tower_courses: Vec<u16>,
+    tops: Vec<Top>,
+    flank_courses: u16,
+    inner: Inner,
+    inner_courses: u16,
+    mound: f32,
+}
+
+impl Plan {
+    fn draw(draw: &mut Draw) -> Self {
+        use Material::{Brick, Granite, Limestone, Sandstone, Slate, Tile};
+        let (walls, towers) = draw.pick(&[
+            (Limestone, Limestone),
+            (Limestone, Granite),
+            (Sandstone, Sandstone),
+            (Sandstone, Limestone),
+            (Brick, Brick),
+            (Brick, Sandstone),
+            (Granite, Granite),
+        ]);
+        let style = Style {
+            walls,
+            towers,
+            roofs: draw.pick(&[Slate, Tile]),
+        };
+        let corners = draw.pick(&[4u16, 4, 4, 5, 5, 6]);
+        let wings = draw.between(1, 3) * 2;
+        let gate = 2 * wings + 2 * (2 * FLANK + 1) + GATE_UNITS;
+        let mut sides = vec![gate];
+        let rectangle = corners == 4 && draw.chance(0.6);
+        if rectangle {
+            let deep = draw.between(9, 14) * 2;
+            sides.extend([deep, gate, deep]);
+        } else {
+            let (least, most) = match corners {
+                4 => (9, 13),
+                5 => (7, 10),
+                _ => (6, 8),
+            };
+            sides.extend((1..corners).map(|_| draw.between(least, most) * 2));
+        }
+        let corner = if rectangle && draw.chance(0.55) {
+            Corner::Square(3)
+        } else {
+            Corner::Round(draw.pick(&Ring::ALL))
+        };
+        let wall_courses = draw.between(6, 10);
+        let height = wall_courses + draw.between(2, 4);
+        let roofed = draw.pick(&[0.0, 0.5, 1.0]);
+        let mut tower_courses = Vec::new();
+        let mut tops = Vec::new();
+        for _ in 0..corners {
+            tower_courses.push(height + draw.between(0, 1));
+            tops.push(if draw.chance(roofed) {
+                Top::Roof(style.roofs)
+            } else {
+                Top::Battlements
+            });
+        }
+        Self {
+            style,
+            corner,
+            sides,
+            wings,
+            wall_courses,
+            tower_courses,
+            tops,
+            flank_courses: wall_courses.max(7) + draw.between(2, 3),
+            inner: if draw.chance(0.45) {
+                Inner::Hall
+            } else {
+                Inner::Keep(draw.between(4, 5))
+            },
+            inner_courses: height + draw.between(2, 3),
+            mound: draw.pick(&[0.0, 1.2, 2.0, 3.0]),
+        }
+    }
+
+    /// The ward's corners, counter-clockwise from above, the gate's side first and square to +Z.
+    fn corners(&self) -> Vec<Vector> {
+        let lengths: Vec<f32> = self
+            .sides
+            .iter()
+            .enumerate()
+            .map(|(index, &units)| {
+                // The gate's side has two towers and a bay in it, with air around them.
+                let gaps = if index == 0 { 6.0 } else { 2.0 };
+                f32::from(units) * UNIT + 2.0 * self.corner.reach() + gaps * GAP
+            })
+            .collect();
+        // Opposite walls of a rectangle are as far apart at both ends.
+        let lengths: Vec<f32> = if self.is_rectangle() {
+            let deep = lengths[1].max(lengths[3]);
+            vec![lengths[0], deep, lengths[0], deep]
+        } else {
+            lengths
+        };
+        // The circle through all corners: the angles its chords take add up to a full turn.
+        let angle = |length: f32, radius: f32| 2.0 * libm::asinf((length / 2.0 / radius).min(1.0));
+        let longest = lengths.iter().copied().fold(0.0, f32::max);
+        let (mut small, mut large) = (longest / 2.0, lengths.iter().sum::<f32>());
+        for _ in 0..40 {
+            let radius = f32::midpoint(small, large);
+            let sum: f32 = lengths.iter().map(|&length| angle(length, radius)).sum();
+            if sum > std::f32::consts::TAU {
+                small = radius;
+            } else {
+                large = radius;
+            }
+        }
+        let radius = f32::midpoint(small, large);
+        let mut turned = -angle(lengths[0], radius) / 2.0;
+        let mut corners = Vec::new();
+        for &length in &lengths {
+            corners.push(turn(turned).rotate(Vector(0.0, 0.0, radius)));
+            turned += angle(length, radius);
+        }
+        // Around the origin.
+        #[allow(clippy::cast_precision_loss)]
+        let middle = corners
+            .iter()
+            .fold(Vector::ZERO, |sum, &corner| sum + corner)
+            * (1.0 / corners.len() as f32);
+        corners.iter().map(|&corner| corner - middle).collect()
+    }
+
+    fn is_rectangle(&self) -> bool {
+        matches!(self.sides[..], [a, b, c, d] if a == c && b == d)
+    }
+
+    fn stack(&self) -> (Blueprint, Vec<Vector>) {
+        let Style {
+            walls,
+            towers,
+            roofs,
+        } = self.style;
+        let up = Vector(0.0, self.mound, 0.0);
+        let corners = self.corners();
+        let mut it = Blueprint::default();
+        for index in 0..corners.len() {
+            let (from, to) = (corners[index], corners[(index + 1) % corners.len()]);
+            let along = to - from;
+            let yaw = libm::atan2f(-along.2, along.0);
+            let frame = Frame {
+                origin: (from + to) * 0.5 + up,
+                yaw,
+            };
+            let courses = Courses::up_to(self.wall_courses);
+            if index == 0 {
+                self.gatehouse(&mut it, frame);
+            } else {
+                it.wall(frame, walls, self.sides[index], courses);
+            }
+        }
+        for (index, &corner) in corners.iter().enumerate() {
+            let (courses, top) = (self.tower_courses[index], self.tops[index]);
+            // Turned like the side that begins there: a rectangle's towers are square to it.
+            let along = corners[(index + 1) % corners.len()] - corner;
+            let frame = Frame {
+                origin: corner + up,
+                yaw: libm::atan2f(-along.2, along.0),
+            };
+            match self.corner {
+                Corner::Square(blocks) => it.tower(frame, towers, blocks, courses, top),
+                Corner::Round(ring) => it.round_tower(frame, towers, ring, courses, top),
+            }
+        }
+        let (inner, frame) = self.place_inner(&corners);
+        let frame = frame.moved(up);
+        match inner {
+            Inner::Keep(blocks) => it.keep(frame, towers, blocks, self.inner_courses),
+            Inner::Hall => it.hall(frame, walls, roofs, self.inner_courses),
+        }
+        (it, corners)
+    }
+
+    /// The gate's side: a wing, a tower, the bay, a tower and the other wing.
+    fn gatehouse(&self, it: &mut Blueprint, frame: Frame) {
+        let bay = f32::from(GATE_UNITS) * UNIT / 2.0;
+        let flank = side(FLANK) / 2.0;
+        let wing = f32::from(self.wings) * UNIT / 2.0;
+        it.gate_bay(frame, self.style.towers, self.wall_courses);
+        for side in [-1.0, 1.0] {
+            // The towers stand forward, so the gate lies back between them.
+            let tower = Vector(side * (bay + GAP + flank), 0.0, UNIT);
+            it.tower(
+                frame.moved(tower),
+                self.style.towers,
+                FLANK,
+                self.flank_courses,
+                Top::Battlements,
+            );
+            let wall = Vector(side * (bay + 2.0 * GAP + 2.0 * flank + wing), 0.0, 0.0);
+            it.wall(
+                frame.moved(wall),
+                self.style.walls,
+                self.wings,
+                Courses::up_to(self.wall_courses),
+            );
+        }
+    }
+
+    /// What stands in the ward, and where: as far from the gate as it finds room, square to one
+    /// of the walls. A plan without room for its hall gets a keep, and a small ward a small one.
+    fn place_inner(&self, corners: &[Vector]) -> (Inner, Frame) {
+        let edges: Vec<(Vector, Vector, f32)> = (0..corners.len())
+            .map(|index| {
+                let along = corners[(index + 1) % corners.len()] - corners[index];
+                let yaw = libm::atan2f(-along.2, along.0);
+                (corners[index], turn(yaw).rotate(Vector::Z), yaw)
+            })
+            .collect();
+        let reach = self.corner.reach() + YARD;
+        let fits = |inner: Inner, frame: Frame| {
+            let (x, z) = inner.extents();
+            let box_corners =
+                [(-x, -z), (x, -z), (x, z), (-x, z)].map(|(x, z)| frame.at(Vector(x, 0.0, z)));
+            box_corners.iter().all(|&at| {
+                edges
+                    .iter()
+                    .all(|&(from, out, _)| (at - from).dot(out) < -(UNIT + YARD))
+            }) && corners.iter().all(|&tower| {
+                let local = turn(-frame.yaw).rotate(tower - frame.origin).abs();
+                let off = Vector((local.0 - x).max(0.0), 0.0, (local.2 - z).max(0.0));
+                off.length() > reach
+            })
+        };
+        for inner in [self.inner, Inner::Keep(4), Inner::Keep(3)] {
+            for back in (0..12u8).rev() {
+                for aside in [0i8, 1, -1, 2, -2, 3, -3, 4, -4] {
+                    for &(_, _, yaw) in &edges {
+                        let origin = Vector(f32::from(aside), 0.0, -f32::from(back) * 0.75);
+                        let frame = Frame { origin, yaw };
+                        if fits(inner, frame) {
+                            return (inner, frame);
+                        }
+                    }
+                }
+            }
+        }
+        (Inner::Keep(3), Frame::default())
+    }
+}
+
+impl Castle {
+    /// The castle of `seed`.
+    #[must_use]
+    pub fn generate(seed: u32) -> Self {
+        let mut draw = Draw {
+            seed: u64::from(seed) ^ 0x51e6_e000_0000_0000,
+            stream: 0,
+        };
+        let name = name(&mut draw);
+        let mut plan = Plan::draw(&mut draw);
+        let (mut structure, mut corners) = plan.stack();
+        // A plan with too many stones for the page is built lower.
+        let too_many = |structure: &Blueprint| {
+            structure.blocks.len() > MOST_BLOCKS
+                || structure
+                    .sections
+                    .iter()
+                    .any(|section| section.blocks.len() > MOST_IN_A_SECTION)
+        };
+        while too_many(&structure) && plan.wall_courses > 6 {
+            plan.wall_courses -= 1;
+            plan.flank_courses -= 1;
+            plan.inner_courses -= 1;
+            for courses in &mut plan.tower_courses {
+                *courses -= 1;
+            }
+            (structure, corners) = plan.stack();
+        }
+        if plan.mound > 0.0 {
+            // Room for the corner towers and for the gate towers, which stand forward.
+            let flank = UNIT + side(FLANK) / 2.0;
+            let margin = plan.corner.reach().max(flank) + 1.2;
+            structure.mound = Some(Mound {
+                height: plan.mound,
+                run: plan.mound * 2.4,
+                outline: widened(&corners, margin),
+            });
+        }
+        let stations = stations(&structure);
+        let stones = stones(&plan);
+        Self {
+            seed,
+            name,
+            style: plan.style,
+            structure,
+            stations,
+            stones,
+        }
+    }
+}
+
+/// A convex outline with every side moved out by `margin`.
+fn widened(corners: &[Vector], margin: f32) -> Vec<Vector> {
+    let count = corners.len();
+    let out = |index: usize| {
+        let along = (corners[(index + 1) % count] - corners[index % count]).unit();
+        Vector(-along.2, 0.0, along.0)
+    };
+    (0..count)
+        .map(|index| {
+            // Where the two sides that meet here meet again.
+            let (one, other) = (out(index + count - 1), out(index));
+            let between = one + other;
+            corners[index] + between * (margin / (1.0 + one.dot(other)))
+        })
+        .collect()
+}
+
+/// One place before every side, the gate's first.
+fn stations(structure: &Blueprint) -> Vec<Station> {
+    const COMPASS: [&str; 8] = [
+        "south",
+        "south-east",
+        "east",
+        "north-east",
+        "north",
+        "north-west",
+        "west",
+        "south-west",
+    ];
+    let mut stations: Vec<Station> = Vec::new();
+    for (index, passage) in structure.passages.iter().enumerate() {
+        let full = std::f32::consts::TAU;
+        let same = |station: &Station| {
+            let off = station.towards + passage.yaw;
+            (off - (off / full).round() * full).abs() < 0.01
+        };
+        // The gate's wings share its place.
+        if passage.kind == PassageKind::Tower || stations.iter().any(same) {
+            continue;
+        }
+        let out = turn(passage.yaw).rotate(Vector::Z);
+        let foot = passage.centre + out * RANGE;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let eighth = (passage.yaw / full * 8.0).round().rem_euclid(8.0) as usize;
+        stations.push(Station {
+            name: COMPASS[eighth % 8],
+            foot: Vector(foot.0, 0.0, foot.2),
+            towards: -passage.yaw,
+            passage: index,
+        });
+    }
+    stations
+}
+
+/// The stones a plan's besieger gets.
+fn stones(plan: &Plan) -> u16 {
+    let toughness = plan.style.walls.properties().toughness / 4500.0;
+    let wall = f32::from(plan.wall_courses) * toughness;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let stones = (4.0 + 0.6 * wall).round() as u16;
+    stones
+}
+
+/// A castle's name.
+fn name(draw: &mut Draw) -> String {
+    const FIRST: [&str; 16] = [
+        "Falken",
+        "Hohen",
+        "Raben",
+        "Stein",
+        "Wolfs",
+        "Greifen",
+        "Alten",
+        "Eber",
+        "Hirsch",
+        "Drachen",
+        "Linden",
+        "Königs",
+        "Rauhen",
+        "Schwarzen",
+        "Sonnen",
+        "Adlers",
+    ];
+    const LAST: [&str; 10] = [
+        "burg", "stein", "fels", "eck", "berg", "wart", "au", "tal", "hort", "brunn",
+    ];
+    let first = draw.pick(&FIRST);
+    loop {
+        let last = draw.pick(&LAST);
+        if !first.to_lowercase().contains(last) {
+            return format!("{first}{last}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_square_is_widened_on_every_side() {
+        let square = [(-2.0, 2.0), (2.0, 2.0), (2.0, -2.0), (-2.0, -2.0)];
+        let square = square.map(|(x, z)| Vector(x, 0.0, z));
+        let wide = widened(&square, 1.0);
+        for (at, was) in wide.iter().zip(square) {
+            assert!((*at - was * 1.5).length() < 1e-5, "{at:?}");
+        }
+    }
+}

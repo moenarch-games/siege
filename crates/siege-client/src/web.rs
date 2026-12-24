@@ -23,6 +23,33 @@ fn body() -> Option<web_sys::HtmlElement> {
     web_sys::window()?.document()?.body()
 }
 
+/// Puts the castle's seed into the page's address, so the link leads to the same castle.
+pub fn remember(seed: u32) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let search = window.location().search().unwrap_or_default();
+    let (Ok(parameters), Ok(history)) = (
+        web_sys::UrlSearchParams::new_with_str(&search),
+        window.history(),
+    ) else {
+        return;
+    };
+    parameters.set("seed", &seed.to_string());
+    let address = format!("?{}", String::from(parameters.to_string()));
+    let null = wasm_bindgen::JsValue::NULL;
+    let _ = history.replace_state_with_url(&null, "", Some(&address));
+}
+
+/// Asks for a castle's seed with the browser's prompt.
+pub fn ask_seed(now: u32) -> Option<u32> {
+    let window = web_sys::window()?;
+    let answer = window
+        .prompt_with_message_and_default("The castle's seed (a number):", &now.to_string())
+        .ok()??;
+    answer.trim().parse().ok()
+}
+
 /// The first frame is on its way: the page takes its loading note away.
 pub fn ready() {
     if let Some(body) = body() {

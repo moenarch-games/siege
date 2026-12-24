@@ -12,5 +12,9 @@ physics-engine.workspace = true
 hash-kernels.workspace = true
 libm.workspace = true
 
+# The examples' timings: a busy machine's other work does not count.
+[target.'cfg(unix)'.dev-dependencies]
+cpu-time = "1.0.0"
+
 [lints]
 workspace = true

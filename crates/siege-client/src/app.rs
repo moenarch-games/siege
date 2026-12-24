@@ -32,6 +32,7 @@ pub struct App {
     /// The GPU comes later in a browser.
     playing: Option<(Gpu, Game)>,
     script: Script,
+    seed: u32,
     pointer: Vec2,
     drag: Option<(MouseButton, Drag)>,
     fingers: Vec<Finger>,
@@ -44,12 +45,13 @@ fn point(at: PhysicalPosition<f64>) -> Vec2 {
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<GpuReady>, script: Script) -> Self {
+    pub fn new(proxy: EventLoopProxy<GpuReady>, script: Script, seed: u32) -> Self {
         Self {
             proxy,
             window: None,
             playing: None,
             script,
+            seed,
             pointer: Vec2::ZERO,
             drag: None,
             fingers: Vec::new(),
@@ -180,7 +182,7 @@ impl ApplicationHandler<GpuReady> for App {
         match gpu {
             Ok(mut gpu) => {
                 let script = std::mem::take(&mut self.script);
-                let game = Game::new(&mut gpu, Some(Sounds::new()), script);
+                let game = Game::new(&mut gpu, Some(Sounds::new()), script, self.seed);
                 gpu.warm_up();
                 self.playing = Some((gpu, game));
                 #[cfg(target_arch = "wasm32")]
@@ -225,10 +227,13 @@ impl ApplicationHandler<GpuReady> for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if let (Some((_, game)), PhysicalKey::Code(code)) =
+                if let (Some((gpu, game)), PhysicalKey::Code(code)) =
                     (&mut self.playing, event.physical_key)
                 {
                     let down = event.state.is_pressed();
+                    if down && game.type_key(&mut gpu.world, code) {
+                        return;
+                    }
                     game.controls().key(code, down, event.repeat);
                     if down {
                         game.unlock_sound();

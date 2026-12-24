@@ -3,12 +3,19 @@
 /// The stuff of a piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Material {
-    /// Dressed limestone: the face of a curtain wall.
-    Ashlar,
-    /// A darker, harder stone: towers and boulders.
+    /// Dressed limestone.
+    Limestone,
+    /// Softer and lighter than limestone.
+    Sandstone,
+    /// Brickwork in lime mortar, a block at a time: the lightest wall and the easiest to break.
+    Brick,
+    /// The hardest and heaviest stone; also the boulders.
     Granite,
-    /// Seasoned oak: engines and poles.
+    /// Seasoned oak: engines, doors, floors and poles.
     Timber,
+    /// Roof tiles and slates, on their rafters.
+    Tile,
+    Slate,
 }
 
 /// A material's numbers.
@@ -18,33 +25,50 @@ pub struct Properties {
     pub density: f32,
     pub friction: f32,
     pub restitution: f32,
-    /// The impact impulse (N·s) that breaks a cubic metre of it, `None` for a material that
-    /// does not break.
-    pub toughness: Option<f32>,
+    /// The impact impulse (N·s) that breaks a cubic metre of it.
+    pub toughness: f32,
 }
 
 impl Material {
+    pub const ALL: [Self; 7] = [
+        Self::Limestone,
+        Self::Sandstone,
+        Self::Brick,
+        Self::Granite,
+        Self::Timber,
+        Self::Tile,
+        Self::Slate,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Limestone => "limestone",
+            Self::Sandstone => "sandstone",
+            Self::Brick => "brick",
+            Self::Granite => "granite",
+            Self::Timber => "timber",
+            Self::Tile => "tile",
+            Self::Slate => "slate",
+        }
+    }
+
     #[must_use]
     pub const fn properties(self) -> Properties {
-        match self {
-            Self::Ashlar => Properties {
-                density: 2200.0,
-                friction: 0.5,
-                restitution: 0.0,
-                toughness: Some(4500.0),
-            },
-            Self::Granite => Properties {
-                density: 2600.0,
-                friction: 0.6,
-                restitution: 0.05,
-                toughness: Some(12_000.0),
-            },
-            Self::Timber => Properties {
-                density: 750.0,
-                friction: 0.5,
-                restitution: 0.0,
-                toughness: None,
-            },
+        let (density, friction, restitution, toughness) = match self {
+            Self::Limestone => (2200.0, 0.5, 0.0, 4500.0),
+            Self::Sandstone => (2000.0, 0.55, 0.0, 3600.0),
+            Self::Brick => (1800.0, 0.6, 0.0, 2800.0),
+            Self::Granite => (2600.0, 0.6, 0.05, 7500.0),
+            Self::Timber => (750.0, 0.5, 0.0, 8000.0),
+            Self::Tile => (900.0, 0.6, 0.0, 6000.0),
+            Self::Slate => (1000.0, 0.5, 0.0, 6000.0),
+        };
+        Properties {
+            density,
+            friction,
+            restitution,
+            toughness,
         }
     }
 }

@@ -13,8 +13,10 @@ use physics_engine::approximate::{
 
 use crate::hash::{Hasher, unit};
 use crate::material::Material;
-use crate::math::{Quaternion, Vector};
-use crate::structure::Block;
+use crate::math::{Quaternion, Vector, turn};
+use crate::mound::Mound;
+use crate::parts::{Part, volume};
+use crate::structure::{Block, JOINT};
 
 /// A piece's number, stable while it exists. Engine parts keep theirs when the engine is
 /// loaded again.
@@ -52,14 +54,9 @@ pub enum Form {
     Box(Vector),
     /// Radius.
     Ball(f32),
-    /// A pole on a plinth, [`STANDARD_HEIGHT`] tall, its pose at the foot.
-    Standard,
+    /// The boxes of a part that has several, its pose at the part's foot.
+    Boxes(Part),
 }
-
-/// The standard's height in metres, its plinth's half extents and its pole's half width.
-pub const STANDARD_HEIGHT: f32 = 5.0;
-pub const PLINTH: Vector = Vector(0.55, 0.2, 0.55);
-pub const POLE: f32 = 0.07;
 
 /// Where a piece is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,9 +71,13 @@ pub struct Piece {
     pub role: Role,
     pub form: Form,
     pub material: Material,
+    /// Which part of a structure it is, for blocks and the standard.
+    pub part: Option<Part>,
     body: BodyId,
     /// The breaking impulse left (N·s); `None` never breaks.
     strength: Option<f32>,
+    /// What it was before any crack.
+    whole: Option<f32>,
     /// Its velocity before the current step.
     before: Vector,
 }
@@ -124,9 +125,14 @@ pub struct Field {
     world: World,
     pieces: BTreeMap<PieceId, Piece>,
     next: u32,
-    standard: PreparedCompound,
+    /// Parts of several boxes, made ready once for each material.
+    compounds: Vec<(Part, Material, PreparedCompound)>,
     events: Vec<Event>,
 }
+
+/// Blocks lose this much of their speed a second (0.2 is a fifth). Dry masonry grinds away its own swaying; without
+/// it the free end of a high wall sways on for many seconds, too faint to see, and never sleeps.
+const SWAY_DAMPING: f32 = 0.2;
 
 impl Default for Field {
     fn default() -> Self {
@@ -153,27 +159,11 @@ impl Field {
         ground.friction = 0.8;
         ground.layers = FIELD_LAYER;
         world.add_body(ground).expect("the ground is valid");
-        let pole = (STANDARD_HEIGHT - 2.0 * PLINTH.1) / 2.0;
-        let child = |half: Vector, height: f32, density: f32| CompoundChild {
-            shape: Shape::Box(half),
-            position: Vector(0.0, height, 0.0),
-            orientation: Quaternion::IDENTITY,
-            mass: 8.0 * half.0 * half.1 * half.2 * density,
-        };
-        let standard = PreparedCompound::new(&[
-            child(PLINTH, PLINTH.1, Material::Granite.properties().density),
-            child(
-                Vector(POLE, pole, POLE),
-                2.0 * PLINTH.1 + pole,
-                Material::Timber.properties().density,
-            ),
-        ])
-        .expect("the standard's shape is valid");
         Self {
             world,
             pieces: BTreeMap::new(),
             next: FIRST_FREE,
-            standard,
+            compounds: Vec::new(),
             events: Vec::new(),
         }
     }
@@ -193,10 +183,11 @@ impl Field {
     pub fn pose(&self, id: PieceId) -> Option<Pose> {
         let piece = self.pieces.get(&id)?;
         let body = self.world.body(piece.body)?;
-        let (position, orientation) = if piece.form == Form::Standard {
-            self.standard.origin_pose(body.position, body.orientation)
-        } else {
-            (body.position, body.orientation)
+        let (position, orientation) = match piece.form {
+            Form::Boxes(part) => self
+                .compound(part, piece.material)?
+                .origin_pose(body.position, body.orientation),
+            _ => (body.position, body.orientation),
         };
         Some(Pose {
             position,
@@ -221,12 +212,20 @@ impl Field {
             .all(|piece| piece.role == Role::Engine || self.world.is_sleeping(piece.body))
     }
 
-    /// Pieces the solver still works on.
+    /// Whether the solver leaves a piece alone.
+    #[must_use]
+    pub fn asleep(&self, id: PieceId) -> bool {
+        self.pieces
+            .get(&id)
+            .is_none_or(|piece| self.world.is_sleeping(piece.body))
+    }
+
+    /// Pieces the solver still works on, but for the engine's.
     #[must_use]
     pub fn awake(&self) -> usize {
         self.pieces
             .values()
-            .filter(|piece| !self.world.is_sleeping(piece.body))
+            .filter(|piece| piece.role != Role::Engine && !self.world.is_sleeping(piece.body))
             .count()
     }
 
@@ -239,22 +238,139 @@ impl Field {
         self.events.push(event);
     }
 
+    /// The boxes a piece is made of: their centres and orientation on the field, and half
+    /// extents. None for a ball.
+    pub fn boxes(&self, id: PieceId) -> impl Iterator<Item = (Pose, Vector)> {
+        let known = self.pieces.get(&id).zip(self.pose(id));
+        let single = known.and_then(|(piece, pose)| match piece.form {
+            Form::Box(half) => Some((pose, half)),
+            _ => None,
+        });
+        let several = known.into_iter().flat_map(|(piece, pose)| {
+            let boxes = match piece.form {
+                Form::Boxes(part) => part.spec().boxes,
+                _ => &[],
+            };
+            boxes.iter().map(move |solid| {
+                let position = pose.position + pose.orientation.rotate(solid.centre);
+                (Pose { position, ..pose }, solid.half)
+            })
+        });
+        single.into_iter().chain(several)
+    }
+
+    /// Raises the ground into `mound`.
+    pub fn raise(&mut self, mound: &Mound) {
+        for solid in mound.solids() {
+            let shape = if solid.wedge {
+                Shape::wedge(solid.half)
+            } else {
+                Shape::Box(solid.half)
+            };
+            let mut body = Body::new(shape, solid.centre, 0.0);
+            body.orientation = turn(solid.yaw);
+            body.friction = 0.8;
+            body.layers = FIELD_LAYER;
+            self.world.add_body(body).expect("a mound's solid is valid");
+        }
+    }
+
     /// Stands a structure's block.
     pub fn stand(&mut self, block: &Block) -> PieceId {
-        self.add_box(
-            Role::Block,
-            block.material,
-            block.half,
-            Pose {
-                position: block.position,
-                orientation: Quaternion::IDENTITY,
+        let role = if block.part == Part::Standard {
+            Role::Standard
+        } else {
+            Role::Block
+        };
+        let pose = Pose {
+            position: block.position,
+            orientation: turn(block.yaw),
+        };
+        let id = match block.part.single() {
+            Some(half) => {
+                let half = Vector(half.0 - JOINT, half.1, half.2 - JOINT);
+                self.add_box(role, block.material, half, pose)
+            }
+            None => self.add_compound(role, block.part, block.material, pose),
+        };
+        let strength = block.part.spec().strength;
+        if let Some(piece) = self.pieces.get_mut(&id) {
+            piece.part = Some(block.part);
+            piece.strength = piece.strength.map(|whole| whole * strength);
+            piece.whole = piece.strength;
+        }
+        id
+    }
+
+    fn compound(&self, part: Part, material: Material) -> Option<&PreparedCompound> {
+        self.compounds
+            .iter()
+            .find(|(p, m, _)| (*p, *m) == (part, material))
+            .map(|(_, _, compound)| compound)
+    }
+
+    fn add_compound(&mut self, role: Role, part: Part, material: Material, pose: Pose) -> PieceId {
+        let properties = material.properties();
+        let spec = part.spec();
+        if self.compound(part, material).is_none() {
+            let children: Vec<CompoundChild> = spec
+                .boxes
+                .iter()
+                .enumerate()
+                .map(|(index, solid)| {
+                    // The standard stands on a stone.
+                    let density = if part == Part::Standard && index == 0 {
+                        Material::Granite.properties().density
+                    } else {
+                        properties.density
+                    };
+                    CompoundChild {
+                        shape: Shape::Box(solid.half),
+                        position: solid.centre,
+                        orientation: Quaternion::IDENTITY,
+                        mass: volume(solid.half) * density * spec.fill,
+                    }
+                })
+                .collect();
+            let compound = PreparedCompound::new(&children).expect("a part's boxes are valid");
+            self.compounds.push((part, material, compound));
+        }
+        let compound = self
+            .compound(part, material)
+            .expect("made ready above")
+            .clone();
+        let id = self.number();
+        let (position, orientation) = compound.body_pose(pose.position, pose.orientation);
+        let shape = Shape::Compound(compound.shape());
+        let mut body = Body::keyed(u64::from(id.0), shape, position, compound.mass());
+        body.orientation = orientation;
+        body.layers = FIELD_LAYER;
+        body.friction = properties.friction;
+        body.linear_damping = SWAY_DAMPING;
+        let body = self
+            .world
+            .add_compound(&compound, body)
+            .expect("a part's body is valid");
+        let strength = toughness(role, material).map(|toughness| toughness * part.volume());
+        self.pieces.insert(
+            id,
+            Piece {
+                role,
+                form: Form::Boxes(part),
+                material,
+                part: None,
+                body,
+                strength,
+                whole: strength,
+                before: Vector::ZERO,
             },
-        )
+        );
+        id
     }
 
     fn add_box(&mut self, role: Role, material: Material, half: Vector, pose: Pose) -> PieceId {
         let properties = material.properties();
-        let volume = 8.0 * half.0 * half.1 * half.2;
+        let volume = volume(half);
         let mut body = Body::new(Shape::Box(half), pose.position, volume * properties.density);
         body.orientation = pose.orientation;
         let strength = toughness(role, material).map(|toughness| toughness * volume);
@@ -271,37 +387,6 @@ impl Field {
         body.angular_damping = 0.8;
         let id = self.number();
         self.insert(id, Role::Boulder, Form::Ball(radius), material, None, body)
-    }
-
-    /// Plants the standard with its foot at `foot`.
-    pub(crate) fn plant_standard(&mut self, foot: Vector) -> PieceId {
-        let id = self.number();
-        let (position, orientation) = self.standard.body_pose(foot, Quaternion::IDENTITY);
-        let mut body = Body::keyed(
-            u64::from(id.0),
-            Shape::Compound(self.standard.shape()),
-            position,
-            self.standard.mass(),
-        );
-        body.orientation = orientation;
-        body.layers = FIELD_LAYER;
-        body.friction = 0.6;
-        let body = self
-            .world
-            .add_compound(&self.standard, body)
-            .expect("the standard is valid");
-        self.pieces.insert(
-            id,
-            Piece {
-                role: Role::Standard,
-                form: Form::Standard,
-                material: Material::Timber,
-                body,
-                strength: None,
-                before: Vector::ZERO,
-            },
-        );
-        id
     }
 
     /// Adds an engine part of `mass`, or a fixed one for 0, replacing the one numbered `id`.
@@ -340,6 +425,9 @@ impl Field {
         body.key = Some(u64::from(id.0));
         body.friction = properties.friction;
         body.restitution = properties.restitution;
+        if role == Role::Block {
+            body.linear_damping = SWAY_DAMPING;
+        }
         body.layers = if role == Role::Engine {
             ENGINE_LAYER
         } else {
@@ -356,8 +444,10 @@ impl Field {
                 role,
                 form,
                 material,
+                part: None,
                 body,
                 strength,
+                whole: strength,
                 before,
             },
         );
@@ -375,14 +465,15 @@ impl Field {
         }
     }
 
-    /// Hinges `b` to `a` about both their local X axes.
+    /// Hinges `b` to `a` about the same local `axis` of both.
     pub(crate) fn hinge(
         &mut self,
+        axis: Vector,
         (a, anchor_a): (PieceId, Vector),
         (b, anchor_b): (PieceId, Vector),
         limits: Option<[f32; 2]>,
     ) -> JointId {
-        let mut joint = RevoluteJoint::new(self.pieces[&a].body, self.pieces[&b].body, Vector::X);
+        let mut joint = RevoluteJoint::new(self.pieces[&a].body, self.pieces[&b].body, axis);
         joint.anchor_a = anchor_a;
         joint.anchor_b = anchor_b;
         joint.limits = limits;
@@ -438,6 +529,16 @@ impl Field {
             self.world
                 .set_sleeping(piece.body, true)
                 .expect("only moving pieces are held");
+        }
+    }
+
+    /// Wakes the structure.
+    pub(crate) fn wake(&mut self) {
+        let stands = |role| matches!(role, Role::Block | Role::Standard);
+        for piece in self.pieces.values().filter(|p| stands(p.role)) {
+            self.world
+                .set_sleeping(piece.body, false)
+                .expect("every piece is dynamic");
         }
     }
 
@@ -542,67 +643,32 @@ impl Field {
     fn strain(&mut self, id: PieceId, impulse: f32) -> Option<f32> {
         let piece = self.pieces.get_mut(&id)?;
         let left = piece.strength?;
-        let Form::Box(half) = piece.form else {
-            return None;
-        };
-        let whole = toughness(piece.role, piece.material)? * 8.0 * half.0 * half.1 * half.2;
-        if left <= 0.0 || impulse < whole * CRACKING_SHARE {
+        if left <= 0.0 || impulse < piece.whole? * CRACKING_SHARE {
             return None;
         }
         piece.strength = Some(left - impulse);
         (left <= impulse).then_some(left)
     }
 
-    /// Breaks a block into four fragments moving on at `velocity`, spread a little; a fragment
-    /// is crushed and gone.
+    /// Breaks a block into fragments moving on at `velocity`, spread a little; a fragment is
+    /// crushed and gone.
     fn shatter(&mut self, id: PieceId, velocity: Vector) {
         let (Some(pose), Some(piece)) = (self.pose(id), self.pieces.get(&id).cloned()) else {
             return;
         };
-        let Form::Box(half) = piece.form else {
-            return;
-        };
+        let boxes: Vec<(Pose, Vector)> = self.boxes(id).collect();
         self.remove(id);
-        let at = pose.position;
         if piece.role != Role::Block {
-            self.events.push(Event::Crushed { at });
+            self.events.push(Event::Crushed { at: pose.position });
             return;
         }
         self.events.push(Event::Broke {
-            at,
+            at: boxes.first().map_or(pose, |(pose, _)| *pose).position,
             material: piece.material,
         });
-        // Cut the two longer sides, off centre.
-        let shortest = if half.0 <= half.1 && half.0 <= half.2 {
-            0
-        } else if half.1 <= half.2 {
-            1
-        } else {
-            2
-        };
-        let axis = [Vector::X, Vector::Y, Vector::Z];
-        let (first, second) = (axis[(shortest + 1) % 3], axis[(shortest + 2) % 3]);
-        let thickness = axis[shortest] * half.at(shortest);
-        let seed = u64::from(id.0);
-        let across = 0.35 + 0.3 * unit(seed, 0);
-        for i in 0..2u8 {
-            let along = 0.35 + 0.3 * unit(seed, 1 + u64::from(i));
-            for j in 0..2u8 {
-                let share = |cut: f32, far: bool| {
-                    if far {
-                        (1.0 - cut, cut)
-                    } else {
-                        (cut, -1.0 + cut)
-                    }
-                };
-                let (size_a, middle_a) = share(across, i == 1);
-                let (size_b, middle_b) = share(along, j == 1);
-                let fragment = thickness * SHRUNK
-                    + first * (half.dot(first) * size_a * SHRUNK)
-                    + second * (half.dot(second) * size_b * SHRUNK);
-                let offset =
-                    first * (half.dot(first) * middle_a) + second * (half.dot(second) * middle_b);
-                let stream = 8 + u64::from(i * 2 + j) * 3;
+        for (index, (pose, half)) in (0u64..).zip(boxes) {
+            let seed = u64::from(id.0) | index << 32;
+            for (offset, fragment, stream) in cut(half, piece.material, seed) {
                 let turned = pose.orientation.rotate(offset);
                 let scatter = Vector(
                     unit(seed, stream) - 0.5,
@@ -646,6 +712,59 @@ impl Field {
     }
 }
 
+/// The fragments a box of `half` extents falls into: where each is in it, its half extents and
+/// the stream its scatter comes from. Stone is cut twice across its longer sides, off centre;
+/// timber and what lies on it splits into lengths.
+fn cut(half: Vector, material: Material, seed: u64) -> Vec<(Vector, Vector, u64)> {
+    let axis = [Vector::X, Vector::Y, Vector::Z];
+    let mut order = [0, 1, 2];
+    order.sort_by(|&a, &b| half.at(a).total_cmp(&half.at(b)));
+    let [thin, middle, long] = order.map(|i| (axis[i], half.at(i)));
+    // The part of a side on either hand of a cut: its half length and where its middle is.
+    let share = |cut: f32, far: bool| {
+        if far {
+            (1.0 - cut, cut)
+        } else {
+            (cut, -1.0 + cut)
+        }
+    };
+    let cutting = |stream: u64| 0.35 + 0.3 * unit(seed, stream);
+    let mut fragments = Vec::with_capacity(4);
+    if matches!(
+        material,
+        Material::Timber | Material::Tile | Material::Slate
+    ) {
+        for i in 0..4u8 {
+            // Four lengths side by side, some broken shorter.
+            let place = f32::from(i) * 0.5 - 0.75;
+            let short = 0.6 + 0.35 * unit(seed, 4 + u64::from(i));
+            fragments.push((
+                middle.0 * (middle.1 * place) + long.0 * (long.1 * (1.0 - short) * (place * 1.3)),
+                thin.0 * (thin.1.min(0.12) * 0.9)
+                    + middle.0 * (middle.1 * 0.25 * SHRUNK)
+                    + long.0 * (long.1 * short * 0.9),
+                8 + u64::from(i) * 3,
+            ));
+        }
+        return fragments;
+    }
+    let across = cutting(0);
+    for i in 0..2u8 {
+        let along = cutting(1 + u64::from(i));
+        for j in 0..2u8 {
+            let (size_a, middle_a) = share(across, i == 1);
+            let (size_b, middle_b) = share(along, j == 1);
+            fragments.push((
+                middle.0 * (middle.1 * middle_a) + long.0 * (long.1 * middle_b),
+                (thin.0 * thin.1 + middle.0 * (middle.1 * size_a) + long.0 * (long.1 * size_b))
+                    * SHRUNK,
+                8 + u64::from(i * 2 + j) * 3,
+            ));
+        }
+    }
+    fragments
+}
+
 /// The impulse (N·s) that breaks a cubic metre of `material` in a piece of `role`.
 fn toughness(role: Role, material: Material) -> Option<f32> {
     let share = match role {
@@ -653,7 +772,7 @@ fn toughness(role: Role, material: Material) -> Option<f32> {
         Role::Rubble => RUBBLE_TOUGHNESS,
         Role::Boulder | Role::Engine | Role::Standard => return None,
     };
-    Some(material.properties().toughness? * share)
+    Some(material.properties().toughness * share)
 }
 
 /// The radius of a granite boulder of `mass`.

@@ -61,7 +61,7 @@ fn main() {
         .collect();
     if shots.is_empty() {
         // An empty field: where stones come down.
-        let mut scenario = Scenario::first_breach();
+        let mut scenario = Scenario::practice();
         scenario.structure = siege_sim::Blueprint::default();
         for weight in [7.0, 8.0, 9.0, 10.0, 12.0] {
             for sling in [5.0, 6.0, 7.0] {
@@ -98,7 +98,7 @@ fn main() {
         }
         return;
     }
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     for shot in shots {
         while siege.engine().state() != EngineState::Ready && siege.outcome() == Outcome::Playing {
             siege.tick(&[]);

@@ -16,6 +16,13 @@ pub fn right(heading: f32) -> Vector {
     Vector(cos, 0.0, sin)
 }
 
+/// The turn about +Y by `yaw` radians: it takes +Z to `(sin, 0, cos)`.
+#[must_use]
+pub fn turn(yaw: f32) -> Quaternion {
+    let (sin, cos) = libm::sincosf(yaw / 2.0);
+    Quaternion(0.0, sin, 0.0, cos)
+}
+
 /// The orientation that turns −Z onto `heading`.
 #[must_use]
 pub fn facing(heading: f32) -> Quaternion {

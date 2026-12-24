@@ -48,10 +48,30 @@ jobs:
       build_command: cargo check --workspace --lib --target wasm32-unknown-unknown --locked
       artifact_paths: ""
 
+  castles:
+    permissions:
+      contents: read
+      packages: read
+    uses: moritzbrantner/reusable-workflows/.github/workflows/validate-repo.yml@d6e2fe0d4f9decc88a0073a317cf3efbe12ee6d6
+    with:
+      bun_version: ""
+      node_version: ""
+      install_command: ""
+      cache_bun: false
+      cache_cargo: true
+      concurrency_group: ${{ github.workflow }}-${{ github.ref }}-castles
+      cancel_in_progress: true
+      # Whether a hundred castles stand when woken, and whether the scripted gunner wins twenty others.
+      build_command: >-
+        cargo build --release -p siege-sim --example castles --locked &&
+        target/release/examples/castles stand 1 100 &&
+        target/release/examples/castles win 101 120
+      artifact_paths: ""
+
   merge-ready:
     name: merge-ready
     if: ${{ always() }}
-    needs: [rust, wasm]
+    needs: [rust, wasm, castles]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -59,4 +79,4 @@ jobs:
       - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@d6e2fe0d4f9decc88a0073a317cf3efbe12ee6d6
         with:
           needs: ${{ toJSON(needs) }}
-          required: '["rust", "wasm"]'
+          required: '["rust", "wasm", "castles"]'

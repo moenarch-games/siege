@@ -26,13 +26,16 @@ pub const ZOOM_OUT: &str = "camera.zoomOut";
 pub const VIEWS: [&str; 4] = [
     "camera.viewField",
     "camera.viewEngine",
-    "camera.viewWall",
+    "camera.viewCastle",
     "camera.viewStone",
 ];
+/// Haul the engine to the next side.
+pub const NEXT_SIDE: &str = "engine.nextSide";
 pub const RESTART: &str = "siege.restart";
+pub const NEW_CASTLE: &str = "siege.newCastle";
 pub const SOUND: &str = "sound.toggle";
 
-const CATALOG: [(&str, &str, &[&str]); 19] = [
+const CATALOG: [(&str, &str, &[&str]); 21] = [
     (LOOSE, "Loose the engine", &["Space", "Enter"]),
     (NEXT_SETTING, "Next setting", &["ArrowDown"]),
     (PREVIOUS_SETTING, "Previous setting", &["ArrowUp"]),
@@ -48,9 +51,15 @@ const CATALOG: [(&str, &str, &[&str]); 19] = [
     (ZOOM_OUT, "Farther", &["Minus", "NumpadSubtract"]),
     (VIEWS[0], "Look at the field", &["Digit1"]),
     (VIEWS[1], "Look at the engine", &["Digit2"]),
-    (VIEWS[2], "Look at the wall", &["Digit3"]),
+    (VIEWS[2], "Look at the castle", &["Digit3"]),
     (VIEWS[3], "Follow the stone", &["Digit4"]),
+    (
+        NEXT_SIDE,
+        "Haul the engine to the next side",
+        &["KeyG", "Tab"],
+    ),
     (RESTART, "Start over", &["KeyR"]),
+    (NEW_CASTLE, "Another castle", &["KeyN"]),
     (SOUND, "Sound on or off", &["KeyM"]),
 ];
 

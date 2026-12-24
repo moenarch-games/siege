@@ -1,190 +1,619 @@
-//! Structures as data: a [`Blueprint`] lists the blocks to stack, the passage a breach must open
-//! and the standard behind it. Builders such as [`Blueprint::curtain_wall`] fill one in; a castle
-//! generator only has to produce another.
+//! Structures as data: a [`Blueprint`] lists the blocks to stack, the passages a breach may open,
+//! the gate, the standard and the ground they stand on. The builders here stack walls, towers and
+//! a gate bay; [`crate::castle`] puts them together.
 
 use crate::material::Material;
-use crate::math::Vector;
+use crate::math::{Quaternion, Vector, turn};
+use crate::mound::Mound;
+use crate::parts::Part;
 
 /// Blocks are this much narrower than their place in the bond on each side, so neighbours in a
 /// course do not start pressed together.
-const JOINT: f32 = 0.004;
+pub const JOINT: f32 = 0.004;
+/// The masonry's unit: a stretcher is `2 × 1 × 1` of them.
+pub const UNIT: f32 = 0.6;
+/// Air between two structures side by side: each falls on its own, and only what is hit wakes.
+pub const GAP: f32 = 0.05;
 
-/// One block at rest. Its orientation is a quarter turn at most, so `half` already says which way
-/// it lies.
+/// A merlon's half extents.
+const MERLON: Vector = match Part::Merlon.spec().boxes {
+    [only] => only.half,
+    _ => panic!("a merlon is one box"),
+};
+
+/// How far merlons stand back from the wall's face, so that they do not rest on its very edge.
+/// Further, and those of round towers would touch the corners of the deck.
+const SET_BACK: f32 = 0.015;
+
+/// One block at rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Block {
+    pub part: Part,
     pub material: Material,
-    /// Half extents in metres.
-    pub half: Vector,
-    /// The centre.
+    /// Where the part's origin is.
     pub position: Vector,
+    /// The turn about +Y (radians). At 0 the part's face looks along +Z.
+    pub yaw: f32,
 }
 
-/// The stretch of a wall a storming party would go through. It runs along X, centred on
-/// `centre` (at ground level).
+/// A stretch of a castle a storming party would go through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Passage {
+    pub kind: PassageKind,
+    /// The middle of its foot.
     pub centre: Vector,
-    /// Half the length of wall that counts, along X.
+    /// Its outer side looks along +Z turned by this.
+    pub yaw: f32,
+    /// Half its length, along the wall.
     pub half_length: f32,
-    /// Half the depth, along Z, in which stones in the way count.
+    /// Half the depth, through the wall, in which stones in the way count.
     pub half_depth: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PassageKind {
+    Wall,
+    Tower,
+    Gate,
+}
+
+/// Two door leaves, each hinged to a block of the pier beside it: indices into the blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gate {
+    /// (leaf, pier block).
+    pub leaves: [(usize, usize); 2],
+}
+
+/// Blocks that belong together and touch nothing else.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub name: &'static str,
+    pub blocks: std::ops::Range<usize>,
 }
 
 /// Everything that stands on the field before the first shot.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Blueprint {
     pub blocks: Vec<Block>,
-    pub passage: Option<Passage>,
+    pub sections: Vec<Section>,
+    pub passages: Vec<Passage>,
+    pub gate: Option<Gate>,
     /// Where the defenders' standard stands (its foot).
     pub standard: Option<Vector>,
+    /// The rise it all stands on; none on level ground.
+    pub mound: Option<Mound>,
 }
 
-/// A straight wall in English bond: a course of paired stretchers, then a course of headers that
-/// tie both faces together.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Wall {
-    pub material: Material,
-    /// The middle of its foot.
-    pub centre: Vector,
-    /// Length in blocks (a block is `2 · unit` long).
-    pub blocks: u16,
-    pub courses: u16,
-    /// A block is `2 · unit × unit × unit`; the wall is `2 · unit` thick.
-    pub unit: f32,
-    /// Merlons on top, one block long with a block between them.
-    pub merlons: bool,
+/// Where a structure stands: its own +X runs along it and +Z looks out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    pub origin: Vector,
+    pub yaw: f32,
 }
 
-/// A square hollow tower: rings one unit thick, the corners tied by turning every other course.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tower {
-    pub material: Material,
-    /// The middle of its foot.
-    pub centre: Vector,
-    /// Blocks per side and course; the side is `2 · blocks + 1` units.
-    pub blocks: u16,
-    pub courses: u16,
-    pub unit: f32,
-    pub merlons: bool,
+impl Frame {
+    #[must_use]
+    pub fn at(self, local: Vector) -> Vector {
+        self.origin + self.orientation().rotate(local)
+    }
+
+    #[must_use]
+    pub fn orientation(self) -> Quaternion {
+        turn(self.yaw)
+    }
+
+    /// The frame at `local` in this one.
+    #[must_use]
+    pub fn moved(self, local: Vector) -> Self {
+        Self {
+            origin: self.at(local),
+            ..self
+        }
+    }
+}
+
+/// How high the courses go: the first course's number and one past the last. Courses are
+/// [`UNIT`] high.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Courses {
+    pub from: u16,
+    pub to: u16,
+}
+
+impl Courses {
+    #[must_use]
+    pub const fn up_to(to: u16) -> Self {
+        Self { from: 0, to }
+    }
+
+    fn each(self) -> std::ops::Range<u16> {
+        self.from..self.to
+    }
+
+    /// The top's height above the ground.
+    #[must_use]
+    pub fn top(self) -> f32 {
+        f32::from(self.to) * UNIT
+    }
+}
+
+/// The middle height of a course.
+fn middle(course: u16) -> f32 {
+    (f32::from(course) + 0.5) * UNIT
+}
+
+/// How a round tower is made: this many blocks a course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ring {
+    Eight,
+    Ten,
+    Twelve,
+}
+
+impl Ring {
+    pub const ALL: [Self; 3] = [Self::Eight, Self::Ten, Self::Twelve];
+
+    #[must_use]
+    pub const fn blocks(self) -> u16 {
+        match self {
+            Self::Eight => 8,
+            Self::Ten => 10,
+            Self::Twelve => 12,
+        }
+    }
+
+    const fn parts(self) -> [Part; 3] {
+        match self {
+            Self::Eight => [Part::Voussoir8, Part::DeckR8, Part::RoofR8],
+            Self::Ten => [Part::Voussoir10, Part::DeckR10, Part::RoofR10],
+            Self::Twelve => [Part::Voussoir12, Part::DeckR12, Part::RoofR12],
+        }
+    }
+
+    /// From the middle to the inner face of its blocks, which meet there.
+    #[must_use]
+    pub fn inner(self) -> f32 {
+        UNIT / libm::tanf(std::f32::consts::PI / f32::from(self.blocks()))
+    }
+
+    /// The radius of the circle around it.
+    #[must_use]
+    pub fn reach(self) -> f32 {
+        libm::hypotf(self.inner() + UNIT, UNIT)
+    }
+}
+
+/// What a tower carries on its top course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Top {
+    /// Battlements around a timber deck.
+    Battlements,
+    Roof(Material),
+}
+
+/// How many merlons an edge `units` long carries.
+fn merlons_on(units: u16) -> u16 {
+    (units + 2) / 4
+}
+
+/// The units its merlons and the gaps between them leave over.
+fn spare(units: u16) -> u16 {
+    units - (merlons_on(units) * 4).saturating_sub(2).min(units)
+}
+
+/// The deck and the roof of a square tower `blocks` a side.
+fn square_parts(blocks: u16) -> (Part, Option<Part>) {
+    match blocks {
+        0..=2 => (Part::DeckS2, Some(Part::RoofS2)),
+        3 => (Part::DeckS3, Some(Part::RoofS3)),
+        4 => (Part::DeckS4, None),
+        _ => (Part::DeckS5, None),
+    }
+}
+
+/// The side of a square tower `blocks` a side.
+#[must_use]
+pub fn side(blocks: u16) -> f32 {
+    f32::from(2 * blocks + 1) * UNIT
 }
 
 impl Blueprint {
-    /// The first castle front: a curtain wall between two towers, the standard behind it.
+    /// A single curtain wall between two towers on level ground: small enough for the tests of
+    /// what a stone does.
     #[must_use]
-    pub fn curtain_wall() -> Self {
-        let unit = 0.6;
-        let wall = Wall {
-            material: Material::Ashlar,
-            centre: Vector::ZERO,
-            blocks: 12,
-            courses: 8,
-            unit,
-            merlons: true,
-        };
+    pub fn practice_wall() -> Self {
         let mut blueprint = Self::default();
-        blueprint.wall(&wall);
-        let half_length = f32::from(wall.blocks) * unit;
-        for side in [-1.0, 1.0] {
-            let blocks = 3;
-            let half_side = (2.0 * f32::from(blocks) + 1.0) * unit / 2.0;
-            blueprint.tower(&Tower {
-                material: Material::Granite,
-                centre: Vector(side * (half_length + half_side + 0.05), 0.0, 0.0),
-                blocks,
-                courses: 11,
-                unit,
-                merlons: true,
-            });
+        let (units, blocks) = (24, 3);
+        let half_length = f32::from(units) * UNIT / 2.0;
+        blueprint.wall(
+            Frame::default(),
+            Material::Limestone,
+            units,
+            Courses::up_to(8),
+        );
+        for towards in [-1.0, 1.0] {
+            let away = half_length + side(blocks) / 2.0 + GAP;
+            let frame = Frame::default().moved(Vector(towards * away, 0.0, 0.0));
+            blueprint.tower(frame, Material::Granite, blocks, 11, Top::Battlements);
         }
-        blueprint.passage = Some(Passage {
-            centre: wall.centre,
-            half_length,
-            half_depth: unit,
-        });
         blueprint.standard = Some(Vector(-3.6, 0.0, -6.0));
         blueprint
     }
 
-    /// Stacks a wall along X.
-    pub fn wall(&mut self, wall: &Wall) {
-        let unit = wall.unit;
-        let length = f32::from(wall.blocks) * 2.0 * unit;
-        for course in 0..wall.courses {
-            let y = (f32::from(course) + 0.5) * unit;
-            if course % 2 == 0 {
-                for block in 0..wall.blocks {
-                    let x = (f32::from(block) * 2.0 + 1.0) * unit - length / 2.0;
-                    for side in [-0.5, 0.5] {
-                        self.block(wall.material, wall.centre + Vector(x, y, side * unit), {
-                            Vector(unit, unit / 2.0, unit / 2.0)
-                        });
-                    }
-                }
-            } else {
-                for block in 0..wall.blocks * 2 {
-                    let x = (f32::from(block) + 0.5) * unit - length / 2.0;
-                    self.block(wall.material, wall.centre + Vector(x, y, 0.0), {
-                        Vector(unit / 2.0, unit / 2.0, unit)
-                    });
-                }
-            }
-        }
-        if wall.merlons {
-            let y = (f32::from(wall.courses) + 0.5) * unit;
-            for block in (0..wall.blocks).step_by(2) {
-                let x = (f32::from(block) * 2.0 + 2.0) * unit - length / 2.0;
-                // On the outer face, leaving a walk behind them.
-                let place = wall.centre + Vector(x, y, unit / 2.0);
-                self.block(wall.material, place, Vector(unit, unit / 2.0, unit / 2.0));
-            }
-        }
-    }
-
-    /// Stacks a tower.
-    pub fn tower(&mut self, tower: &Tower) {
-        let unit = tower.unit;
-        let side = (2.0 * f32::from(tower.blocks) + 1.0) * unit;
-        let middle = (side - unit) / 2.0;
-        for course in 0..tower.courses + u16::from(tower.merlons) {
-            let y = (f32::from(course) + 0.5) * unit;
-            // The pinwheel turns the other way on every other course, so joints never line up.
-            let turn = if course % 2 == 0 { 1.0 } else { -1.0 };
-            let step = if course == tower.courses { 2 } else { 1 };
-            for block in (0..tower.blocks).step_by(step) {
-                let along = turn * ((f32::from(block) * 2.0 + 1.0) * unit - side / 2.0);
-                let half = unit / 2.0;
-                for (offset, extents) in [
-                    (Vector(along, y, middle), Vector(unit, half, half)),
-                    (Vector(-along, y, -middle), Vector(unit, half, half)),
-                    (Vector(middle, y, -along), Vector(half, half, unit)),
-                    (Vector(-middle, y, along), Vector(half, half, unit)),
-                ] {
-                    self.block(tower.material, tower.centre + offset, extents);
-                }
-            }
-        }
-    }
-
-    /// Adds one block that fills `half` extents around `position`, less the joints beside it.
-    fn block(&mut self, material: Material, position: Vector, half: Vector) {
-        self.blocks.push(Block {
-            material,
-            half: Vector(half.0 - JOINT, half.1, half.2 - JOINT),
-            position,
+    fn section(&mut self, name: &'static str, build: impl FnOnce(&mut Self)) {
+        let from = self.blocks.len();
+        build(self);
+        self.sections.push(Section {
+            name,
+            blocks: from..self.blocks.len(),
         });
     }
 
-    /// The pairs of blocks that overlap by more than `tolerance` metres on every axis: a
-    /// blueprint that has any starts by pushing itself apart.
+    fn passage(&mut self, kind: PassageKind, frame: Frame, half_length: f32, half_depth: f32) {
+        self.passages.push(Passage {
+            kind,
+            centre: frame.origin,
+            yaw: frame.yaw,
+            half_length,
+            half_depth,
+        });
+    }
+
+    /// Stacks a wall `units` long and two units thick around `frame`, with merlons on its outer
+    /// edge.
+    pub fn wall(&mut self, frame: Frame, material: Material, units: u16, courses: Courses) {
+        self.section("wall", |it| it.masonry(frame, material, units, courses));
+        let half_length = f32::from(units) * UNIT / 2.0;
+        self.passage(PassageKind::Wall, frame, half_length, UNIT);
+    }
+
+    /// English bond: a course of paired stretchers, then a course of headers that tie both faces
+    /// together.
+    fn masonry(&mut self, frame: Frame, material: Material, units: u16, courses: Courses) {
+        let start = -f32::from(units) * UNIT / 2.0;
+        // A stone's middle, `wide` units long and starting `from` units along.
+        let along = |from: u16, wide: f32| start + (f32::from(from) + wide / 2.0) * UNIT;
+        for course in courses.each() {
+            let y = middle(course);
+            if course % 2 == 0 {
+                // Under merlons that would each stand on one stretcher, it starts with a half.
+                let first = u16::from(course + 1 == courses.to && spare(units) == 0);
+                for from in (0..first).chain((first..units).step_by(2)) {
+                    let (part, wide) = if from >= first && from + 1 < units {
+                        (Part::Stretcher, 2.0)
+                    } else {
+                        (Part::Half, 1.0)
+                    };
+                    // The back's stones look inwards.
+                    for (z, yaw) in [(0.5, 0.0), (-0.5, std::f32::consts::PI)] {
+                        let at = Vector(along(from, wide), y, z * UNIT);
+                        self.block(frame, part, material, at, yaw);
+                    }
+                }
+            } else {
+                for from in 0..units {
+                    let at = Vector(along(from, 1.0), y, 0.0);
+                    self.block(frame, Part::Header, material, at, 0.0);
+                }
+            }
+        }
+        self.merlons(units, |it, from| {
+            let at = Vector(
+                start + (from + 1.0) * UNIT,
+                courses.top() + MERLON.1,
+                UNIT - MERLON.2 - SET_BACK,
+            );
+            it.block(frame, Part::Merlon, material, at, 0.0);
+        });
+    }
+
+    /// Calls `place` with where each merlon of an edge `units` long starts: two units long, with
+    /// two between them and the same left over at both ends. A merlon has to stand across a joint: end
+    /// to end on a single block it rocks that block loose and falls.
+    fn merlons(&mut self, units: u16, mut place: impl FnMut(&mut Self, f32)) {
+        let count = merlons_on(units);
+        let left = spare(units);
+        for merlon in 0..count {
+            place(self, f32::from(left) / 2.0 + f32::from(merlon * 4));
+        }
+    }
+
+    /// Stacks a square hollow tower.
+    pub fn tower(&mut self, frame: Frame, material: Material, blocks: u16, courses: u16, top: Top) {
+        self.section("tower", |it| {
+            it.keep_ring(frame, material, [blocks; 2], courses);
+            it.crown_square(frame, material, blocks, courses, top);
+        });
+        let half = side(blocks) / 2.0;
+        self.passage(PassageKind::Tower, frame, half, half);
+    }
+
+    /// Rings one unit thick, `[across, deep]` blocks a side, the corners tied by turning every
+    /// other course.
+    fn keep_ring(&mut self, frame: Frame, material: Material, sides: [u16; 2], courses: u16) {
+        let [across, deep] = sides.map(|blocks| (side(blocks) - UNIT) / 2.0);
+        for course in 0..courses {
+            let y = middle(course);
+            // The pinwheel turns the other way on every other course, so joints never line up.
+            let hand = if course % 2 == 0 { 1.0 } else { -1.0 };
+            for (index, blocks) in sides.into_iter().enumerate() {
+                for block in 0..blocks {
+                    let part = if course % 4 == 3 && block == blocks / 2 {
+                        Part::Loop
+                    } else {
+                        Part::Stretcher
+                    };
+                    let along = hand * ((f32::from(block) * 2.0 + 1.0) * UNIT - side(blocks) / 2.0);
+                    let quarter = std::f32::consts::FRAC_PI_2;
+                    let faces = if index == 0 {
+                        [
+                            (Vector(along, y, deep), 0.0),
+                            (Vector(-along, y, -deep), 2.0 * quarter),
+                        ]
+                    } else {
+                        [
+                            (Vector(across, y, -along), quarter),
+                            (Vector(-across, y, along), -quarter),
+                        ]
+                    };
+                    for (at, yaw) in faces {
+                        self.block(frame, part, material, at, yaw);
+                    }
+                }
+            }
+        }
+    }
+
+    fn crown_square(
+        &mut self,
+        frame: Frame,
+        material: Material,
+        blocks: u16,
+        courses: u16,
+        top: Top,
+    ) {
+        let height = f32::from(courses) * UNIT;
+        let (deck, roof) = square_parts(blocks);
+        if let (Top::Roof(cover), Some(roof)) = (top, roof) {
+            self.block(frame, roof, cover, Vector(0.0, height, 0.0), 0.0);
+            return;
+        }
+        self.deck(frame, deck, height);
+        let units = 2 * blocks + 1;
+        let edge = side(blocks) / 2.0;
+        // The top course's blocks start at the corner or a unit from it, by its pinwheel's hand;
+        // counted from the other end, the merlons stand across their joints.
+        let level = u16::from(courses.is_multiple_of(2));
+        let hand = if spare(units - 1) / 2 % 2 == level {
+            -1.0
+        } else {
+            1.0
+        };
+        for quarter in 0..4u8 {
+            let yaw = f32::from(quarter) * std::f32::consts::FRAC_PI_2;
+            // One unit short of the next corner, where the next side's merlons begin.
+            self.merlons(units - 1, |it, from| {
+                let along = hand * ((from + 1.0) * UNIT - edge);
+                let at =
+                    turn(yaw).rotate(Vector(along, height + MERLON.1, edge - MERLON.2 - SET_BACK));
+                it.block(frame, Part::Merlon, material, at, yaw);
+            });
+        }
+    }
+
+    fn deck(&mut self, frame: Frame, deck: Part, height: f32) {
+        let thick = deck.single().map_or(0.1, |half| half.1);
+        let at = Vector(0.0, height + thick, 0.0);
+        self.block(frame, deck, Material::Timber, at, 0.0);
+    }
+
+    /// Stacks a round hollow tower.
+    pub fn round_tower(
+        &mut self,
+        frame: Frame,
+        material: Material,
+        ring: Ring,
+        courses: u16,
+        top: Top,
+    ) {
+        let [stone, deck, roof] = ring.parts();
+        let step = std::f32::consts::TAU / f32::from(ring.blocks());
+        let around = |place: f32, out: f32, y: f32| {
+            let yaw = place * step;
+            (
+                turn(yaw).rotate(Vector(0.0, 0.0, out)) + Vector(0.0, y, 0.0),
+                yaw,
+            )
+        };
+        self.section("round tower", |it| {
+            for course in 0..courses {
+                let shift = f32::from(course % 2) / 2.0;
+                for block in 0..ring.blocks() {
+                    let place = f32::from(block) + shift;
+                    let (at, yaw) = around(place, ring.inner() + UNIT / 2.0, middle(course));
+                    it.block(frame, stone, material, at, yaw);
+                }
+            }
+            let height = f32::from(courses) * UNIT;
+            if let Top::Roof(cover) = top {
+                it.block(frame, roof, cover, Vector(0.0, height, 0.0), 0.0);
+                return;
+            }
+            it.deck(frame, deck, height);
+            // Across the joints of the top course.
+            let shift = f32::from(courses % 2) / 2.0;
+            for merlon in (0..ring.blocks()).step_by(2) {
+                let (at, yaw) = around(
+                    f32::from(merlon) + shift,
+                    ring.inner() + UNIT - MERLON.2 - SET_BACK,
+                    height + MERLON.1,
+                );
+                it.block(frame, Part::Merlon, material, at, yaw);
+            }
+        });
+        self.passage(PassageKind::Tower, frame, ring.reach(), ring.reach());
+    }
+
+    /// The bay between two gate towers, [`GATE_UNITS`] wide: piers, an arch, two leaves behind
+    /// them and the wall above.
+    pub fn gate_bay(&mut self, frame: Frame, material: Material, courses: u16) {
+        const PIER: u16 = 4;
+        const ARCH: u16 = 6;
+        let mut leaves = [(0, 0); 2];
+        self.section("gate", |it| {
+            for (index, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+                let mut post = 0;
+                for course in 0..PIER {
+                    if course == 2 {
+                        post = it.blocks.len();
+                    }
+                    let at = Vector(side * 3.0 * UNIT, middle(course), 0.0);
+                    it.block(frame, Part::Header, material, at, 0.0);
+                }
+                let half = Part::Door.single().expect("a leaf is one box");
+                leaves[index] = (it.blocks.len(), post);
+                // On the sill, or its weight would drag at the pier.
+                let at = Vector(side * (half.0 + 0.01), half.1, -UNIT - half.2 - 0.02);
+                it.block(frame, Part::Door, Material::Timber, at, 0.0);
+            }
+            let spring = f32::from(PIER) * UNIT;
+            for (z, yaw) in [(0.5, 0.0), (-0.5, std::f32::consts::PI)] {
+                it.block(
+                    frame,
+                    Part::Arch,
+                    material,
+                    Vector(0.0, spring, z * UNIT),
+                    yaw,
+                );
+            }
+            it.masonry(
+                frame,
+                material,
+                GATE_UNITS,
+                Courses {
+                    from: ARCH,
+                    to: courses.max(ARCH + 1),
+                },
+            );
+        });
+        self.gate = Some(Gate { leaves });
+        self.passage(PassageKind::Gate, frame, 2.5 * UNIT, 1.5 * UNIT);
+    }
+
+    /// A great tower, `blocks` a side, with the standard on its deck.
+    pub fn keep(&mut self, frame: Frame, material: Material, blocks: u16, courses: u16) {
+        self.section("keep", |it| {
+            it.keep_ring(frame, material, [blocks; 2], courses);
+            it.crown_square(frame, material, blocks, courses, Top::Battlements);
+        });
+        self.raise_standard(frame, square_parts(blocks).0, courses);
+    }
+
+    /// A hall under a gabled roof with a stair turret at its end that carries the standard.
+    /// [`HALL`] says how much room it takes.
+    pub fn hall(&mut self, frame: Frame, material: Material, cover: Material, courses: u16) {
+        const LOW: u16 = 6;
+        let [across, deep] = HALL_BLOCKS;
+        let hall = frame.moved(Vector(-(side(TURRET) + GAP) / 2.0, 0.0, 0.0));
+        self.section("hall", |it| {
+            it.keep_ring(hall, material, [across, deep], LOW);
+            let bays = (2 * across + 1) / 3;
+            for bay in 0..bays {
+                let along = (f32::from(bay) + 0.5) * 3.0 * UNIT - side(across) / 2.0;
+                let at = Vector(along, f32::from(LOW) * UNIT, 0.0);
+                // The bays' ridge runs along the part's +Z; the last one shows its gable.
+                let yaw = if bay * 2 < bays { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
+                it.block(hall, Part::RoofBay, cover, at, yaw);
+            }
+        });
+        let turret = frame.moved(Vector((side(across) + GAP) / 2.0, 0.0, 0.0));
+        self.section("turret", |it| {
+            it.keep_ring(turret, material, [TURRET; 2], courses);
+            it.crown_square(turret, material, TURRET, courses, Top::Battlements);
+        });
+        self.raise_standard(turret, square_parts(TURRET).0, courses);
+    }
+
+    fn raise_standard(&mut self, frame: Frame, deck: Part, courses: u16) {
+        let thick = deck.single().map_or(0.1, |half| 2.0 * half.1);
+        self.standard = Some(frame.at(Vector(0.0, f32::from(courses) * UNIT + thick, 0.0)));
+    }
+
+    fn block(&mut self, frame: Frame, part: Part, material: Material, at: Vector, yaw: f32) {
+        self.blocks.push(Block {
+            part,
+            material,
+            position: frame.at(at),
+            yaw: frame.yaw + yaw,
+        });
+    }
+}
+
+/// The width of [`Blueprint::gate_bay`] in units.
+pub const GATE_UNITS: u16 = 7;
+const HALL_BLOCKS: [u16; 2] = [7, 4];
+const TURRET: u16 = 2;
+
+/// Half the room a hall with its turret takes, along and across.
+#[must_use]
+pub fn hall_extents() -> (f32, f32) {
+    let [across, deep] = HALL_BLOCKS;
+    (
+        (side(across) + side(TURRET) + GAP) / 2.0,
+        side(deep) / 2.0 + 0.3,
+    )
+}
+
+impl Blueprint {
+    /// The pairs of blocks whose boxes overlap by more than `tolerance` metres: a blueprint
+    /// that has any starts by pushing itself apart.
     #[must_use]
     pub fn overlaps(&self, tolerance: f32) -> Vec<(usize, usize)> {
+        // Each solid box: its block, centre, half extents and yaw.
+        let boxes: Vec<(usize, Vector, Vector, f32)> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(index, block)| {
+                let joint = if block.part.single().is_some() {
+                    JOINT
+                } else {
+                    0.0
+                };
+                block.part.spec().boxes.iter().map(move |solid| {
+                    let at = block.position + turn(block.yaw).rotate(solid.centre);
+                    let half = Vector(solid.half.0 - joint, solid.half.1, solid.half.2 - joint);
+                    (index, at, half, block.yaw)
+                })
+            })
+            .collect();
         let mut pairs = Vec::new();
-        for (i, a) in self.blocks.iter().enumerate() {
-            for (j, b) in self.blocks.iter().enumerate().skip(i + 1) {
-                let depth = a.half + b.half - (a.position - b.position).abs();
-                if depth.min_component() > tolerance {
-                    pairs.push((i, j));
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                let off = b.1 - a.1;
+                let near = a.2.length() + b.2.length();
+                if a.0 == b.0
+                    || off.0.abs() > near
+                    || off.2.abs() > near
+                    || a.2.1 + b.2.1 - off.1.abs() <= tolerance
+                {
+                    continue;
+                }
+                // Boxes turned about +Y are apart if a side of either separates them.
+                let depth = [a.3, b.3]
+                    .into_iter()
+                    .flat_map(|yaw| [turn(yaw).rotate(Vector::X), turn(yaw).rotate(Vector::Z)])
+                    .map(|axis| {
+                        let reach = |half: Vector, yaw: f32| {
+                            let q = turn(yaw);
+                            (q.rotate(Vector::X).dot(axis) * half.0).abs()
+                                + (q.rotate(Vector::Z).dot(axis) * half.2).abs()
+                        };
+                        reach(a.2, a.3) + reach(b.2, b.3) - off.dot(axis).abs()
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                if depth > tolerance {
+                    pairs.push((a.0, b.0));
                 }
             }
         }
@@ -197,21 +626,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_curtain_walls_blocks_do_not_overlap() {
-        let blueprint = Blueprint::curtain_wall();
+    fn the_practice_walls_blocks_do_not_overlap() {
+        let blueprint = Blueprint::practice_wall();
         assert_eq!(blueprint.overlaps(0.001), []);
         assert!(blueprint.blocks.len() > 300, "{}", blueprint.blocks.len());
-        for block in &blueprint.blocks {
-            assert!(block.position.1 - block.half.1 > -1e-4, "{block:?}");
-        }
     }
 
     #[test]
     fn overlapping_blocks_are_found() {
         let mut blueprint = Blueprint::default();
-        let half = Vector(0.5, 0.5, 0.5);
-        blueprint.block(Material::Ashlar, Vector::ZERO, half);
-        blueprint.block(Material::Ashlar, Vector(0.6, 0.1, 0.0), half);
-        assert_eq!(blueprint.overlaps(0.001), [(0, 1)]);
+        let mut place = |x: f32, yaw: f32| {
+            let at = Vector(x, 0.3, 0.0);
+            blueprint.block(Frame::default(), Part::Half, Material::Brick, at, yaw);
+        };
+        place(0.0, 0.0);
+        place(0.55, 0.0);
+        // Its corner reaches the second's side.
+        place(1.25, std::f32::consts::FRAC_PI_4);
+        place(3.0, 0.0);
+        assert_eq!(blueprint.overlaps(0.001), [(0, 1), (1, 2)]);
     }
 }

@@ -1,10 +1,12 @@
-//! A siege to play, as data: what stands on the field, the engine and how many stones it has.
+//! A siege to play, as data: what stands on the field, the engine, where it may stand and how
+//! many stones it has.
 
+use crate::castle::{Castle, Station};
 use crate::engine::TrebuchetSpec;
 use crate::math::Vector;
 use crate::structure::Blueprint;
 
-/// The engine a scenario gives the player and where it stands.
+/// The engine a scenario gives the player.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EngineSpec {
     Trebuchet(TrebuchetSpec),
@@ -13,25 +15,45 @@ pub enum EngineSpec {
 /// See the module.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scenario {
-    pub name: &'static str,
+    pub name: String,
+    /// The seed of its castle, if it has one.
+    pub seed: Option<u32>,
     pub structure: Blueprint,
     pub engine: EngineSpec,
-    /// Where the engine stands, and the heading (radians) its 0° means.
-    pub engine_foot: Vector,
-    pub towards: f32,
+    /// Where the engine may stand; it starts at the first.
+    pub stations: Vec<Station>,
     pub stones: u16,
 }
 
 impl Scenario {
-    /// The first milestone: one curtain wall, one trebuchet, a handful of stones.
+    /// The castle of `seed` and a trebuchet before its gate.
     #[must_use]
-    pub fn first_breach() -> Self {
+    pub fn castle(seed: u32) -> Self {
+        let castle = Castle::generate(seed);
         Self {
-            name: "First breach",
-            structure: Blueprint::curtain_wall(),
+            name: castle.name,
+            seed: Some(seed),
+            structure: castle.structure,
             engine: EngineSpec::Trebuchet(TrebuchetSpec::default()),
-            engine_foot: Vector(0.0, 0.0, 70.0),
-            towards: 0.0,
+            stations: castle.stations,
+            stones: castle.stones,
+        }
+    }
+
+    /// One wall between two towers on level ground, for tests and for trying shots out.
+    #[must_use]
+    pub fn practice() -> Self {
+        Self {
+            name: "Practice wall".to_owned(),
+            seed: None,
+            structure: Blueprint::practice_wall(),
+            engine: EngineSpec::Trebuchet(TrebuchetSpec::default()),
+            stations: vec![Station {
+                name: "south",
+                foot: Vector(0.0, 0.0, 70.0),
+                towards: 0.0,
+                passage: 0,
+            }],
             stones: 8,
         }
     }

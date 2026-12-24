@@ -266,6 +266,16 @@ impl Trebuchet {
         }
     }
 
+    /// Hauls the engine to `foot`, facing `towards`; only while it stands loaded.
+    pub(super) fn haul(&mut self, field: &mut Field, foot: Vector, towards: f32) -> bool {
+        if self.stage != Stage::Ready {
+            return false;
+        }
+        (self.foot, self.towards) = (foot, towards);
+        self.load(field);
+        true
+    }
+
     /// Reads how far the sling trails the beam after a step of `seconds`.
     fn follow(&mut self, field: &Field, seconds: f32) {
         let raw = self.trail(field);
@@ -403,6 +413,7 @@ fn build(
         part(hook - Vector(0.0, spec.hanger, 0.0), facing),
     );
     let axle = field.hinge(
+        Vector::X,
         (MOUNT, Vector::ZERO),
         (ARM, hinge_anchor(spec)),
         Some([down, down]),
