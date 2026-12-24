@@ -5,6 +5,7 @@ use crate::shape::Shaper;
 use crate::texture::{self, Surface};
 use render_engine::glam::{Mat4, Vec3};
 use render_engine::material::{Sampler, StandardMaterial};
+use render_engine::mesh::MeshData;
 use render_engine::world::{MaterialId, World};
 use siege_sim::engine::TrebuchetSpec;
 use siege_sim::{Material, Part};
@@ -136,7 +137,12 @@ impl Standin {
                 pouch.stone(1.0, 0.0, 0);
                 vec![(pouch, self.palette.rope)]
             }
-            ("standard", "cloth") => vec![(cloth_at(0.0), self.palette.cloth)],
+            ("standard", "cloth") => {
+                return vec![Layer {
+                    mesh: world.add_mesh(&cloth()),
+                    material: self.palette.cloth,
+                }];
+            }
             ("standard", _) => vec![(pole(), self.palette.limestone)],
             _ => {
                 let mut shape = Shaper::new(1.6);
@@ -233,22 +239,20 @@ fn pole() -> Shaper {
     pole
 }
 
-/// The standard's cloth in the wind, on its pole.
+/// How long and high the standard's cloth is.
+const CLOTH: (f32, f32) = (2.3, 1.35);
+
+/// The standard's cloth at rest, on its pole.
 #[allow(clippy::cast_precision_loss)]
-pub fn cloth_at(seconds: f32) -> Shaper {
+pub fn cloth() -> MeshData {
     const LONG: u32 = 12;
     const HIGH: u32 = 6;
     let mut shaper = Shaper::new(1.0);
     shaper.sheet(LONG, HIGH, |column, row| {
         let (u, v) = (column as f32 / LONG as f32, row as f32 / HIGH as f32);
-        let wave = (u * 7.0 - seconds * 5.0 + v * 1.2).sin() * 0.16 * u.sqrt();
         // A swallow-tailed banner.
         let tail = 1.0 - 0.28 * (1.0 - (v * 2.0 - 1.0).abs()) * u;
-        let at = Vec3::new(
-            POLE + u * 2.3 * tail,
-            HEIGHT - 0.1 - v * 1.35 - 0.12 * u * u,
-            wave,
-        );
+        let at = Vec3::new(POLE + u * CLOTH.0 * tail, HEIGHT - 0.1 - v * CLOTH.1, 0.0);
         let bar = if (0.34..0.66).contains(&v) {
             Vec3::new(1.4, 14.0, 4.0)
         } else {
@@ -256,7 +260,22 @@ pub fn cloth_at(seconds: f32) -> Shaper {
         };
         (at, render_engine::glam::Vec2::new(u, v), bar)
     });
-    shaper
+    shaper.finish()
+}
+
+/// Where the wind has a point of the resting cloth after so many seconds, and the normal there.
+pub fn wave(seconds: f32, at: Vec3, normal: Vec3) -> (Vec3, Vec3) {
+    let u = ((at.x - POLE) / CLOTH.0).max(0.0);
+    let v = (HEIGHT - 0.1 - at.y) / CLOTH.1;
+    let (sin, cos) = (u * 7.0 - seconds * 5.0 + v * 1.2).sin_cos();
+    let reach = 0.16 * u.sqrt();
+    let by_u = 7.0 * cos * reach + sin * 0.08 / u.max(0.05).sqrt();
+    let by_v = 1.2 * cos * reach;
+    let front = Vec3::new(-by_u / CLOTH.0, by_v / CLOTH.1, 1.0).normalize();
+    (
+        at + Vec3::new(0.0, -0.12 * u * u, sin * reach),
+        front * normal.z.signum(),
+    )
 }
 
 /// The chest is modelled for this half size and scaled to what is in it.

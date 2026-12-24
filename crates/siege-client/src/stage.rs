@@ -5,7 +5,7 @@
 mod country;
 mod machine;
 
-use crate::kit::{Kit, Look, cloth_at};
+use crate::kit::{Art, Kit, Look};
 use crate::shape::{Dice, Shaper};
 use country::Country;
 use machine::Machine;
@@ -165,8 +165,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(world: &mut World, siege: &Siege) -> Self {
-        let mut kit = Kit::new(world);
+    pub fn new(world: &mut World, siege: &Siege, art: Option<&Art>) -> Self {
+        let mut kit = Kit::new(world, art);
         let country = Country::new(world, kit.plain(), siege.scenario());
         let machine = Machine::new(world, &mut kit, siege.engine());
         let mut dot = Shaper::new(1.0);
@@ -288,10 +288,10 @@ impl Stage {
         if let Some((id, layers)) = &mut self.banner
             && let Some(place) = motion.place(*id, share)
         {
-            let cloth = cloth_at(time).finish();
+            let (positions, normals) = self.kit.cloth_at(time);
             for layer in layers {
                 let mesh = layer.instance.mesh;
-                world.set_mesh_positions_normals(mesh, &cloth.positions, &cloth.normals);
+                world.set_mesh_positions_normals(mesh, &positions, &normals);
                 layer.place(world, place);
             }
         }
@@ -367,7 +367,7 @@ mod tests {
     fn a_new_siege_starts_on_a_clean_stage() {
         let mut world = World::mirrored();
         let mut siege = Siege::new(Scenario::practice());
-        let mut stage = Stage::new(&mut world, &siege);
+        let mut stage = Stage::new(&mut world, &siege, None);
         let mut motion = Motion::default();
         motion.read(&siege);
         stage.show(&mut world, &siege, &motion, 0.5, 0.0);

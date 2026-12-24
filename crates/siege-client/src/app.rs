@@ -4,6 +4,7 @@
 use crate::audio::Sounds;
 use crate::game::{Drag, Game};
 use crate::gpu::Gpu;
+use crate::kit::Art;
 use crate::script::Script;
 use render_engine::glam::Vec2;
 use std::sync::Arc;
@@ -15,7 +16,8 @@ use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-pub type GpuReady = Result<Gpu, String>;
+/// The GPU, and the castle kit if it could be read.
+pub type GpuReady = Result<(Gpu, Option<Art>), String>;
 
 /// Browsers report a wheel notch as about this many pixels.
 const PIXELS_PER_NOTCH: f64 = 90.0;
@@ -170,7 +172,12 @@ impl ApplicationHandler<GpuReady> for App {
         self.window = Some(window.clone());
         let proxy = self.proxy.clone();
         let create = async move {
-            let _ = proxy.send_event(Gpu::new(window).await);
+            #[cfg(target_arch = "wasm32")]
+            let art = crate::load::art().await;
+            #[cfg(not(target_arch = "wasm32"))]
+            let art = crate::load::art();
+            let ready = Gpu::new(window).await.map(|gpu| (gpu, art));
+            let _ = proxy.send_event(ready);
         };
         #[cfg(not(target_arch = "wasm32"))]
         pollster::block_on(create);
@@ -180,9 +187,15 @@ impl ApplicationHandler<GpuReady> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, gpu: GpuReady) {
         match gpu {
-            Ok(mut gpu) => {
+            Ok((mut gpu, art)) => {
                 let script = std::mem::take(&mut self.script);
-                let game = Game::new(&mut gpu, Some(Sounds::new()), script, self.seed);
+                let game = Game::new(
+                    &mut gpu,
+                    art.as_ref(),
+                    Some(Sounds::new()),
+                    script,
+                    self.seed,
+                );
                 gpu.warm_up();
                 self.playing = Some((gpu, game));
                 #[cfg(target_arch = "wasm32")]
