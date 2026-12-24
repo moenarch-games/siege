@@ -92,6 +92,8 @@ pub enum Event {
     Struck { at: Vector, impulse: f32 },
     /// A block broke up.
     Broke { at: Vector, material: Material },
+    /// A fragment was crushed to dust.
+    Crushed { at: Vector },
 }
 
 /// Contacts closing slower than this (m/s) only carry load: they never strike or break.
@@ -101,11 +103,12 @@ const CRACKING_SHARE: f32 = 0.2;
 /// A boulder's blow also cracks the blocks around it: all of it at the blow, none this far away
 /// (metres).
 const SHOCK_REACH: f32 = 1.5;
-/// Fragments are this share as tough as the block they came from, and are crushed to dust.
-const RUBBLE_TOUGHNESS: f32 = 0.5;
+/// Fragments are this much tougher than the block they came from (its cracks are what they are
+/// not), so a fall leaves a heap; what does crush them leaves dust.
+const RUBBLE_TOUGHNESS: f32 = 8.0;
 /// Fragments are this much smaller than the space they came from: the rest is dust, and what
 /// stood on the block slumps.
-const SHRUNK: f32 = 0.8;
+const SHRUNK: f32 = 0.66;
 /// Fragments fly apart at least this fast (m/s).
 const BURST: f32 = 1.6;
 /// The least impulse (N·s) reported as a blow.
@@ -560,13 +563,15 @@ impl Field {
             return;
         };
         self.remove(id);
-        self.events.push(Event::Broke {
-            at: pose.position,
-            material: piece.material,
-        });
+        let at = pose.position;
         if piece.role != Role::Block {
+            self.events.push(Event::Crushed { at });
             return;
         }
+        self.events.push(Event::Broke {
+            at,
+            material: piece.material,
+        });
         // Cut the two longer sides, off centre.
         let shortest = if half.0 <= half.1 && half.0 <= half.2 {
             0

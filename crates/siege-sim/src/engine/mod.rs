@@ -4,7 +4,7 @@
 
 mod trebuchet;
 
-use crate::field::{Field, PieceId};
+use crate::field::{Field, PieceId, boulder_radius};
 use crate::hash::Hasher;
 use crate::math::Vector;
 pub use trebuchet::{Trebuchet, TrebuchetSpec};
@@ -96,11 +96,11 @@ impl Engine {
         }
     }
 
-    /// The ends of the ropes to draw.
+    /// The radius of the stones it throws.
     #[must_use]
-    pub fn ropes(&self, field: &Field) -> Option<[Vector; 2]> {
+    pub fn stone_radius(&self) -> f32 {
         match self {
-            Self::Trebuchet(engine) => engine.sling(field),
+            Self::Trebuchet(engine) => boulder_radius(engine.spec().stone_mass),
         }
     }
 

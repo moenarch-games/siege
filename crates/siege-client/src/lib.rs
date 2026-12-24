@@ -1,0 +1,82 @@
+//! Siege's client: one crate for the native window and the browser page. [`game`] plays a
+//! [`siege_sim::Siege`] and shows it; [`app`] gives it a window, [`run`] also an offscreen frame
+//! for captures.
+
+mod app;
+mod audio;
+mod camera;
+mod controls;
+mod effects;
+mod game;
+mod gpu;
+mod hud;
+#[cfg(not(target_arch = "wasm32"))]
+mod offscreen;
+mod script;
+mod shape;
+mod stage;
+mod texture;
+mod ui;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
+#[cfg(target_arch = "wasm32")]
+use script::Script;
+use winit::event_loop::EventLoop;
+
+/// Opens the window (or the page's canvas) and plays until it closes; with `--frames` it plays
+/// offscreen instead.
+///
+/// # Panics
+///
+/// If the platform has no event loop.
+pub fn run() {
+    #[cfg(not(target_arch = "wasm32"))]
+    let shots = match offscreen::Args::parse(std::env::args().skip(1)) {
+        Ok(args) if args.frames.is_some() => {
+            if let Err(error) = offscreen::run(&args) {
+                fail(&error);
+                std::process::exit(1);
+            }
+            return;
+        }
+        Ok(args) => args.shots,
+        Err(error) => {
+            fail(&error);
+            std::process::exit(2);
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let shots = Script::parse(&web::query("shots").unwrap_or_default()).unwrap_or_else(|error| {
+        log(&error);
+        Script::default()
+    });
+    let event_loop = EventLoop::<app::GpuReady>::with_user_event()
+        .build()
+        .expect("an event loop");
+    #[allow(unused_mut)]
+    let mut app = app::App::new(event_loop.create_proxy(), shots);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(error) = event_loop.run_app(&mut app) {
+        fail(&error.to_string());
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use winit::platform::web::EventLoopExtWebSys;
+        event_loop.spawn_app(app);
+    }
+}
+
+fn log(message: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("{message}");
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::log_1(&message.into());
+}
+
+/// A fatal error: logged, and shown on the page in the browser.
+fn fail(message: &str) {
+    log(message);
+    #[cfg(target_arch = "wasm32")]
+    web::show_error(message);
+}
