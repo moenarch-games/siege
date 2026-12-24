@@ -30,8 +30,15 @@ pub struct Properties {
 }
 
 impl Material {
-    /// The stones walls are built of.
-    pub const STONES: [Self; 4] = [Self::Limestone, Self::Sandstone, Self::Brick, Self::Granite];
+    pub const ALL: [Self; 7] = [
+        Self::Limestone,
+        Self::Sandstone,
+        Self::Brick,
+        Self::Granite,
+        Self::Timber,
+        Self::Tile,
+        Self::Slate,
+    ];
 
     #[must_use]
     pub const fn name(self) -> &'static str {

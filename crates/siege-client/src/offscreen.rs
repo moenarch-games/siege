@@ -18,11 +18,15 @@ pub struct Args {
     screenshot: Option<PathBuf>,
     every: Option<u32>,
     view: Option<View>,
+    /// The castle, and the side the engine starts at.
+    pub seed: Option<u32>,
+    side: Option<usize>,
     size: Option<(u32, u32)>,
 }
 
-const USAGE: &str = "usage: siege-client [--shots HEADING:WEIGHT:SLING:RELEASE,...] \
-    [--frames N [--screenshot FILE [--every N]] [--view field|engine|wall|stone] [--size WxH]]";
+const USAGE: &str = "usage: siege-client [--seed N] \
+    [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--side N] \
+    [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
 impl Args {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
@@ -31,6 +35,8 @@ impl Args {
             let value = args.next().ok_or(USAGE)?;
             let number = || value.parse::<u32>().map_err(|_| USAGE.to_owned());
             match name.as_str() {
+                "--seed" => parsed.seed = Some(number()?),
+                "--side" => parsed.side = Some(number()? as usize),
                 "--frames" => parsed.frames = Some(number()?),
                 "--every" => parsed.every = Some(number()?.max(1)),
                 "--shots" => parsed.shots = Script::parse(&value)?,
@@ -51,7 +57,10 @@ impl Args {
 pub fn run(args: &Args) -> Result<(), String> {
     let (width, height) = args.size.unwrap_or((1280, 720));
     let mut gpu = Gpu::offscreen(width, height)?;
-    let mut game = Game::new(&mut gpu, None, args.shots.clone());
+    let mut game = Game::new(&mut gpu, None, args.shots.clone(), args.seed.unwrap_or(1));
+    if let Some(side) = args.side {
+        game.haul(side);
+    }
     gpu.warm_up();
     if let Some(view) = args.view {
         game.look(view);

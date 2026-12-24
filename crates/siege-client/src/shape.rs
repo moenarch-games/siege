@@ -290,6 +290,13 @@ impl Shaper {
         }
     }
 
+    /// Moves every point so far; their normals stay, so only for slight changes.
+    pub fn reshape(&mut self, to: impl Fn(Vec3) -> Vec3) {
+        for position in &mut self.mesh.positions {
+            *position = to(*position);
+        }
+    }
+
     /// Adds `mesh` moved by `place` (a rotation and a translation).
     pub fn append(&mut self, mesh: MeshData, place: Mat4) {
         let start = u32::try_from(self.mesh.positions.len()).expect("a small mesh");

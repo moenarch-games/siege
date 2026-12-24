@@ -145,7 +145,7 @@ impl Part {
                 class: Class::Timber,
                 boxes: const { &[solid([0.0, 0.0, 0.0], [1.6, 3.3, 0.14])] },
                 fill: 1.0,
-                strength: 2.0,
+                strength: 1.0,
             },
             Self::DeckR8 => Spec {
                 name: "deck-r8",

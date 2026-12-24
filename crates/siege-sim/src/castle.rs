@@ -388,7 +388,14 @@ impl Castle {
         let mut plan = Plan::draw(&mut draw);
         let (mut structure, mut corners) = plan.stack();
         // A plan with too many stones for the page is built lower.
-        while structure.blocks.len() > MOST_BLOCKS && plan.wall_courses > 6 {
+        let too_many = |structure: &Blueprint| {
+            structure.blocks.len() > MOST_BLOCKS
+                || structure
+                    .sections
+                    .iter()
+                    .any(|section| section.blocks.len() > MOST_IN_A_SECTION)
+        };
+        while too_many(&structure) && plan.wall_courses > 6 {
             plan.wall_courses -= 1;
             plan.flank_courses -= 1;
             plan.inner_courses -= 1;

@@ -16,6 +16,7 @@ use render_engine::scene::{
     SunShadows, Tonemapping,
 };
 use siege_sim::{Command, Outcome, Scenario, Siege, TICK};
+use winit::keyboard::KeyCode;
 
 /// A slow frame plays at most so many ticks: the siege slows down instead of falling behind.
 const MOST_TICKS: u32 = 4;
@@ -66,23 +67,29 @@ pub struct Game {
     pointer: Vec2,
     /// Physical pixels per layout pixel.
     density: f32,
-    whole: f32,
+    /// The top of every passage before the first shot (metres).
+    whole: Vec<f32>,
+    /// The seed being typed, if one is.
+    typed: Option<String>,
     ended: bool,
+    /// The engine was sent to another side: the camera goes with it.
+    hauled: bool,
     /// Ticks the particles have not seen yet.
     particle_steps: u32,
 }
 
 impl Game {
     /// Sets the first siege up in `gpu`'s world.
-    pub fn new(gpu: &mut Gpu, sounds: Option<Sounds>, script: Script) -> Self {
-        let siege = Siege::new(Scenario::first_breach());
+    pub fn new(gpu: &mut Gpu, sounds: Option<Sounds>, script: Script, seed: u32) -> Self {
+        let siege = Siege::new(Scenario::castle(seed));
         let stage = Stage::new(&mut gpu.world, &siege);
         let effects = Effects::new(gpu);
         gpu.set_grading(grading());
         let mut motion = Motion::default();
         motion.read(&siege);
         Self {
-            whole: siege.breach().map_or(1.0, |breach| breach.height),
+            whole: whole(&siege),
+            typed: None,
             camera: Camera::new(&siege),
             siege,
             script,
@@ -100,6 +107,7 @@ impl Game {
             pointer: Vec2::ZERO,
             density: 1.0,
             ended: false,
+            hauled: false,
             particle_steps: 0,
         }
     }
@@ -121,6 +129,12 @@ impl Game {
 
     pub fn look(&mut self, view: View) {
         self.camera.look(view, &self.siege);
+    }
+
+    /// Hauls the engine to a side in the next tick.
+    pub fn haul(&mut self, station: usize) {
+        self.commands.push(Command::Haul { station });
+        self.hauled = true;
     }
 
     pub fn point(&mut self, at: Vec2) {
@@ -177,7 +191,14 @@ impl Game {
                 }
             }
             Button::Loose => self.commands.push(Command::Loose),
+            Button::Side(by) => {
+                let count = self.siege.scenario().stations.len();
+                let station = (self.siege.station() + count).wrapping_add_signed(by) % count;
+                self.haul(station);
+            }
             Button::Restart => self.restart(world),
+            Button::NewCastle => self.besiege(world, another(self.seed())),
+            Button::Seed => self.ask_seed(world),
             Button::Look(view) => self.look(view),
             Button::Sound => {
                 if let Some(sounds) = &mut self.sounds {
@@ -195,8 +216,67 @@ impl Game {
         }
     }
 
-    /// Sets the siege up again; the engine keeps its settings.
+    /// The seed of the castle on the field.
+    pub fn seed(&self) -> u32 {
+        self.siege.scenario().seed.unwrap_or_default()
+    }
+
+    /// Sets out against the castle of `seed`.
+    fn besiege(&mut self, world: &mut render_engine::world::World, seed: u32) {
+        self.typed = None;
+        self.siege = Siege::new(Scenario::castle(seed));
+        self.begin(world);
+        self.whole = whole(&self.siege);
+        self.look(View::Field);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::remember(seed);
+    }
+
+    /// Lets the player type a seed: into the HUD, or on a page into the browser's own prompt,
+    /// which brings a phone's keyboard up.
+    fn ask_seed(&mut self, world: &mut render_engine::world::World) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(seed) = crate::web::ask_seed(self.seed()) {
+            self.besiege(world, seed);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = world;
+            self.typed = Some(String::new());
+        }
+    }
+
+    /// A key for the seed being typed; whether it was one.
+    pub fn type_key(&mut self, world: &mut render_engine::world::World, code: KeyCode) -> bool {
+        let Some(typed) = &mut self.typed else {
+            return false;
+        };
+        let name = format!("{code:?}");
+        let digit = name.strip_prefix("Digit").or(name.strip_prefix("Numpad"));
+        match code {
+            KeyCode::Escape => self.typed = None,
+            KeyCode::Backspace => {
+                typed.pop();
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let seed = typed.parse();
+                self.typed = None;
+                if let Ok(seed) = seed {
+                    self.besiege(world, seed);
+                }
+            }
+            _ => {
+                if let Some(digit) = digit.filter(|d| d.len() == 1 && typed.len() < 9) {
+                    typed.push_str(digit);
+                }
+            }
+        }
+        true
+    }
+
+    /// Sets the siege up again; the engine keeps its settings and its place.
     fn restart(&mut self, world: &mut render_engine::world::World) {
+        let station = self.siege.station();
         let kept: Vec<f32> = self
             .siege
             .engine()
@@ -205,7 +285,8 @@ impl Game {
             .map(|s| s.value)
             .collect();
         self.siege = Siege::new(self.siege.scenario().clone());
-        self.commands.clear();
+        self.begin(world);
+        self.commands.push(Command::Haul { station });
         for (index, (value, setting)) in kept.iter().zip(self.siege.engine().settings()).enumerate()
         {
             #[allow(clippy::cast_possible_truncation)]
@@ -215,13 +296,18 @@ impl Game {
                 steps,
             });
         }
-        self.stage.clear(world);
-        self.motion = Motion::default();
-        self.motion.read(&self.siege);
-        self.ended = false;
         if self.camera.view() == Some(View::Stone) {
             self.look(View::Stone);
         }
+    }
+
+    /// Puts a siege that has just been set up on the stage.
+    fn begin(&mut self, world: &mut render_engine::world::World) {
+        self.commands.clear();
+        self.stage.begin(world, &self.siege);
+        self.motion = Motion::default();
+        self.motion.read(&self.siege);
+        self.ended = false;
     }
 
     fn now_ms(&self) -> f64 {
@@ -233,6 +319,8 @@ impl Game {
             let settings = self.siege.engine().settings().len();
             match action.as_str() {
                 controls::LOOSE => self.push(world, Button::Loose),
+                controls::NEXT_SIDE => self.push(world, Button::Side(1)),
+                controls::NEW_CASTLE => self.push(world, Button::NewCastle),
                 controls::RESTART => self.push(world, Button::Restart),
                 controls::SOUND => self.push(world, Button::Sound),
                 controls::NEXT_SETTING => self.selected = (self.selected + 1) % settings,
@@ -286,6 +374,11 @@ impl Game {
         let mut commands = std::mem::take(&mut self.commands);
         commands.extend(self.script.next(&self.siege));
         self.siege.tick(&commands);
+        if std::mem::take(&mut self.hauled)
+            && let Some(view) = self.camera.view()
+        {
+            self.look(view);
+        }
         self.motion.read(&self.siege);
         self.effects.tick(gpu, self.siege.events());
         let now = self.now_ms();
@@ -367,7 +460,8 @@ impl Game {
                 pointer: self.pointer,
                 view: self.camera.view(),
                 sound: self.sounds.as_ref().is_some_and(Sounds::on),
-                whole: self.whole,
+                whole: &self.whole,
+                typed: self.typed.as_deref(),
             },
             size,
             self.density,
@@ -401,6 +495,10 @@ impl Game {
             "stones": siege.stones(),
             "shots": siege.shots().len(),
             "broken": siege.shots().iter().map(|shot| shot.broken).sum::<u32>(),
+            "seed": siege.scenario().seed,
+            "castle": siege.scenario().name,
+            "blocks": siege.scenario().structure.blocks.len(),
+            "side": siege.scenario().stations[siege.station()].name,
             "wall": siege.breach().map(|breach| breach.height),
             "engine": format!("{:?}", siege.engine().state()),
             "settings": settings,
@@ -409,6 +507,16 @@ impl Game {
         })
         .to_string()
     }
+}
+
+/// The top of every passage.
+fn whole(siege: &Siege) -> Vec<f32> {
+    siege.breaches().iter().map(|b| b.height).collect()
+}
+
+/// The seed after `seed`: as far from it as any, and always the same.
+fn another(seed: u32) -> u32 {
+    seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % 1_000_000
 }
 
 fn grading() -> ColorGrading {

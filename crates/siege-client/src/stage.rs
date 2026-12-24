@@ -5,103 +5,19 @@
 mod country;
 mod machine;
 
+use crate::kit::{Kit, Look, cloth_at};
 use crate::shape::{Dice, Shaper};
-use crate::texture::{self, Surface};
+use country::Country;
 use machine::Machine;
 use render_engine::glam::{Mat4, Quat, Vec3};
-use render_engine::material::{Sampler, StandardMaterial};
-use render_engine::mesh::MeshData;
 use render_engine::world::{
     Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, World,
 };
-use siege_sim::field::{PLINTH, POLE, STANDARD_HEIGHT};
-use siege_sim::{Form, Material, PieceId, Pose, Role, Siege, Vector};
+use siege_sim::{Form, PieceId, Pose, Role, Siege, Vector};
 use std::collections::HashMap;
 
 pub fn vec3(v: Vector) -> Vec3 {
     Vec3::new(v.0, v.1, v.2)
-}
-
-/// Materials the whole stage shares.
-pub struct Palette {
-    pub ashlar: MaterialId,
-    pub granite: MaterialId,
-    pub timber: MaterialId,
-    pub iron: MaterialId,
-    pub rope: MaterialId,
-    pub cloth: MaterialId,
-    pub ground: MaterialId,
-    pub leaves: MaterialId,
-    /// The dots of the last shot's trace, and of the one before.
-    pub traces: [MaterialId; 2],
-}
-
-impl Palette {
-    fn new(world: &mut World) -> Self {
-        let mut textured = |surface: &Surface, color: [f32; 3], roughness: f32| {
-            let sampler = Sampler {
-                anisotropy_clamp: Some(8),
-                ..Sampler::default()
-            };
-            let mut add = |texture: &render_engine::material::TextureData| {
-                world.add_texture(&render_engine::material::TextureData {
-                    sampler,
-                    ..texture.clone()
-                })
-            };
-            StandardMaterial {
-                base_color_texture: Some(add(&surface.color)),
-                normal_map_texture: Some(add(&surface.normal)),
-                ..plain(color, roughness)
-            }
-        };
-        let ashlar = textured(&texture::stone(), [0.66, 0.57, 0.43], 0.92);
-        let timber = textured(&texture::timber(), [0.50, 0.32, 0.17], 0.85);
-        let ground = textured(&texture::ground(), [1.0, 1.0, 1.0], 1.0);
-        let granite = StandardMaterial {
-            base_color: Vec3::new(0.40, 0.41, 0.43).extend(1.0),
-            ..ashlar
-        };
-        let glow = |color: [f32; 3]| StandardMaterial {
-            unlit: true,
-            ..plain(color, 1.0)
-        };
-        Self {
-            ashlar: world.add_material(&ashlar),
-            granite: world.add_material(&granite),
-            timber: world.add_material(&timber),
-            ground: world.add_material(&ground),
-            iron: world.add_material(&StandardMaterial {
-                metallic: 0.8,
-                ..plain([0.16, 0.15, 0.15], 0.55)
-            }),
-            rope: world.add_material(&plain([0.42, 0.32, 0.19], 0.95)),
-            leaves: world.add_material(&plain([1.0, 1.0, 1.0], 0.95)),
-            cloth: world.add_material(&StandardMaterial {
-                double_sided: true,
-                ..plain([0.62, 0.03, 0.03], 0.9)
-            }),
-            traces: [[1.0, 0.36, 0.05], [0.62, 0.66, 0.72]]
-                .map(|color| world.add_material(&glow(color))),
-        }
-    }
-
-    fn stone(&self, material: Material) -> MaterialId {
-        match material {
-            Material::Ashlar => self.ashlar,
-            Material::Granite => self.granite,
-            Material::Timber => self.timber,
-        }
-    }
-}
-
-fn plain(color: [f32; 3], roughness: f32) -> StandardMaterial {
-    StandardMaterial {
-        base_color: Vec3::from(color).extend(1.0),
-        perceptual_roughness: roughness,
-        reflectance: 0.3,
-        ..StandardMaterial::default()
-    }
 }
 
 pub fn instance(mesh: MeshId, material: MaterialId, place: Mat4) -> Instance {
@@ -191,73 +107,106 @@ impl Drawn {
     }
 }
 
-/// Meshes by what they show; blocks and fragments of one size share theirs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Shape {
-    /// Half extents in millimetres, whether it is a fragment, and which of a few variants.
-    Block([i32; 3], bool, u32),
-    /// Radius in millimetres and variant.
-    Stone(i32, u32),
-}
-
-const VARIANTS: u32 = 4;
 /// A dot of a trace every so many ticks.
 const DOT_EVERY: usize = 6;
 
+/// A piece on the stage: its layers and how its mesh is stretched.
+struct Shown {
+    layers: Vec<Drawn>,
+    scale: Vec3,
+}
+
+impl Shown {
+    fn new(world: &mut World, look: &Look, place: Mat4, tint: Vec3) -> Self {
+        let place = place * Mat4::from_scale(look.scale);
+        let layers = look
+            .layers
+            .iter()
+            .map(|layer| {
+                let mut drawn = instance(layer.mesh, layer.material, place);
+                drawn.appearance.tint = tint;
+                Drawn::new(world, drawn)
+            })
+            .collect();
+        Self {
+            layers,
+            scale: look.scale,
+        }
+    }
+
+    fn place(&mut self, world: &mut World, place: Mat4) {
+        for layer in &mut self.layers {
+            layer.place(world, place * Mat4::from_scale(self.scale));
+        }
+    }
+
+    fn remove(self, world: &mut World) {
+        for layer in self.layers {
+            world.remove_instance(layer.id);
+        }
+    }
+}
+
 /// See the module.
 pub struct Stage {
-    palette: Palette,
-    shapes: HashMap<Shape, MeshId>,
-    pieces: HashMap<PieceId, Drawn>,
+    kit: Kit,
+    pieces: HashMap<PieceId, Shown>,
     machine: Machine,
-    /// The defenders' standard: pole and cloth.
-    standard: Option<(PieceId, [Drawn; 2])>,
-    cloth: MeshId,
+    country: Country,
+    /// The cloth on the standard and the piece it flies from.
+    banner: Option<(PieceId, Vec<Drawn>)>,
     dot: MeshId,
     /// The dots of the last shot and of the one before, and which shot the last is.
     traces: [Vec<InstanceId>; 2],
     traced: usize,
-    /// The stones waiting beside the engine.
-    pile: Vec<InstanceId>,
+    /// The stones waiting beside the engine, and the station they lie at.
+    pile: Vec<Shown>,
+    piled_at: usize,
 }
 
 impl Stage {
     pub fn new(world: &mut World, siege: &Siege) -> Self {
-        let palette = Palette::new(world);
-        country::build(world, &palette, siege);
-        let machine = Machine::new(world, &palette, siege.engine());
-        let cloth = world.add_mesh(&cloth_at(0.0));
+        let mut kit = Kit::new(world);
+        let country = Country::new(world, kit.plain(), siege.scenario());
+        let machine = Machine::new(world, &mut kit, siege.engine());
         let mut dot = Shaper::new(1.0);
         dot.stone(1.0, 0.0, 0);
         let dot = world.add_mesh(&dot.finish());
         Self {
-            palette,
-            shapes: HashMap::new(),
+            kit,
             pieces: HashMap::new(),
             machine,
-            standard: None,
-            cloth,
+            country,
+            banner: None,
             dot,
             traces: Default::default(),
             traced: 0,
             pile: Vec::new(),
+            piled_at: 0,
         }
     }
 
-    /// Takes a siege off the stage, for the next one.
-    pub fn clear(&mut self, world: &mut World) {
-        for (_, drawn) in self.pieces.drain() {
-            world.remove_instance(drawn.id);
+    /// Clears the stage for `siege`, which may be about another castle.
+    pub fn begin(&mut self, world: &mut World, siege: &Siege) {
+        self.clear(world);
+        self.country
+            .begin(world, self.kit.plain(), siege.scenario());
+    }
+
+    /// Takes the siege off the stage.
+    fn clear(&mut self, world: &mut World) {
+        for (_, shown) in self.pieces.drain() {
+            shown.remove(world);
         }
-        for drawn in self.standard.take().into_iter().flat_map(|s| s.1) {
+        for drawn in self.banner.take().into_iter().flat_map(|banner| banner.1) {
             world.remove_instance(drawn.id);
         }
         for id in self.traces.iter_mut().flat_map(std::mem::take) {
             world.remove_instance(id);
         }
         self.traced = 0;
-        for id in self.pile.drain(..) {
-            world.remove_instance(id);
+        for stone in self.pile.drain(..) {
+            stone.remove(world);
         }
     }
 
@@ -271,25 +220,25 @@ impl Stage {
         seconds: f32,
     ) {
         self.show_pieces(world, siege, motion, share);
-        self.machine
-            .show(world, &self.palette, siege, motion, share);
-        if self.standard.is_some() {
-            let cloth = cloth_at(seconds);
-            world.set_mesh_positions_normals(self.cloth, &cloth.positions, &cloth.normals);
-        }
+        self.machine.show(world, siege, motion, share);
+        self.fly(world, siege, motion, share, seconds);
         self.show_traces(world, siege);
         self.show_pile(world, siege);
     }
 
     fn show_pieces(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
         let field = siege.field();
-        self.pieces.retain(|&id, drawn| {
-            let stays = field.piece(id).is_some();
-            if !stays {
-                world.remove_instance(drawn.id);
+        let gone: Vec<PieceId> = self
+            .pieces
+            .keys()
+            .copied()
+            .filter(|&id| field.piece(id).is_none())
+            .collect();
+        for id in gone {
+            if let Some(shown) = self.pieces.remove(&id) {
+                shown.remove(world);
             }
-            stays
-        });
+        }
         for (id, piece) in field.pieces() {
             let Some(place) = motion.place(id, share) else {
                 continue;
@@ -297,72 +246,53 @@ impl Stage {
             if piece.role == Role::Engine {
                 continue;
             }
-            if piece.form == Form::Standard {
-                self.show_standard(world, id, place);
+            if let Some(shown) = self.pieces.get_mut(&id) {
+                shown.place(world, place);
                 continue;
             }
-            if let Some(drawn) = self.pieces.get_mut(&id) {
-                drawn.place(world, place);
-                continue;
-            }
-            let variant = id.0 % VARIANTS;
-            let shape = match piece.form {
-                Form::Box(half) => Shape::Block(
-                    [half.0, half.1, half.2].map(millimetres),
-                    piece.role == Role::Rubble,
-                    variant,
-                ),
-                Form::Ball(radius) => Shape::Stone(millimetres(radius), variant),
-                Form::Standard => continue,
-            };
-            let mesh = self.shape(world, shape);
-            // Each stone of the quarry a little different.
+            // Neighbours differ, whatever order they were stacked in.
             let mut dice = Dice::new(id.0);
-            let shade = dice.between(0.80, 1.12);
-            let warm = dice.between(-0.05, 0.05);
-            let mut drawn = instance(mesh, self.palette.stone(piece.material), place);
-            drawn.appearance.tint =
-                Vec3::new(shade * (1.0 + warm), shade, shade * (1.0 - 1.5 * warm));
-            self.pieces.insert(id, Drawn::new(world, drawn));
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let pick = (dice.next() * 60.0) as u32;
+            let look = match (piece.part, piece.form) {
+                (Some(part), _) | (None, Form::Boxes(part)) => {
+                    self.kit.part(world, part, piece.material, pick)
+                }
+                (None, Form::Box(half)) => {
+                    self.kit.fragment(world, piece.material, vec3(half), pick)
+                }
+                (None, Form::Ball(radius)) => self.kit.boulder(world, radius, pick),
+            };
+            // Each stone of the quarry a little different.
+            let shade = dice.between(0.84, 1.10);
+            let warm = dice.between(-0.04, 0.04);
+            let tint = Vec3::new(shade * (1.0 + warm), shade, shade * (1.0 - 1.5 * warm));
+            let shown = Shown::new(world, &look, place, tint);
+            self.pieces.insert(id, shown);
         }
     }
 
-    fn shape(&mut self, world: &mut World, shape: Shape) -> MeshId {
-        *self
-            .shapes
-            .entry(shape)
-            .or_insert_with(|| world.add_mesh(&mesh_of(shape)))
-    }
-
-    fn show_standard(&mut self, world: &mut World, id: PieceId, place: Mat4) {
-        if self.standard.as_ref().is_none_or(|(known, _)| *known != id) {
-            let mut pole = Shaper::new(1.5);
-            let plinth = Mat4::from_translation(Vec3::Y * PLINTH.1);
-            pole.tint(Vec3::splat(0.8));
-            pole.block(plinth, vec3(PLINTH), 0.04, 0.03, 3);
-            pole.bar(
-                Vec3::Y * PLINTH.1,
-                Vec3::Y * STANDARD_HEIGHT,
-                (POLE, POLE * 0.7),
-                8,
-            );
-            pole.tint(Vec3::new(1.6, 1.2, 0.3));
-            pole.bar(
-                Vec3::Y * STANDARD_HEIGHT,
-                Vec3::Y * (STANDARD_HEIGHT + 0.3),
-                (0.12, 0.01),
-                6,
-            );
-            let mesh = world.add_mesh(&pole.finish());
-            let parts = [
-                instance(mesh, self.palette.ashlar, place),
-                instance(self.cloth, self.palette.cloth, place),
-            ];
-            self.standard = Some((id, parts.map(|part| Drawn::new(world, part))));
+    /// The cloth on the standard, in the wind.
+    fn fly(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32, time: f32) {
+        if self.banner.is_none() {
+            let mut pieces = siege.field().pieces();
+            let Some((id, _)) = pieces.find(|(_, piece)| piece.role == Role::Standard) else {
+                return;
+            };
+            let layers = self.kit.piece(world, "standard.cloth");
+            let drawn = layers.into_iter().map(|layer| {
+                Drawn::new(world, instance(layer.mesh, layer.material, Mat4::IDENTITY))
+            });
+            self.banner = Some((id, drawn.collect()));
         }
-        if let Some((_, parts)) = &mut self.standard {
-            for part in parts {
-                part.place(world, place);
+        if let Some((id, layers)) = &mut self.banner
+            && let Some(place) = motion.place(*id, share)
+        {
+            let cloth = cloth_at(time).finish();
+            for layer in layers {
+                let mesh = layer.instance.mesh;
+                world.set_mesh_positions_normals(mesh, &cloth.positions, &cloth.normals);
+                layer.place(world, place);
             }
         }
     }
@@ -386,7 +316,7 @@ impl Stage {
                 );
                 dots.push(world.add_instance(Instance {
                     shadow: ShadowCasting::NONE,
-                    ..instance(self.dot, self.palette.traces[age], place)
+                    ..instance(self.dot, self.kit.plain().traces[age], place)
                 }));
             }
         }
@@ -395,82 +325,36 @@ impl Stage {
     fn show_pile(&mut self, world: &mut World, siege: &Siege) {
         let loaded = siege.engine().loaded();
         let waiting = usize::from(siege.stones()) - usize::from(loaded.is_some());
+        if self.piled_at != siege.station() {
+            self.piled_at = siege.station();
+            for stone in self.pile.drain(..) {
+                stone.remove(world);
+            }
+        }
         while self.pile.len() > waiting {
-            if let Some(id) = self.pile.pop() {
-                world.remove_instance(id);
+            if let Some(stone) = self.pile.pop() {
+                stone.remove(world);
             }
         }
         let radius = siege.engine().stone_radius();
+        let station = siege.scenario().stations[siege.station()];
         while self.pile.len() < waiting {
             #[allow(clippy::cast_precision_loss)]
             let i = self.pile.len() as f32;
-            let foot = siege.scenario().engine_foot;
-            let at = vec3(foot)
-                + Vec3::new(
-                    4.6 + (i % 2.0) * 0.8,
-                    radius * 0.95,
-                    1.0 + (i / 2.0).floor() * 0.85,
-                );
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let mesh = self.shape(
-                world,
-                Shape::Stone(millimetres(radius), i as u32 % VARIANTS),
+            let beside = Vec3::new(
+                4.6 + (i % 2.0) * 0.8,
+                radius * 0.95,
+                1.0 + (i / 2.0).floor() * 0.85,
             );
-            let place = Mat4::from_translation(at) * Mat4::from_rotation_y(i * 1.7);
-            self.pile
-                .push(world.add_instance(instance(mesh, self.palette.granite, place)));
+            let place = Mat4::from_translation(vec3(station.foot))
+                * Mat4::from_rotation_y(-station.towards)
+                * Mat4::from_translation(beside)
+                * Mat4::from_rotation_y(i * 1.7);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let look = self.kit.boulder(world, radius, i as u32);
+            self.pile.push(Shown::new(world, &look, place, Vec3::ONE));
         }
     }
-}
-
-#[allow(clippy::cast_possible_truncation)]
-fn millimetres(metres: f32) -> i32 {
-    (metres * 1000.0).round() as i32
-}
-
-#[allow(clippy::cast_precision_loss)]
-fn mesh_of(shape: Shape) -> MeshData {
-    let mut shaper = Shaper::new(1.6);
-    match shape {
-        Shape::Block(half, broken, variant) => {
-            let half = Vec3::from(half.map(|mm| mm as f32 / 1000.0));
-            if broken {
-                // Drawn a little larger than it collides: its corners are knocked off.
-                let half = half * 1.12;
-                shaper.block(Mat4::IDENTITY, half, 0.02, 0.42, 100 + variant);
-            } else {
-                shaper.block(Mat4::IDENTITY, half, 0.035, 0.035, variant);
-            }
-        }
-        Shape::Stone(radius, variant) => shaper.stone(radius as f32 / 1000.0, 0.22, variant),
-    }
-    shaper.finish()
-}
-
-/// The standard's cloth in the wind, on its pole.
-#[allow(clippy::cast_precision_loss)]
-fn cloth_at(seconds: f32) -> MeshData {
-    const LONG: u32 = 12;
-    const HIGH: u32 = 6;
-    let mut shaper = Shaper::new(1.0);
-    shaper.sheet(LONG, HIGH, |column, row| {
-        let (u, v) = (column as f32 / LONG as f32, row as f32 / HIGH as f32);
-        let wave = (u * 7.0 - seconds * 5.0 + v * 1.2).sin() * 0.16 * u.sqrt();
-        // A swallow-tailed banner.
-        let tail = 1.0 - 0.28 * (1.0 - (v * 2.0 - 1.0).abs()) * u;
-        let at = Vec3::new(
-            POLE + u * 2.3 * tail,
-            STANDARD_HEIGHT - 0.1 - v * 1.35 - 0.12 * u * u,
-            wave,
-        );
-        let bar = if (0.34..0.66).contains(&v) {
-            Vec3::new(1.4, 14.0, 4.0)
-        } else {
-            Vec3::ONE
-        };
-        (at, render_engine::glam::Vec2::new(u, v), bar)
-    });
-    shaper.finish()
 }
 
 #[cfg(test)]
@@ -482,7 +366,7 @@ mod tests {
     #[test]
     fn a_new_siege_starts_on_a_clean_stage() {
         let mut world = World::mirrored();
-        let mut siege = Siege::new(Scenario::first_breach());
+        let mut siege = Siege::new(Scenario::practice());
         let mut stage = Stage::new(&mut world, &siege);
         let mut motion = Motion::default();
         motion.read(&siege);
@@ -506,7 +390,7 @@ mod tests {
         assert!(!stage.traces[0].is_empty());
 
         stage.clear(&mut world);
-        assert!(stage.pieces.is_empty() && stage.standard.is_none() && stage.pile.is_empty());
+        assert!(stage.pieces.is_empty() && stage.banner.is_none() && stage.pile.is_empty());
         siege = Siege::new(siege.scenario().clone());
         motion = Motion::default();
         motion.read(&siege);

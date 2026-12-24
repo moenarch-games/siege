@@ -1,11 +1,36 @@
 //! Generates many castles and checks what players rely on:
 //! `cargo run --release --example castles -- stand FROM TO` wakes each and lets it stand for ten
-//! seconds; `win FROM TO` has the gunner besiege each from every side, with more stones than it
-//! would get, and says how many it took; `waste FROM TO` throws them over the castle.
+//! seconds; `win FROM TO` has the gunner besiege each at its gate and at a wall, with more stones than it
+//! would get, and says how many it took; `watch SEED SIDE` tells every stone of one siege with
+//! what it cost to simulate; `waste FROM TO` throws them over the castle.
 
-use siege_sim::gunner::{Practice, besiege, next_shot};
-use siege_sim::{Castle, Outcome, Role, Scenario, Siege};
+use siege_sim::gunner::{Practice, besiege, next_shot, turns};
+use siege_sim::{Castle, Command, EngineState, Outcome, Role, Scenario, Siege};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+/// Time spent on a thread; wall time where a platform does not count it.
+struct Clock {
+    #[cfg(unix)]
+    start: cpu_time::ThreadTime,
+    #[cfg(not(unix))]
+    start: std::time::Instant,
+}
+
+impl Clock {
+    fn start() -> Self {
+        Self {
+            #[cfg(unix)]
+            start: cpu_time::ThreadTime::now(),
+            #[cfg(not(unix))]
+            start: std::time::Instant::now(),
+        }
+    }
+
+    fn elapsed(&self) -> Duration {
+        self.start.elapsed()
+    }
+}
 
 fn describe(castle: &Castle) -> String {
     let structure = &castle.structure;
@@ -79,17 +104,18 @@ fn stand(seed: u32) -> (String, bool) {
     (line, good)
 }
 
-/// The stones the gunner needs from each side.
+/// The stones the gunner needs at the gate and at the wall beside it.
 fn win(seed: u32, practice: &Practice) -> (String, bool) {
     let castle = Castle::generate(seed);
     let mut line = describe(&castle);
     let mut fewest = u16::MAX;
-    for (index, station) in castle.stations.iter().enumerate() {
+    for (index, station) in castle.stations.iter().enumerate().take(2) {
         let mut siege = Siege::new(Scenario {
-            stones: 24,
+            stones: 20,
             ..Scenario::castle(seed)
         });
-        besiege(&mut siege, index, |siege| next_shot(siege, practice));
+        siege.tick(&[Command::Haul { station: index }]);
+        besiege(&mut siege, |siege| next_shot(siege, practice));
         let used = u16::try_from(siege.shots().len()).unwrap_or(u16::MAX);
         let how = match siege.outcome() {
             Outcome::Won(by) => {
@@ -107,10 +133,51 @@ fn win(seed: u32, practice: &Practice) -> (String, bool) {
     )
 }
 
+/// One siege, stone by stone.
+fn watch(seed: u32, side: usize) {
+    let practice = Practice::new();
+    let mut siege = Siege::new(Scenario {
+        stones: 24,
+        ..Scenario::castle(seed)
+    });
+    println!("{}", describe(&Castle::generate(seed)));
+    siege.tick(&[Command::Haul { station: side }]);
+    while siege.outcome() == Outcome::Playing {
+        let aim = next_shot(&siege, &practice);
+        let mut commands = turns(&siege, aim);
+        commands.push(Command::Loose);
+        siege.tick(&commands);
+        let start = siege.ticks();
+        let (mut worst, mut total, mut awake) = (0.0f64, 0.0, 0);
+        while siege.outcome() == Outcome::Playing
+            && (siege.engine().state() != EngineState::Ready
+                || !siege.field().at_rest() && siege.ticks() < start + 900)
+        {
+            let clock = Clock::start();
+            siege.tick(&[]);
+            let spent = clock.elapsed().as_secs_f64() * 1000.0;
+            worst = worst.max(spent);
+            total += spent;
+            awake = awake.max(siege.field().awake());
+        }
+        let ticks = siege.ticks() - start;
+        let shot = siege.shots().last().expect("a shot");
+        let breach = siege.breaches()[siege.scenario().stations[side].passage];
+        println!(
+            "{aim:.1?} hit {:.1?}, broke {}, {breach:.1?}; {ticks} ticks, at most {awake} awake, \
+             mean {:.1} ms, worst {worst:.1} ms",
+            shot.path.last(),
+            shot.broken,
+            total / ticks as f64,
+        );
+    }
+    println!("{:?}", siege.outcome());
+}
+
 /// Whether the stones are lost when they are wasted.
 fn waste(seed: u32) -> (String, bool) {
     let mut siege = Siege::new(Scenario::castle(seed));
-    besiege(&mut siege, 0, |_| [15.0, 12.0, 6.0, 10.0]);
+    besiege(&mut siege, |_| [15.0, 12.0, 6.0, 10.0]);
     let good = siege.outcome() == Outcome::Lost;
     (format!("{seed}: {:?}", siege.outcome()), good)
 }
@@ -121,6 +188,9 @@ fn main() {
     let practice = (what == "win").then(Practice::new);
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<u32>().ok());
     let (from, to) = (number(1).unwrap_or(1), number(2).unwrap_or(20));
+    if what == "watch" {
+        return watch(from, number(2).unwrap_or(0) as usize);
+    }
     let next = AtomicU32::new(from);
     let failed = AtomicU32::new(0);
     std::thread::scope(|scope| {

@@ -60,15 +60,16 @@ impl Practice {
     }
 
     /// The settings whose stone passes nearest to `height` above the engine's foot, `far` out,
-    /// rather on its way down than up, and of equals the hardest thrown.
+    /// rather on its way down than up, and of equals the flattest and hardest thrown.
     #[must_use]
     pub fn lay(&self, far: f32, height: f32) -> Aim {
         let miss = |(aim, path): &(Aim, Vec<(f32, f32)>)| {
             let pair = path.windows(2).find(|pair| pair[1].0 >= far)?;
             let share = (far - pair[0].0) / (pair[1].0 - pair[0].0).max(1e-3);
             let passes = pair[0].1 + (pair[1].1 - pair[0].1) * share;
-            let rising = if pair[1].1 > pair[0].1 { 5.0 } else { 0.0 };
-            Some((passes - height).abs() + rising - 0.04 * aim[1])
+            let slope = (pair[1].1 - pair[0].1) / (pair[1].0 - pair[0].0).max(1e-3);
+            let awkward = if slope > 0.0 { 5.0 } else { -0.3 * slope };
+            Some((passes - height).abs() + awkward - 0.04 * aim[1])
         };
         self.flights
             .iter()
@@ -86,6 +87,9 @@ impl Default for Practice {
     }
 }
 
+/// Where the gunner walks its fire around its mark: along the wall and up, in metres.
+const WALK: [(f32, f32); 4] = [(0.0, 0.0), (0.5, 0.3), (-0.5, -0.3), (0.0, 0.6)];
+
 /// The next shot from the engine's station at what is lowest there.
 #[must_use]
 pub fn next_shot(siege: &Siege, practice: &Practice) -> Aim {
@@ -93,14 +97,21 @@ pub fn next_shot(siege: &Siege, practice: &Practice) -> Aim {
     let passages = &siege.scenario().structure.passages;
     let passage = &passages[station.passage];
     let breach = siege.breaches()[station.passage];
-    // Under the top of what still stands, so what is above comes down with it.
-    let height = match passage.kind {
-        PassageKind::Gate if breach.height > 3.0 => 1.8,
-        _ => (breach.height * 0.55).max(1.0),
+    let (beside, over) = WALK[siege.shots().len() % WALK.len()];
+    let turned = turn(passage.yaw);
+    // The doors hang behind the arch. A wall is hit under the top of what still stands, so what
+    // is above comes down with it.
+    let (mark, height, depth) = match passage.kind {
+        PassageKind::Gate if breach.height > 3.0 => {
+            (passage.centre, 1.7 + over / 2.0, -passage.half_depth / 2.0)
+        }
+        _ => (
+            breach.position(passages),
+            (breach.height * 0.55 + over).max(1.0),
+            passage.half_depth,
+        ),
     };
-    let out = turn(passage.yaw).rotate(Vector::Z);
-    let face = breach.position(passages) + out * passage.half_depth;
-    let off = face - station.foot;
+    let off = mark + turned.rotate(Vector(beside, 0.0, depth)) - station.foot;
     let far = libm::hypotf(off.0, off.2);
     let ahead = crate::math::forward(station.towards);
     let right = crate::math::right(station.towards);
@@ -109,9 +120,8 @@ pub fn next_shot(siege: &Siege, practice: &Practice) -> Aim {
     aim
 }
 
-/// Plays `siege` from `station` until it is decided; `lay` gives each shot.
-pub fn besiege(siege: &mut Siege, station: usize, mut lay: impl FnMut(&Siege) -> Aim) {
-    siege.tick(&[Command::Haul { station }]);
+/// Plays `siege` from where the engine stands until it is decided; `lay` gives each shot.
+pub fn besiege(siege: &mut Siege, mut lay: impl FnMut(&Siege) -> Aim) {
     let mut loosed = 0;
     while siege.outcome() == Outcome::Playing {
         // Once the last stone is down and still, or after a while.
