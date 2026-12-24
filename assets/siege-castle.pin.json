@@ -1,7 +1,7 @@
 {
   "release": "siege-castle",
   "tar": "https://github.com/moritzbrantner/asset-tooling/releases/download/siege-castle/siege-castle.kit.tar",
-  "sha256": "2d0e894e370ab412a76941ba037cbc544d028f4f8d5e4234ceab952f728ed167",
-  "manifestSha256": "0b5af956acc6db2ad677c3d08ad9a979529589d6095c425a12c3c2e3799d6952",
-  "assetTooling": "c97b73cb25123b349bf544d0e688e48bf4991ce8"
+  "sha256": "39a0b11606723b9bc81382b22b550baa79d94d44ae51a984474da70177c51fe1",
+  "manifestSha256": "96afed7ccfd01be903e066cc6d37d638870e0d06462cba3ad95224c82532c8b2",
+  "assetTooling": "923cb75527d92e077e418fbc0c25932e50c0f037"
 }

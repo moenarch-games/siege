@@ -21,18 +21,6 @@ PARTS = """stretcher header half loop merlon voussoir-8 voussoir-10 voussoir-12 
 deck-r8 deck-r10 deck-r12 deck-s2 deck-s3 deck-s4 deck-s5
 roof-r8 roof-r10 roof-r12 roof-s2 roof-s3 roof-bay standard
 bar portcullis ram-frame ram-beam""".split()
-# What the pinned kit does not have yet, as it will: (its boxes' middles and sizes, how much of them is solid).
-AHEAD = {
-    "bar": ([([0, 0, 0], [2.9, 0.22, 0.18])], 1.0),
-    "portcullis": ([([0, 0, 0], [2.94, 2.36, 0.16])], 0.45),
-    "ram-frame": (
-        [([side * 1.2, 0.35, 0], [0.3, 0.7, 5.4]) for side in (-1, 1)]
-        + [([x * 1.2, 1.65, z * 2.25], [0.26, 1.9, 0.26]) for x in (-1, 1) for z in (-1, 1)]
-        + [([0, 2.75, 0], [3.0, 0.3, 5.6]), ([0, 3.1, 0], [1.9, 0.4, 5.6]), ([0, 3.5, 0], [0.8, 0.4, 5.6])],
-        0.3,
-    ),
-    "ram-beam": ([([0, 0, 0], [0.46, 0.46, 6.6])], 0.8),
-}
 MATERIALS = "limestone sandstone brick granite timber tile slate".split()
 
 
@@ -72,9 +60,6 @@ def main():
             first["standard"] = piece
         elif material == "ram":
             first[f"ram-{part}"] = piece
-    for name, (boxes, fill) in AHEAD.items():
-        proxies = [{"center": centre, "size": size} for centre, size in boxes]
-        first.setdefault(name, {"class": "timber", "fill": fill, "collisionProxies": proxies})
     lines = [
         "//! Every part, written by `scripts/gen-parts.py` from the kit's descriptor; see [`super`].",
         "",

@@ -50,6 +50,8 @@ struct Turning {
 }
 
 pub struct Game {
+    /// Draw no panels, for pictures.
+    pub bare: bool,
     siege: Siege,
     script: Script,
     commands: Vec<Command>,
@@ -113,6 +115,7 @@ impl Game {
             effects,
             sounds,
             controls: Controls::new(),
+            bare: false,
             hud: Hud::default(),
             engine: 0,
             selected: 0,
@@ -535,13 +538,16 @@ impl Game {
             size,
             self.density,
         );
-        let (eye, forward) = self.camera.eye();
+        let (eye, forward) = self
+            .camera
+            .eye(self.siege.scenario().structure.mound.as_ref());
         if let Some(sounds) = &mut self.sounds {
             sounds.pump(eye, self.camera.right());
         }
         let mut scene = scene(eye, forward);
         let steps = std::mem::take(&mut self.particle_steps);
-        gpu.render(&mut scene, self.hud.items(), steps)
+        let panels = if self.bare { &[] } else { self.hud.items() };
+        gpu.render(&mut scene, panels, steps)
     }
 
     /// What the page and its checks can read (`window.siege`).
@@ -607,8 +613,8 @@ fn another(seed: u32) -> u32 {
 
 fn grading() -> ColorGrading {
     let section = ColorGradingSection {
-        saturation: 1.12,
-        contrast: 1.0,
+        saturation: 1.0,
+        contrast: 1.06,
         ..ColorGradingSection::default()
     };
     ColorGrading::with_identical_sections(
@@ -620,8 +626,8 @@ fn grading() -> ColorGrading {
     )
 }
 
-/// The light of the field: a clear afternoon, the sun behind the engine's left shoulder, so the
-/// wall's face is lit and its joints cast shadows.
+/// The light of the field: a clear late afternoon, the sun over the engine's left shoulder and low
+/// along the front, so that it rakes the wall and every joint and corbel casts a shadow.
 fn scene(eye: Vec3, forward: Vec3) -> Scene {
     Scene {
         camera: Lens {
@@ -629,13 +635,14 @@ fn scene(eye: Vec3, forward: Vec3) -> Scene {
             target: eye + forward,
             fov_y: FOV_Y,
             near: 0.3,
-            ev100: 12.4,
+            ev100: 12.15,
             shadow_filter: ShadowFilter::Gaussian,
-            tonemapping: Tonemapping::AcesFitted,
+            // Bright stone and turf keep their colour in it.
+            tonemapping: Tonemapping::TonyMcMapface,
         },
         clear_color: Vec3::new(0.45, 0.6, 0.85),
         sun: Some(Sun {
-            direction: Vec3::new(0.62, -0.72, -0.48).normalize(),
+            direction: Vec3::new(0.80, -0.62, -0.34).normalize(),
             color: Vec3::new(1.0, 0.90, 0.74),
             illuminance: 34_000.0,
             shadows: Some(SunShadows {

@@ -12,7 +12,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 
-/// `limestone.stretcher.0` is under this in the bundle.
+/// `limestone.stretcher` is under this in the bundle, its variants the nodes of its scene.
 const KEYS: &str = "siege-castle.kit.";
 /// The banner's cloth.
 const CLOTH: &str = "standard.cloth";
@@ -39,9 +39,6 @@ pub struct Art {
     pieces: BTreeMap<String, Vec<Model>>,
 }
 
-/// A part's variants by number, as the manifest lists them: sorted by name, 10 before 2.
-type Numbered = BTreeMap<usize, Model>;
-
 /// The kit in the world: a part's name to its variants' layers.
 pub type Hung = HashMap<String, Vec<Vec<super::Layer>>>;
 
@@ -60,6 +57,15 @@ impl Art {
         if pin["sha256"].as_str() != Some(&sha) {
             return Err(format!("the castle kit is not the pinned one: {sha}"));
         }
+        Self::unpinned(tar)
+    }
+
+    /// Reads a kit that is no release yet, to look at one while it is made.
+    ///
+    /// # Errors
+    ///
+    /// If it is not what a kit is.
+    pub fn unpinned(tar: &[u8]) -> Result<Self, String> {
         let files = unpack(tar)?;
         let manifest: Value = json(file(&files, "manifest.json")?)?;
         let mut art = Self {
@@ -67,30 +73,16 @@ impl Art {
             pieces: BTreeMap::new(),
         };
         let mut names: Vec<String> = Vec::new();
-        let mut pieces: BTreeMap<String, Numbered> = BTreeMap::new();
         for asset in manifest["assets"].as_array().ok_or("no assets")? {
             let key = asset["key"].as_str().ok_or("an asset has no key")?;
-            let Some((part, variant)) = key
+            let part = key
                 .strip_prefix(KEYS)
-                .and_then(|name| name.rsplit_once('.'))
-            else {
-                return Err(format!("not a piece: {key}"));
-            };
+                .ok_or_else(|| format!("not a part: {key}"))?;
             let path = asset["path"].as_str().ok_or("an asset has no path")?;
             let scene: Value = json(file(&files, path)?)?;
-            let model = model(&files, path, &scene, &mut names, &mut art.materials)
+            let variants = variants(&files, path, part, &scene, &mut names, &mut art.materials)
                 .map_err(|error| format!("{key}: {error}"))?;
-            let number = variant.parse().map_err(|_| format!("no variant: {key}"))?;
-            pieces
-                .entry(part.to_owned())
-                .or_default()
-                .insert(number, model);
-        }
-        for (part, variants) in pieces {
-            if variants.keys().copied().ne(0..variants.len()) {
-                return Err(format!("{part} lacks a variant"));
-            }
-            art.pieces.insert(part, variants.into_values().collect());
+            art.pieces.insert(part.to_owned(), variants);
         }
         Ok(art)
     }
@@ -208,14 +200,16 @@ fn beside(base: &str, uri: &str) -> String {
     path.join("/")
 }
 
-/// The one mesh of a scene; its material is read when it is the first to wear it.
-fn model(
+/// The meshes of a part's scene in order, `limestone.stretcher.0` first; a material is read when
+/// one is the first to wear it.
+fn variants(
     files: &Files,
     path: &str,
+    part: &str,
     scene: &Value,
     names: &mut Vec<String>,
     materials: &mut Vec<Images>,
-) -> Result<Model, String> {
+) -> Result<Vec<Model>, String> {
     let gltf = gltf::Gltf::from_slice_without_validation(file(files, path)?)
         .map_err(|error| error.to_string())?;
     let buffers = gltf
@@ -225,11 +219,25 @@ fn model(
             gltf::buffer::Source::Bin => Err("a buffer inside".to_owned()),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let node = gltf
-        .nodes()
-        .find(|node| node.mesh().is_some())
-        .ok_or("no mesh")?;
-    let mesh = node.mesh().ok_or("no mesh")?;
+    (0..gltf.nodes().filter(|node| node.mesh().is_some()).count())
+        .map(|variant| {
+            let name = format!("{part}.{variant}");
+            let node = gltf.nodes().find(|node| node.name() == Some(&name));
+            let mesh = node
+                .and_then(|node| node.mesh())
+                .ok_or(format!("no {name}"))?;
+            model(&buffers, &mesh, (files, path, scene), names, materials)
+        })
+        .collect()
+}
+
+fn model(
+    buffers: &[&[u8]],
+    mesh: &gltf::Mesh,
+    (files, path, scene): (&Files, &str, &Value),
+    names: &mut Vec<String>,
+    materials: &mut Vec<Images>,
+) -> Result<Model, String> {
     let primitive = mesh.primitives().next().ok_or("an empty mesh")?;
     let reader = primitive.reader(|buffer| buffers.get(buffer.index()).copied());
     let data = MeshData {
@@ -368,6 +376,10 @@ mod tests {
             .map(|part| format!("trebuchet.{part}"))
             .into();
         wanted.extend(["granite.boulder", "standard.pole", CLOTH].map(str::to_owned));
+        wanted.extend(["ram.frame", "ram.beam", "ram.wheel"].map(str::to_owned));
+        wanted.extend(
+            ["door-split", "door-broken", "portcullis-broken"].map(|part| format!("timber.{part}")),
+        );
         for material in Material::ALL {
             wanted.push(format!("{}.fragment", material.name()));
             let class = match material {
@@ -376,17 +388,18 @@ mod tests {
                 _ => Class::Stone,
             };
             for part in Part::ALL {
-                if part.spec().class == class && part != Part::Standard {
+                let engine = matches!(part, Part::Standard | Part::RamFrame | Part::RamBeam);
+                if part.spec().class == class && !engine {
                     wanted.push(format!("{}.{}", material.name(), part.spec().name));
                 }
             }
         }
-        // What a kit older than a part lacks is built in code until the pin moves.
-        let ahead = ["bar", "portcullis", "ram-frame", "ram-beam"];
         for name in wanted {
-            let known = art.pieces.contains_key(&name);
-            let part = name.rsplit('.').next().unwrap_or_default();
-            assert!(known || ahead.contains(&part), "no {name}");
+            assert!(art.pieces.contains_key(&name), "no {name}");
+        }
+        // A wall's plain blocks come one for every place in its masonry.
+        for (part, windows) in [("stretcher", 16), ("header", 16), ("voussoir-10", 8)] {
+            assert_eq!(art.pieces[&format!("brick.{part}")].len(), windows);
         }
         assert!(art.cloth().is_some());
         for images in &art.materials {

@@ -20,7 +20,7 @@ mkdir -p "$(dirname "$out")"
 if [[ "${1:-}" == --from ]]; then
   cp "$2" "$out.new"
 else
-  # The kit is under 10 MB.
+  # The kit is about 10 MB.
   curl --fail --location --silent --show-error --retry 3 --max-time 120 \
     --max-filesize 33554432 --output "$out.new" "$(field tar)"
 fi

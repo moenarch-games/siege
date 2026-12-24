@@ -4,6 +4,8 @@ A physics siege game for desktop and browser. You aim a trebuchet at a castle an
 its gate; both engines are simulated, the castle is a thousand and more rigid blocks, and it breaks where
 you hit it. Every seed is another castle.
 
+![A limestone castle](docs/pictures/castle-limestone.jpg)
+
 **Play: <https://moenarch-games.github.io/siege/>** (WebGPU, or WebGL 2 where a browser has none)
 
 ## How to play
@@ -52,6 +54,10 @@ loose above the gate, which fall on the ram's roof.
 - **Draw**: farther back strikes harder and costs more.
 - **Trunk**: heavier strikes harder and is slower to bring up; it is changed only in camp.
 - **Strike**: at the seam the blow goes into the bar, beside it into one leaf.
+
+![The ram at a brick castle's gate](docs/pictures/ram-at-the-gate.jpg)
+
+More pictures are in [docs/pictures](docs/pictures/README.md).
 
 ## Run it
 

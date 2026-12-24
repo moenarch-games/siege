@@ -397,11 +397,14 @@ impl Gateway {
         if self.barrier().is_none() || !self.leaves.iter().any(moved) {
             return;
         }
+        let inwards = turn(self.gate.frame.yaw).rotate(Vector(0.0, 0.0, -1.0));
         for timber in [self.bar.take(), self.portcullis.take()]
             .into_iter()
             .flatten()
         {
+            // Wrenched out of its grooves it comes to pieces; whole it would stand in the way.
             field.free(timber.id, Vector::ZERO);
+            field.burst(timber.id, inwards);
         }
         for index in 0..2 {
             self.open(field, index);

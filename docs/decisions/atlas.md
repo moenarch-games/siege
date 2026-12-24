@@ -31,7 +31,7 @@ What works today is described in the [README](../../README.md).
 
 - **Q1** What wins a siege? Interim: a gap at least 2.4 m wide whose stones and rubble are no higher
   than 1.9 m, held for a second, or the fallen banner once its tower is down (Q15). A gate the ram has
-  opened is such a gap.
+  opened is such a gap: broken timber does not bar it, broken stone does.
 - **Q2** How many tries? Interim (since the generated castles): six to fourteen stones, more for higher
   walls and tougher stone, about twice what the scripted gunner needs; since the ram, also its crew's
   strength (Q17.i6), and the siege is lost only when both are spent; a lost siege starts over at the same
@@ -45,8 +45,11 @@ What works today is described in the [README](../../README.md).
 - **Q6** Should broken castles stay as they fell between sieges, as in a campaign? Interim: every siege
   starts with a whole castle.
 - **Q7** Do the defenders act? Interim: nobody is on the field; the castle only stands there.
-- **Q8** What does the game look like? Interim (since the castle kit): naturalistic worn stone, brick and
-  oak in afternoon light, modelled in Blender; ground, trees and ropes are still built in code.
+- **Q8** What does the game look like? Interim (since the stonework, D6): naturalistic worn stone, brick
+  and oak in low afternoon light, modelled in Blender. A wall is one masonry whose joints run across the
+  blocks it breaks into, with a battered foot, squared corners and a corbelled course under the
+  battlements; what a breach shows is rubble. Ground, grass, trees and ropes are built in code. Whether it
+  reads as stonework is the owner's to say. Recommended next: a second pass on trees and hills.
 - **Q9** Where do the models live? Interpretation of D5, open to correction: asset-tooling builds the
   `siege-castle` kit with Blender (asset-tooling#1357) and Siege pins a release of it, takes the sizes and
   weights of the pieces from it, and draws stand-ins built in code when it is missing. Recommended.
@@ -60,9 +63,10 @@ What works today is described in the [README](../../README.md).
 - **Q12** May the player choose the castle? Interim (since the ram): any seed can be entered or drawn
   anew, at one of three difficulties. Easy takes a step softer stone, lower walls and little or no mound,
   and gives two stones more; Normal is what the seed draws; Hard takes harder stone, higher walls on a
-  hill, puts a portcullis before heavier doors and gives one stone less. The scripted gunner wins Easy and
-  Normal with stones or with the ram, and Hard for the most part only with both at once. Recommended to
-  keep, and to name the levels after something in the game once there is a campaign.
+  hill, puts a portcullis before heavier doors and gives one stone less. The scripted gunner wins
+  most castles of every level by stones alone or by the ram alone; Hard's gate takes about twice the blows
+  and costs most of the crew. Recommended to keep, and to name the levels after something in the game once
+  there is a campaign.
 - **Q13** Where may the trebuchet stand? Interim: one place 66 m before each side of the castle, chosen
   between shots for free; every place faces a wall or the gate. Recommended to keep fixed places until
   there are several engines to set up, and then let the player drag them within a zone.
@@ -86,4 +90,5 @@ What works today is described in the [README](../../README.md).
   roof, and after enough of it the ram breaks down. Nothing pretends that there are defenders.
   Recommended until there are some; a siege tower would come up the same kind of route at the same price.
 - **Q18.i6** May both engines work at once? Interim: yes, each by its own time, and the player looks after
-  one while the other is wound or drawn back. Recommended to keep: it is what Hard asks for.
+  one while the other is wound or drawn back. On Hard the scripted gunner wins more castles with both than
+  with either. Recommended to keep.

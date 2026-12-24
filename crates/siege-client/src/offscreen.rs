@@ -30,13 +30,15 @@ pub struct Args {
     /// Yaw and pitch (degrees), distance, and the point looked at (metres).
     look: Option<[f32; 6]>,
     side: Option<usize>,
+    /// Draw no panels.
+    bare: bool,
     size: Option<(u32, u32)>,
 }
 
 const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
     [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--ram DRAW:TRUNK:STRIKE[:HEAVE]] [--side N] [--engine N] \
     [--look YAW:PITCH:DISTANCE:X:Y:Z] \
-    [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
+    [--panels on|off] [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
 impl Args {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
@@ -56,6 +58,7 @@ impl Args {
                     let numbers: Vec<f32> = numbers.collect::<Result<_, _>>().map_err(|_| USAGE)?;
                     parsed.look = Some(numbers.try_into().map_err(|_| USAGE)?);
                 }
+                "--panels" => parsed.bare = value == "off",
                 "--side" => parsed.side = Some(number()? as usize),
                 "--frames" => parsed.frames = Some(number()?),
                 "--every" => parsed.every = Some(number()?.max(1)),
@@ -88,6 +91,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         (args.seed.unwrap_or(1), args.difficulty),
     );
     game.choose(args.engine);
+    game.bare = args.bare;
     if let Some(side) = args.side {
         game.haul(side);
     }
