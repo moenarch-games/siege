@@ -21,9 +21,9 @@ const MERLON: Vector = match Part::Merlon.spec().boxes {
     _ => panic!("a merlon is one box"),
 };
 
-/// How far merlons stand back from the wall's face: flush with it, the outer edge they rest on
-/// slips out of the contact as the wall settles, and they tip over it.
-const SET_BACK: f32 = 0.05;
+/// How far merlons stand back from the wall's face, so that they do not rest on its very edge.
+/// Further, and those of round towers would touch the corners of the deck.
+const SET_BACK: f32 = 0.015;
 
 /// One block at rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
