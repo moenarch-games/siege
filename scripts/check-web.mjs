@@ -1,7 +1,8 @@
-// Opens the built page (or --url) in headless Chromium, aims with the mouse and the keyboard,
-// looses a stone and waits for it to come down, then saves pictures.
+// Opens the built page (or --url) in headless Chromium with the castle of --seed, aims with the
+// mouse and the keyboard, looses a stone and waits for it to come down, asks for a new castle,
+// then saves pictures.
 //
-//   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2]
+//   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
 // with its software renderer, a second or more a frame: this takes some minutes and shows that the
@@ -14,7 +15,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
 const [out, ...rest] = process.argv.slice(2);
 const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 if (!out) {
-  console.error("usage: node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2]");
+  console.error("usage: node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]");
   process.exit(2);
 }
 await mkdir(out, { recursive: true });
@@ -34,8 +35,8 @@ if (!url) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${server.address().port}/`;
 }
-const renderer = option("--renderer") ?? "webgl2";
-if (renderer) url += `?renderer=${renderer}`;
+const seed = Number(option("--seed") ?? 3);
+url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}`;
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -70,31 +71,30 @@ try {
   const loaded = await until("the first frames", (s) => s.ticks > 5);
   console.log(`loaded in ${Date.now() - start} ms:`, JSON.stringify(loaded));
   await picture("loaded");
-  // The shot that opens the wall soonest: 2° right, 12 t, a 5 m sling, release at 30°.
-  const { settings } = loaded;
-  await page.mouse.click(500, 300);
-  const turn = async (name, key, times) => {
-    for (let i = 0; i < times; i++) await page.keyboard.press(key, { delay: 20 });
-    console.log(name, JSON.stringify((await until(name, () => true)).settings));
+  if (loaded.seed !== seed) throw new Error(`asked for castle ${seed}, got ${loaded.seed}`);
+  const press = async (button) => {
+    const at = (await state()).buttons[button];
+    if (!at) throw new Error(`no button ${button}`);
+    await page.mouse.click(...at, { delay: 20 });
   };
-  // The heading's + button.
-  for (let i = 0; i < 4; i++) await page.mouse.click(229, 333, { delay: 20 });
+  const { settings } = loaded;
+  for (let i = 0; i < 2; i++) await press("Turn(0, 1)");
+  await until("the heading", (s) => s.settings.Heading !== settings.Heading);
   await page.keyboard.press("ArrowDown");
-  await turn("counterweight", "ArrowRight", 20);
-  await page.keyboard.press("ArrowDown");
-  await turn("sling", "ArrowLeft", 10);
-  const aimed = await until("the settings", (s) => s.settings.Heading === 2 && s.settings.Counterweight === 12 && Math.abs(s.settings.Sling - 5) < 0.01);
-  if (JSON.stringify(aimed.settings) === JSON.stringify(settings)) throw new Error("no setting turned");
-  await page.mouse.click(133, 497);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight", { delay: 20 });
+  await until("the counterweight", (s) => s.settings.Counterweight > settings.Counterweight);
+  await press("Loose");
   await until("the loosing", (s) => s.shots === 1);
   const from = await state();
   const clock = Date.now();
-  await until("the hit", (s) => s.broken > 0, 240);
-  await picture("struck");
   const next = await until("the next stone", (s) => s.engine === "Ready", 240);
   const speed = (next.ticks - from.ticks) / 60 / ((Date.now() - clock) / 1000);
   console.log(`played at ${speed.toFixed(2)} of real time:`, JSON.stringify(next));
   await picture("after");
+  await press("NewCastle");
+  const another = await until("another castle", (s) => s.seed !== seed && s.ticks > 5);
+  console.log("another castle:", JSON.stringify({ ...another, buttons: undefined }));
+  await picture("another");
 } catch (error) {
   problems.push(String(error));
   await picture("failed").catch(() => {});

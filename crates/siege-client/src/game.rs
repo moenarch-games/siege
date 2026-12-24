@@ -489,8 +489,14 @@ impl Game {
             .iter()
             .map(|s| (s.name.to_owned(), s.value.into()))
             .collect();
+        let buttons: serde_json::Map<String, serde_json::Value> = self
+            .hud
+            .buttons()
+            .map(|(button, at)| (format!("{button:?}"), serde_json::json!([at.x, at.y])))
+            .collect();
         serde_json::json!({
             "renderer": renderer,
+            "buttons": buttons,
             "ticks": siege.ticks(),
             "stones": siege.stones(),
             "shots": siege.shots().len(),

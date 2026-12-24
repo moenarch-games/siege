@@ -76,6 +76,13 @@ impl Hud {
         &self.items
     }
 
+    /// Every button and its middle, for the page's checks.
+    pub fn buttons(&self) -> impl Iterator<Item = (Button, Vec2)> + '_ {
+        self.regions
+            .iter()
+            .map(|region| (region.button, (region.from + region.to) / 2.0))
+    }
+
     /// The button under `at`, topmost first.
     pub fn button(&self, at: Vec2) -> Option<Button> {
         let hit = |r: &&Region| at.cmpge(r.from).all() && at.cmplt(r.to).all();

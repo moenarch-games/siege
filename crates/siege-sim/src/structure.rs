@@ -287,7 +287,7 @@ impl Blueprint {
         }
         self.merlons(units, |it, from| {
             let at = Vector(
-                along(from, 2.0),
+                start + (from + 1.0) * UNIT,
                 courses.top() + MERLON.1,
                 UNIT - MERLON.2 - SET_BACK,
             );
@@ -296,12 +296,12 @@ impl Blueprint {
     }
 
     /// Calls `place` with where each merlon of an edge `units` long starts: two units long, with
-    /// two between them, as even at both ends as it goes.
-    fn merlons(&mut self, units: u16, mut place: impl FnMut(&mut Self, u16)) {
+    /// two between them and the same left over at both ends.
+    fn merlons(&mut self, units: u16, mut place: impl FnMut(&mut Self, f32)) {
         let count = (units + 2) / 4;
         let left = units - (count * 4).saturating_sub(2).min(units);
         for merlon in 0..count {
-            place(self, left / 2 + merlon * 4);
+            place(self, f32::from(left) / 2.0 + f32::from(merlon * 4));
         }
     }
 
@@ -372,7 +372,7 @@ impl Blueprint {
             let yaw = f32::from(quarter) * std::f32::consts::FRAC_PI_2;
             // One unit short of the next corner, where the next side's merlons begin.
             self.merlons(units - 1, |it, from| {
-                let along = (f32::from(from) + 1.0) * UNIT - edge;
+                let along = (from + 1.0) * UNIT - edge;
                 let at =
                     turn(yaw).rotate(Vector(along, height + MERLON.1, edge - MERLON.2 - SET_BACK));
                 it.block(frame, Part::Merlon, material, at, yaw);
