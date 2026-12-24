@@ -130,6 +130,10 @@ pub struct Field {
     events: Vec<Event>,
 }
 
+/// Blocks lose this much of their speed a second (0.2 is a fifth). Dry masonry grinds away its own swaying; without
+/// it the free end of a high wall sways on for many seconds, too faint to see, and never sleeps.
+const SWAY_DAMPING: f32 = 0.2;
+
 impl Default for Field {
     fn default() -> Self {
         Self::new()
@@ -342,6 +346,7 @@ impl Field {
         body.orientation = orientation;
         body.layers = FIELD_LAYER;
         body.friction = properties.friction;
+        body.linear_damping = SWAY_DAMPING;
         let body = self
             .world
             .add_compound(&compound, body)
@@ -420,6 +425,9 @@ impl Field {
         body.key = Some(u64::from(id.0));
         body.friction = properties.friction;
         body.restitution = properties.restitution;
+        if role == Role::Block {
+            body.linear_damping = SWAY_DAMPING;
+        }
         body.layers = if role == Role::Engine {
             ENGINE_LAYER
         } else {
