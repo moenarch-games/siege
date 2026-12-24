@@ -1,12 +1,15 @@
 //! Siege engines. An [`Engine`] is one kind of thing to the rest of the simulation: it stands
-//! somewhere, has [`Setting`]s the player turns, is loosed and gets ready again. A ram or a
-//! siege tower is another variant with other settings.
+//! somewhere, has [`Setting`]s the player turns, does its next piece of work when told to and
+//! gets ready again. A [`Trebuchet`] throws from its station; a [`Ram`] goes up to the gate. A
+//! siege tower is another variant with other settings, on a route like the ram's.
 
+pub mod ram;
 mod trebuchet;
 
-use crate::field::{Field, PieceId, boulder_radius};
+use crate::field::{Field, Hit, PieceId, boulder_radius};
 use crate::hash::Hasher;
 use crate::math::Vector;
+pub use ram::{GOOD_HEAVE, MOST_STEP, Ram, RamSpec, Route, Timing};
 pub use trebuchet::{Trebuchet, TrebuchetSpec};
 
 /// One thing the player can adjust, with the range and the step the engine allows.
@@ -37,25 +40,50 @@ impl Setting {
 pub enum EngineState {
     /// Loaded and still: it can be adjusted and loosed.
     Ready,
-    /// Throwing: the stone is still in the sling.
+    /// Throwing: the stone is still in the sling, or the beam on its way.
     Throwing,
     /// Swinging out and being wound down again.
     Winding,
-    /// Down, with no stone to load.
+    /// Done: no stone to load, or a crew with no strength or nothing left to strike.
     Empty,
+    /// Out of reach of the walls, not brought up yet.
+    Camped,
+    /// On its way to the walls or back.
+    Rolling,
+    /// Broken down.
+    Wrecked,
 }
 
 /// See the module.
 #[derive(Clone, Debug)]
 pub enum Engine {
     Trebuchet(Trebuchet),
+    Ram(Ram),
 }
 
 impl Engine {
+    /// What it is, for a list of engines.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Trebuchet(_) => "Trebuchet",
+            Self::Ram(_) => "Ram",
+        }
+    }
+
+    #[must_use]
+    pub fn as_ram(&self) -> Option<&Ram> {
+        match self {
+            Self::Ram(ram) => Some(ram),
+            Self::Trebuchet(_) => None,
+        }
+    }
+
     #[must_use]
     pub fn settings(&self) -> &[Setting] {
         match self {
             Self::Trebuchet(engine) => engine.settings(),
+            Self::Ram(engine) => engine.settings(),
         }
     }
 
@@ -63,13 +91,21 @@ impl Engine {
     pub fn state(&self) -> EngineState {
         match self {
             Self::Trebuchet(engine) => engine.state(),
+            Self::Ram(engine) => engine.state(),
         }
+    }
+
+    /// Whether there is anything left it can do for the siege.
+    #[must_use]
+    pub fn is_spent(&self) -> bool {
+        matches!(self.state(), EngineState::Empty | EngineState::Wrecked)
     }
 
     /// Turns setting `index` by `steps`; an engine at work takes it when it is next loaded.
     pub fn adjust(&mut self, field: &mut Field, index: usize, steps: i16) {
         match self {
             Self::Trebuchet(engine) => engine.adjust(field, index, steps),
+            Self::Ram(engine) => engine.adjust(field, index, steps),
         }
     }
 
@@ -77,21 +113,49 @@ impl Engine {
     pub(crate) fn haul(&mut self, field: &mut Field, foot: Vector, towards: f32) -> bool {
         match self {
             Self::Trebuchet(engine) => engine.haul(field, foot, towards),
+            Self::Ram(_) => false,
         }
     }
 
-    /// Lets the engine go if it is ready; the boulder it throws.
-    pub(crate) fn loose(&mut self, field: &mut Field) -> Option<PieceId> {
+    /// Has the engine do its next piece of work, if it can; the boulder it throws, if it does.
+    pub(crate) fn act(&mut self, field: &mut Field) -> Option<PieceId> {
         match self {
             Self::Trebuchet(engine) => engine.loose(field),
+            Self::Ram(engine) => {
+                engine.act(field);
+                None
+            }
         }
     }
 
-    /// Moves the field and the engine on by one tick. `reload` says whether a stone is left to
-    /// load once the engine is down.
-    pub(crate) fn tick(&mut self, field: &mut Field, reload: bool) {
+    /// Takes the engine back from the walls.
+    pub(crate) fn withdraw(&mut self) {
+        match self {
+            Self::Trebuchet(_) => {}
+            Self::Ram(engine) => engine.withdraw(),
+        }
+    }
+
+    /// Whether the engine moves the field on itself: a sling needs finer steps than a tick.
+    pub(crate) fn steps_the_field(&self) -> bool {
+        matches!(self, Self::Trebuchet(_))
+    }
+
+    /// Does the engine's part of a tick before the field moves on, or moves it on. `reload` says
+    /// whether a stone is left to load once the engine is down, `barrier` how far before the
+    /// gate's middle its next obstacle is.
+    pub(crate) fn tick(&mut self, field: &mut Field, reload: bool, barrier: Option<f32>) {
         match self {
             Self::Trebuchet(engine) => engine.tick(field, reload),
+            Self::Ram(engine) => engine.before(field, barrier),
+        }
+    }
+
+    /// Reads what the tick did to the engine.
+    pub(crate) fn after(&mut self, field: &mut Field, hits: &[Hit]) {
+        match self {
+            Self::Trebuchet(_) => {}
+            Self::Ram(engine) => engine.after(field, hits),
         }
     }
 
@@ -100,14 +164,16 @@ impl Engine {
     pub fn loaded(&self) -> Option<PieceId> {
         match self {
             Self::Trebuchet(engine) => engine.stone(),
+            Self::Ram(_) => None,
         }
     }
 
-    /// The radius of the stones it throws.
+    /// The radius of the stones it throws; 0 if it throws none.
     #[must_use]
     pub fn stone_radius(&self) -> f32 {
         match self {
             Self::Trebuchet(engine) => boulder_radius(engine.spec().stone_mass),
+            Self::Ram(_) => 0.0,
         }
     }
 
@@ -116,6 +182,7 @@ impl Engine {
     pub fn stand(&self) -> (Vector, f32) {
         match self {
             Self::Trebuchet(engine) => (engine.foot(), engine.heading()),
+            Self::Ram(engine) => engine.stand(),
         }
     }
 
@@ -125,6 +192,7 @@ impl Engine {
         }
         match self {
             Self::Trebuchet(engine) => engine.hash_into(hasher),
+            Self::Ram(engine) => engine.hash_into(hasher),
         }
     }
 }

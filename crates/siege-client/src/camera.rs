@@ -72,7 +72,7 @@ pub struct Camera {
 
 impl Camera {
     pub fn new(siege: &Siege) -> Self {
-        let aim = preset(View::Field, siege);
+        let aim = preset(View::Field, siege, 0);
         Self {
             aim,
             shown: aim,
@@ -84,12 +84,25 @@ impl Camera {
         self.view
     }
 
-    pub fn look(&mut self, view: View, siege: &Siege) {
-        self.aim = preset(view, siege);
+    /// Looks from `view`; [`View::Engine`] at the engine numbered `engine`.
+    pub fn look(&mut self, view: View, siege: &Siege, engine: usize) {
+        self.aim = preset(view, siege, engine);
         // The short way round.
         let turn = std::f32::consts::TAU;
         self.shown.yaw -= ((self.shown.yaw - self.aim.yaw) / turn).round() * turn;
         self.view = Some(view);
+    }
+
+    /// Looks from anywhere at `focus` at once, without a preset: for pictures.
+    pub fn place(&mut self, focus: Vec3, yaw: f32, pitch: f32, distance: f32) {
+        self.aim = Aim {
+            focus,
+            yaw,
+            pitch,
+            distance,
+        };
+        self.shown = self.aim;
+        self.view = None;
     }
 
     /// Turns around the point it looks at (radians); a positive `yaw` turns right.
@@ -125,10 +138,11 @@ impl Camera {
         self.aim.distance
     }
 
-    /// Follows a stone at `stone`, where the view asks for it, and eases towards its aim.
-    pub fn tick(&mut self, seconds: f32, stone: Option<Vec3>) {
-        if self.view == Some(View::Stone)
-            && let Some(at) = stone
+    /// Follows `watched`, a stone or an engine on its way, where the view asks for it, and eases
+    /// towards its aim.
+    pub fn tick(&mut self, seconds: f32, watched: Option<Vec3>) {
+        if matches!(self.view, Some(View::Stone | View::Engine))
+            && let Some(at) = watched
         {
             self.aim.focus = at.max(Vec3::new(f32::MIN, 0.5, f32::MIN));
         }
@@ -153,7 +167,7 @@ impl Camera {
     }
 }
 
-fn preset(view: View, siege: &Siege) -> Aim {
+fn preset(view: View, siege: &Siege, chosen: usize) -> Aim {
     let scenario = siege.scenario();
     let station = scenario.stations[siege.station()];
     let engine = vec3(station.foot);
@@ -163,7 +177,15 @@ fn preset(view: View, siege: &Siege) -> Aim {
     let towards = station.towards;
     let right = Vec3::new(towards.cos(), 0.0, towards.sin());
     let far = castle.distance(engine);
+    let ram = siege.engines().get(chosen).and_then(|e| e.as_ram());
     match view {
+        // Beside the ram and a little behind it, so that the gate and the beam's swing show.
+        View::Engine if let Some(ram) = ram => Aim {
+            focus: vec3(ram.stand().0) + Vec3::Y * 2.0,
+            yaw: -siege.gate().map_or(0.0, |gate| gate.gate().frame.yaw) - 0.55,
+            pitch: 0.26,
+            distance: 17.0,
+        },
         View::Field => Aim {
             focus: engine.lerp(castle, 0.62) - right * 3.0,
             yaw: towards + 0.2,

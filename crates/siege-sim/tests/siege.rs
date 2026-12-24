@@ -26,6 +26,7 @@ fn set(siege: &mut Siege, index: usize, value: f32) {
     #[allow(clippy::cast_possible_truncation)]
     let steps = ((value - setting.value) / setting.step).round() as i16;
     siege.tick(&[Command::Adjust {
+        engine: 0,
         setting: index,
         steps,
     }]);
@@ -45,7 +46,7 @@ fn shoot(siege: &mut Siege, shot: [f32; 4]) {
     });
     assert!(loaded, "the engine is never ready again");
     aim(siege, shot);
-    siege.tick(&[Command::Loose]);
+    siege.tick(&[Command::Act { engine: 0 }]);
     assert_eq!(siege.engine().state(), EngineState::Throwing);
     for tick in 0..900 {
         siege.tick(&[]);
@@ -83,7 +84,7 @@ fn besiege(siege: &mut Siege) {
 fn range(shot: [f32; 4]) -> (f32, f32) {
     let mut siege = open_field();
     aim(&mut siege, shot);
-    siege.tick(&[Command::Loose]);
+    siege.tick(&[Command::Act { engine: 0 }]);
     while !siege.shots()[0].landed {
         siege.tick(&[]);
         assert!(siege.ticks() < 2000, "{shot:?} never comes down");
@@ -232,7 +233,7 @@ fn spending_every_stone_without_a_breach_loses() {
     shoot(&mut siege, OVER);
     assert_eq!(siege.stones(), 0);
     for _ in 0..1600 {
-        siege.tick(&[Command::Loose]);
+        siege.tick(&[Command::Act { engine: 0 }]);
     }
     assert_eq!(siege.outcome(), Outcome::Lost);
     assert_eq!(siege.shots().len(), 2, "no stone is left to throw");
@@ -245,6 +246,7 @@ fn settings_stay_in_range_and_on_their_steps() {
     for (index, setting) in siege.engine().settings().to_vec().into_iter().enumerate() {
         for (steps, end) in [(i16::MAX, setting.max), (i16::MIN, setting.min)] {
             siege.tick(&[Command::Adjust {
+                engine: 0,
                 setting: index,
                 steps,
             }]);
@@ -260,6 +262,7 @@ fn settings_stay_in_range_and_on_their_steps() {
     set(&mut siege, WEIGHT, 6.0);
     set(&mut siege, RELEASE, 12.0);
     siege.tick(&[Command::Adjust {
+        engine: 0,
         setting: 99,
         steps: 1,
     }]);

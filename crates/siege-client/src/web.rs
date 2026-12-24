@@ -23,8 +23,8 @@ fn body() -> Option<web_sys::HtmlElement> {
     web_sys::window()?.document()?.body()
 }
 
-/// Puts the castle's seed into the page's address, so the link leads to the same castle.
-pub fn remember(seed: u32) {
+/// Puts the castle's seed and difficulty into the page's address, so the link leads to it.
+pub fn remember((seed, difficulty): (u32, siege_sim::Difficulty)) {
     let Some(window) = web_sys::window() else {
         return;
     };
@@ -36,6 +36,7 @@ pub fn remember(seed: u32) {
         return;
     };
     parameters.set("seed", &seed.to_string());
+    parameters.set("difficulty", &difficulty.name().to_lowercase());
     let address = format!("?{}", String::from(parameters.to_string()));
     let null = wasm_bindgen::JsValue::NULL;
     let _ = history.replace_state_with_url(&null, "", Some(&address));

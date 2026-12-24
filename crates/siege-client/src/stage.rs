@@ -5,7 +5,7 @@
 mod country;
 mod machine;
 
-use crate::kit::{Art, Kit, Look};
+use crate::kit::{Art, Kit, Look, wear_stage};
 use crate::shape::{Dice, Shaper};
 use country::Country;
 use machine::Machine;
@@ -13,7 +13,7 @@ use render_engine::glam::{Mat4, Quat, Vec3};
 use render_engine::world::{
     Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, World,
 };
-use siege_sim::{Form, PieceId, Pose, Role, Siege, Vector};
+use siege_sim::{Block, Form, PieceId, Place, Pose, Role, Siege, Vector};
 use std::collections::HashMap;
 
 pub fn vec3(v: Vector) -> Vec3 {
@@ -114,6 +114,8 @@ const DOT_EVERY: usize = 6;
 struct Shown {
     layers: Vec<Drawn>,
     scale: Vec3,
+    /// How battered it is shown ([`wear_stage`]).
+    wear: u8,
 }
 
 impl Shown {
@@ -131,6 +133,7 @@ impl Shown {
         Self {
             layers,
             scale: look.scale,
+            wear: 0,
         }
     }
 
@@ -151,7 +154,9 @@ impl Shown {
 pub struct Stage {
     kit: Kit,
     pieces: HashMap<PieceId, Shown>,
-    machine: Machine,
+    /// The structure's block every piece of it began as.
+    blocks: HashMap<PieceId, usize>,
+    machines: Vec<Machine>,
     country: Country,
     /// The cloth on the standard and the piece it flies from.
     banner: Option<(PieceId, Vec<Drawn>)>,
@@ -166,16 +171,16 @@ pub struct Stage {
 
 impl Stage {
     pub fn new(world: &mut World, siege: &Siege, art: Option<&Art>) -> Self {
-        let mut kit = Kit::new(world, art);
+        let kit = Kit::new(world, art);
         let country = Country::new(world, kit.plain(), siege.scenario());
-        let machine = Machine::new(world, &mut kit, siege.engine());
         let mut dot = Shaper::new(1.0);
         dot.stone(1.0, 0.0, 0);
         let dot = world.add_mesh(&dot.finish());
         Self {
             kit,
             pieces: HashMap::new(),
-            machine,
+            blocks: HashMap::new(),
+            machines: Vec::new(),
             country,
             banner: None,
             dot,
@@ -198,6 +203,10 @@ impl Stage {
         for (_, shown) in self.pieces.drain() {
             shown.remove(world);
         }
+        self.blocks.clear();
+        for machine in self.machines.drain(..) {
+            machine.remove(world);
+        }
         for drawn in self.banner.take().into_iter().flat_map(|banner| banner.1) {
             world.remove_instance(drawn.id);
         }
@@ -219,8 +228,19 @@ impl Stage {
         share: f32,
         seconds: f32,
     ) {
+        if self.blocks.is_empty() {
+            let numbered = siege.blocks().iter().enumerate();
+            self.blocks = numbered.map(|(index, &id)| (id, index)).collect();
+        }
+        if self.machines.is_empty() {
+            let engines = siege.engines().iter();
+            let machines = engines.map(|engine| Machine::new(world, &mut self.kit, engine));
+            self.machines = machines.collect();
+        }
         self.show_pieces(world, siege, motion, share);
-        self.machine.show(world, siege, motion, share);
+        for (machine, engine) in self.machines.iter_mut().zip(siege.engines()) {
+            machine.show(world, siege, engine, motion, share);
+        }
         self.fly(world, siege, motion, share, seconds);
         self.show_traces(world, siege);
         self.show_pile(world, siege);
@@ -246,28 +266,41 @@ impl Stage {
             if piece.role == Role::Engine {
                 continue;
             }
+            let worn = siege.gate().and_then(|gate| gate.wear(id)).unwrap_or(0.0);
+            let wear = piece.part.map_or(0, |part| wear_stage(part, worn));
             if let Some(shown) = self.pieces.get_mut(&id) {
-                shown.place(world, place);
-                continue;
+                // The bar's bursting does not mend the doors.
+                if shown.wear >= wear {
+                    shown.place(world, place);
+                    continue;
+                }
+                if let Some(shown) = self.pieces.remove(&id) {
+                    shown.remove(world);
+                }
             }
-            // Neighbours differ, whatever order they were stacked in.
+            let index = self.blocks.get(&id);
+            let block = index.map(|&index| &siege.scenario().structure.blocks[index]);
+            // Rubble and roofs differ from their neighbours, whatever order they came in.
             let mut dice = Dice::new(id.0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let pick = (dice.next() * 60.0) as u32;
             let look = match (piece.part, piece.form) {
                 (Some(part), _) | (None, Form::Boxes(part)) => {
-                    self.kit.part(world, part, piece.material, pick)
+                    let place = block.map_or(Place::default(), |block| block.place);
+                    let pick = block.map_or(pick, |block| pick + u32::from(block.place.along));
+                    self.kit
+                        .part(world, (part, piece.material), place, worn, pick)
                 }
                 (None, Form::Box(half)) => {
                     self.kit.fragment(world, piece.material, vec3(half), pick)
                 }
                 (None, Form::Ball(radius)) => self.kit.boulder(world, radius, pick),
             };
-            // Each stone of the quarry a little different.
-            let shade = dice.between(0.84, 1.10);
-            let warm = dice.between(-0.04, 0.04);
-            let tint = Vec3::new(shade * (1.0 + warm), shade, shade * (1.0 - 1.5 * warm));
-            let shown = Shown::new(world, &look, place, tint);
+            let foot = siege.scenario().structure.mound.as_ref();
+            let foot = foot.map_or(0.0, |mound| mound.height);
+            let tint = block.map_or(Vec3::ONE, |block| weather(block, foot));
+            let mut shown = Shown::new(world, &look, place, tint);
+            shown.wear = wear;
             self.pieces.insert(id, shown);
         }
     }
@@ -357,6 +390,27 @@ impl Stage {
     }
 }
 
+/// What the years did to a wall where `block` stands in it, `foot` the height of its foot: a
+/// slow drift of tone along and up it, never a step from one block to the next, so that blocks
+/// do not read as tiles. The masonry's own differences are in the kit's textures.
+fn weather(block: &Block, foot: f32) -> Vec3 {
+    if !matches!(block.part.spec().class, siege_sim::parts::Class::Stone) {
+        return Vec3::ONE;
+    }
+    let at = vec3(block.position);
+    let round = block.yaw * 6.0;
+    let drift = (at.x * 0.31 + round).sin() * (at.z * 0.27 + at.y * 0.45).cos();
+    let warm = (at.z * 0.19 - at.x * 0.13 + at.y * 0.3).sin();
+    // Damp climbs out of the ground.
+    let damp = (1.0 - (at.y - foot) / 2.6).clamp(0.0, 1.0);
+    let shade = 1.0 + 0.045 * drift - 0.17 * damp * damp;
+    Vec3::new(
+        shade * (1.0 + 0.018 * warm - 0.03 * damp),
+        shade,
+        shade * (1.0 - 0.03 * warm - 0.05 * damp),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,11 +432,19 @@ mod tests {
 
         // Two degrees right and into the wall.
         for (setting, steps) in [(0, 4), (3, -9)] {
-            siege.tick(&[Command::Adjust { setting, steps }]);
+            siege.tick(&[Command::Adjust {
+                engine: 0,
+                setting,
+                steps,
+            }]);
         }
         while siege.shots().first().is_none_or(|shot| shot.broken == 0) {
             let ready = siege.engine().state() == EngineState::Ready;
-            siege.tick(if ready { &[Command::Loose] } else { &[] });
+            siege.tick(if ready {
+                &[Command::Act { engine: 0 }]
+            } else {
+                &[]
+            });
             assert!(siege.ticks() < 900, "nothing broke");
             motion.read(&siege);
             stage.show(&mut world, &siege, &motion, 0.5, 0.0);
@@ -391,6 +453,7 @@ mod tests {
         assert!(!stage.traces[0].is_empty());
 
         stage.clear(&mut world);
+        assert!(stage.machines.is_empty() && stage.blocks.is_empty());
         assert!(stage.pieces.is_empty() && stage.banner.is_none() && stage.pile.is_empty());
         siege = Siege::new(siege.scenario().clone());
         motion = Motion::default();

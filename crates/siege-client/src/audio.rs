@@ -15,7 +15,9 @@ const MANIFEST: &str = r#"{
     { "id": "crack", "source": { "tone": { "frequency_hz": 900, "duration_ms": 90, "waveform": "noise", "amplitude": 0.55 } } },
     { "id": "click", "source": { "tone": { "frequency_hz": 420, "duration_ms": 22, "waveform": "square", "amplitude": 0.16 } } },
     { "id": "horn", "source": { "tone": { "frequency_hz": 294, "duration_ms": 900, "waveform": "saw", "amplitude": 0.3 } } },
-    { "id": "drum", "source": { "tone": { "frequency_hz": 73, "duration_ms": 800, "waveform": "sine", "amplitude": 0.7 } } }
+    { "id": "drum", "source": { "tone": { "frequency_hz": 73, "duration_ms": 800, "waveform": "sine", "amplitude": 0.7 } } },
+    { "id": "knock", "source": { "tone": { "frequency_hz": 96, "duration_ms": 340, "waveform": "square", "amplitude": 0.42 } } },
+    { "id": "shout", "source": { "tone": { "frequency_hz": 172, "duration_ms": 170, "waveform": "saw", "amplitude": 0.3 } } }
   ],
   "cues": [
     { "kind": "engine.loosed", "clips": ["creak"], "max_voices": 1, "gain_db": -6, "spatial": true },
@@ -24,6 +26,9 @@ const MANIFEST: &str = r#"{
     { "kind": "stone.fell", "clips": ["thud"], "max_voices": 4, "gain_db": -7, "cooldown_ms": 45, "pitch_jitter": 0.2, "spatial": true },
     { "kind": "stone.struck", "clips": ["boom"], "priority": 70, "max_voices": 2, "cooldown_ms": 180, "pitch_jitter": 0.08, "spatial": true },
     { "kind": "block.broke", "clips": ["crack"], "max_voices": 4, "gain_db": -6, "cooldown_ms": 50, "pitch_jitter": 0.3, "spatial": true },
+    { "kind": "gate.rammed", "clips": ["knock"], "priority": 80, "max_voices": 2, "gain_db": -3, "pitch_jitter": 0.1, "spatial": true },
+    { "kind": "gate.opened", "clips": ["boom"], "priority": 85, "max_voices": 1, "gain_db": 0, "spatial": true },
+    { "kind": "crew.heaved", "clips": ["shout"], "max_voices": 1, "gain_db": -5, "pitch_jitter": 0.08, "spatial": true },
     { "kind": "siege.won", "clips": ["horn"], "priority": 90, "max_voices": 1, "gain_db": -6 },
     { "kind": "siege.lost", "clips": ["drum"], "priority": 90, "max_voices": 1, "gain_db": -4 }
   ]
@@ -97,6 +102,9 @@ impl Sounds {
                 }
                 Event::Struck { at, .. } => self.cue("stone.fell", Some(at), now_ms),
                 Event::Broke { at, .. } => self.cue("block.broke", Some(at), now_ms),
+                Event::Rammed { at, .. } => self.cue("gate.rammed", Some(at), now_ms),
+                Event::Opened { at } => self.cue("gate.opened", Some(at), now_ms),
+                Event::Heaved { at } => self.cue("crew.heaved", Some(at), now_ms),
                 Event::Crushed { .. } => {}
             }
         }

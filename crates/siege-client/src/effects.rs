@@ -106,6 +106,10 @@ impl Effects {
         let raised = events.iter().filter_map(|event| match *event {
             Event::Broke { at, .. } => Some((at, 5, 12)),
             Event::Crushed { at } => Some((at, 2, 5)),
+            // Splinters more than dust.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            Event::Rammed { at, impulse } => Some((at, 3, (impulse / 350.0).min(26.0) as u32)),
+            Event::Opened { at } => Some((at, 12, 40)),
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             Event::Struck { at, impulse } if impulse > DUSTY => {
                 Some((at, (impulse / 900.0).min(14.0) as u32, 4))

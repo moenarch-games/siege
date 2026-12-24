@@ -34,6 +34,57 @@ pub struct Block {
     pub position: Vector,
     /// The turn about +Y (radians). At 0 the part's face looks along +Z.
     pub yaw: f32,
+    pub place: Place,
+}
+
+/// Where a block is in its wall, for whoever draws it: a wall is one piece of masonry to look at,
+/// whatever blocks it falls into. The simulation makes nothing of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Place {
+    /// How many units along its face the block begins, seen from outside from left to right; in a
+    /// round tower, how many blocks.
+    pub along: u16,
+    /// Its course, from the ground.
+    pub course: u16,
+    pub trim: Trim,
+    /// Which of its ends shows, seen from outside.
+    pub corner: Corner,
+}
+
+/// What a block is dressed as beyond its wall's plain masonry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Trim {
+    #[default]
+    Plain,
+    /// The wall's spreading foot.
+    Plinth,
+    /// The course the battlements or a roof stand on.
+    String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Corner {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+impl Place {
+    /// The dress of `course` in a wall of so many.
+    fn at(along: u16, course: u16, courses: Courses) -> Self {
+        Self {
+            along,
+            course,
+            trim: match course {
+                top if top + 1 == courses.to => Trim::String,
+                0 => Trim::Plinth,
+                _ => Trim::Plain,
+            },
+            corner: Corner::None,
+        }
+    }
 }
 
 /// A stretch of a castle a storming party would go through.
@@ -57,11 +108,18 @@ pub enum PassageKind {
     Gate,
 }
 
-/// Two door leaves, each hinged to a block of the pier beside it: indices into the blocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What closes the gate, as indices into the blocks: two door leaves, each hinged to a block of
+/// the pier beside it, the bar behind them and perhaps a portcullis before them.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gate {
     /// (leaf, pier block).
     pub leaves: [(usize, usize); 2],
+    pub bar: usize,
+    pub portcullis: Option<usize>,
+    /// The middle of its sill, its outer side towards +Z of the frame.
+    pub frame: Frame,
+    /// The section it is in: an index into the sections.
+    pub section: usize,
 }
 
 /// Blocks that belong together and touch nothing else.
@@ -80,6 +138,8 @@ pub struct Blueprint {
     pub gate: Option<Gate>,
     /// Where the defenders' standard stands (its foot).
     pub standard: Option<Vector>,
+    /// The section that carries it: an index into the sections.
+    pub carrier: Option<usize>,
     /// The rise it all stands on; none on level ground.
     pub mound: Option<Mound>,
 }
@@ -285,15 +345,20 @@ impl Blueprint {
                         (Part::Half, 1.0)
                     };
                     // The back's stones look inwards.
-                    for (z, yaw) in [(0.5, 0.0), (-0.5, std::f32::consts::PI)] {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let behind = units - from - wide as u16;
+                    for (z, yaw, begins) in [(0.5, 0.0, from), (-0.5, std::f32::consts::PI, behind)]
+                    {
                         let at = Vector(along(from, wide), y, z * UNIT);
-                        self.block(frame, part, material, at, yaw);
+                        let place = Place::at(begins, course, courses);
+                        self.placed(frame, part, material, at, yaw, place);
                     }
                 }
             } else {
                 for from in 0..units {
                     let at = Vector(along(from, 1.0), y, 0.0);
-                    self.block(frame, Part::Header, material, at, 0.0);
+                    let place = Place::at(from, course, courses);
+                    self.placed(frame, Part::Header, material, at, 0.0, place);
                 }
             }
         }
@@ -356,8 +421,24 @@ impl Blueprint {
                             (Vector(-across, y, along), -quarter),
                         ]
                     };
+                    // Seen from outside the first block of a side is its left one, or its right one
+                    // where the pinwheel turns the other way.
+                    let units = 2 * blocks + 1;
+                    let begins = if hand > 0.0 {
+                        2 * block
+                    } else {
+                        units - 2 * block - 2
+                    };
+                    let mut place = Place::at(begins, course, Courses::up_to(courses));
+                    if block == 0 {
+                        place.corner = if hand > 0.0 {
+                            Corner::Left
+                        } else {
+                            Corner::Right
+                        };
+                    }
                     for (at, yaw) in faces {
-                        self.block(frame, part, material, at, yaw);
+                        self.placed(frame, part, material, at, yaw, place);
                     }
                 }
             }
@@ -431,7 +512,8 @@ impl Blueprint {
                 for block in 0..ring.blocks() {
                     let place = f32::from(block) + shift;
                     let (at, yaw) = around(place, ring.inner() + UNIT / 2.0, middle(course));
-                    it.block(frame, stone, material, at, yaw);
+                    let place = Place::at(block, course, Courses::up_to(courses));
+                    it.placed(frame, stone, material, at, yaw, place);
                 }
             }
             let height = f32::from(courses) * UNIT;
@@ -454,13 +536,16 @@ impl Blueprint {
         self.passage(PassageKind::Tower, frame, ring.reach(), ring.reach());
     }
 
-    /// The bay between two gate towers, [`GATE_UNITS`] wide: piers, an arch, two leaves behind
-    /// them and the wall above.
-    pub fn gate_bay(&mut self, frame: Frame, material: Material, courses: u16) {
+    /// The bay between two gate towers, [`GATE_UNITS`] wide: piers, an arch, two barred leaves
+    /// behind them, a portcullis between them if it has one, and the wall above.
+    pub fn gate_bay(&mut self, frame: Frame, material: Material, courses: u16, portcullis: bool) {
         const PIER: u16 = 4;
         const ARCH: u16 = 6;
+        let section = self.sections.len();
         let mut leaves = [(0, 0); 2];
+        let (mut bar, mut grate) = (0, None);
         self.section("gate", |it| {
+            let half = Part::Door.single().expect("a leaf is one box");
             for (index, side) in [-1.0f32, 1.0].into_iter().enumerate() {
                 let mut post = 0;
                 for course in 0..PIER {
@@ -468,13 +553,28 @@ impl Blueprint {
                         post = it.blocks.len();
                     }
                     let at = Vector(side * 3.0 * UNIT, middle(course), 0.0);
-                    it.block(frame, Part::Header, material, at, 0.0);
+                    let place = Place {
+                        course,
+                        corner: Corner::Both,
+                        ..Place::default()
+                    };
+                    it.placed(frame, Part::Header, material, at, 0.0, place);
                 }
-                let half = Part::Door.single().expect("a leaf is one box");
                 leaves[index] = (it.blocks.len(), post);
                 // On the sill, or its weight would drag at the pier.
                 let at = Vector(side * (half.0 + 0.01), half.1, -UNIT - half.2 - 0.02);
                 it.block(frame, Part::Door, Material::Timber, at, 0.0);
+            }
+            bar = it.blocks.len();
+            let thick = Part::Bar.single().map_or(0.1, |half| half.2);
+            let behind = -UNIT - 2.0 * half.2 - thick - 0.03;
+            let at = Vector(0.0, BAR_HEIGHT, behind);
+            it.block(frame, Part::Bar, Material::Timber, at, 0.0);
+            if portcullis {
+                grate = Some(it.blocks.len());
+                let half = Part::Portcullis.single().map_or(1.18, |half| half.1);
+                let at = Vector(0.0, half + 0.02, 0.0);
+                it.block(frame, Part::Portcullis, Material::Timber, at, 0.0);
             }
             let spring = f32::from(PIER) * UNIT;
             for (z, yaw) in [(0.5, 0.0), (-0.5, std::f32::consts::PI)] {
@@ -496,7 +596,13 @@ impl Blueprint {
                 },
             );
         });
-        self.gate = Some(Gate { leaves });
+        self.gate = Some(Gate {
+            leaves,
+            bar,
+            portcullis: grate,
+            frame,
+            section,
+        });
         self.passage(PassageKind::Gate, frame, 2.5 * UNIT, 1.5 * UNIT);
     }
 
@@ -537,20 +643,36 @@ impl Blueprint {
     fn raise_standard(&mut self, frame: Frame, deck: Part, courses: u16) {
         let thick = deck.single().map_or(0.1, |half| 2.0 * half.1);
         self.standard = Some(frame.at(Vector(0.0, f32::from(courses) * UNIT + thick, 0.0)));
+        self.carrier = self.sections.len().checked_sub(1);
     }
 
     fn block(&mut self, frame: Frame, part: Part, material: Material, at: Vector, yaw: f32) {
+        self.placed(frame, part, material, at, yaw, Place::default());
+    }
+
+    fn placed(
+        &mut self,
+        frame: Frame,
+        part: Part,
+        material: Material,
+        at: Vector,
+        yaw: f32,
+        place: Place,
+    ) {
         self.blocks.push(Block {
             part,
             material,
             position: frame.at(at),
             yaw: frame.yaw + yaw,
+            place,
         });
     }
 }
 
 /// The width of [`Blueprint::gate_bay`] in units.
 pub const GATE_UNITS: u16 = 7;
+/// How high the gate's bar lies.
+const BAR_HEIGHT: f32 = 1.45;
 const HALL_BLOCKS: [u16; 2] = [7, 4];
 const TURRET: u16 = 2;
 

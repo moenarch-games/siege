@@ -34,7 +34,7 @@ use winit::event_loop::EventLoop;
 /// If the platform has no event loop.
 pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
-    let (shots, seed) = match offscreen::Args::parse(std::env::args().skip(1)) {
+    let (shots, castle) = match offscreen::Args::parse(std::env::args().skip(1)) {
         Ok(args) if args.frames.is_some() => {
             if let Err(error) = offscreen::run(&args) {
                 fail(&error);
@@ -42,7 +42,10 @@ pub fn run() {
             }
             return;
         }
-        Ok(args) => (args.shots, args.seed.unwrap_or_else(any_seed)),
+        Ok(args) => {
+            let castle = (args.seed.unwrap_or_else(any_seed), args.difficulty);
+            (args.shots, castle)
+        }
         Err(error) => {
             fail(&error);
             std::process::exit(2);
@@ -54,16 +57,22 @@ pub fn run() {
         Script::default()
     });
     #[cfg(target_arch = "wasm32")]
-    let seed = web::query("seed")
-        .and_then(|seed| seed.parse().ok())
-        .unwrap_or_else(any_seed);
-    #[cfg(target_arch = "wasm32")]
-    web::remember(seed);
+    let castle = {
+        let seed = web::query("seed").and_then(|seed| seed.parse().ok());
+        let difficulty = web::query("difficulty");
+        let difficulty = difficulty.and_then(|name| siege_sim::Difficulty::named(&name));
+        let castle = (
+            seed.unwrap_or_else(any_seed),
+            difficulty.unwrap_or_default(),
+        );
+        web::remember(castle);
+        castle
+    };
     let event_loop = EventLoop::<app::GpuReady>::with_user_event()
         .build()
         .expect("an event loop");
     #[allow(unused_mut)]
-    let mut app = app::App::new(event_loop.create_proxy(), shots, seed);
+    let mut app = app::App::new(event_loop.create_proxy(), shots, castle);
     #[cfg(not(target_arch = "wasm32"))]
     if let Err(error) = event_loop.run_app(&mut app) {
         fail(&error.to_string());

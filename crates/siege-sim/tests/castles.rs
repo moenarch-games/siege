@@ -3,16 +3,17 @@
 
 use std::collections::BTreeSet;
 
-use siege_sim::castle::{Castle, MOST_BLOCKS, MOST_IN_A_SECTION};
-use siege_sim::gunner::{Practice, besiege, next_shot};
+use siege_sim::castle::{Castle, Difficulty, MOST_BLOCKS, MOST_IN_A_SECTION};
+use siege_sim::gunner::{Crew, Plan, Practice, besiege, carry_out, next_shot};
 use siege_sim::{Command, EngineState, Outcome, Part, Role, Scenario, Siege, Vector};
 
 #[test]
 fn every_seed_gives_a_whole_castle_and_always_the_same() {
-    for seed in 0..200 {
-        let castle = Castle::generate(seed);
+    for seed in 0..200u32 {
+        let difficulty = Difficulty::ALL[seed as usize % 3];
+        let castle = Castle::generate(seed, difficulty);
         let structure = &castle.structure;
-        assert_eq!(castle, Castle::generate(seed), "{seed}");
+        assert_eq!(castle, Castle::generate(seed, difficulty), "{seed}");
         assert!(structure.blocks.len() <= MOST_BLOCKS, "{seed}");
         assert!(structure.gate.is_some(), "{seed}");
         assert!(structure.standard.is_some(), "{seed}");
@@ -22,6 +23,9 @@ fn every_seed_gives_a_whole_castle_and_always_the_same() {
         }
         let of = |part| structure.blocks.iter().filter(|b| b.part == part).count();
         assert_eq!(of(Part::Door), 2, "{seed}");
+        let grates = usize::from(difficulty == Difficulty::Hard);
+        assert_eq!(of(Part::Portcullis), grates, "{seed}");
+        assert!(structure.carrier.is_some(), "{seed}");
         assert!(of(Part::Merlon) > 10, "{seed}");
         // One place before every side, the gate's first, none named twice.
         let names: BTreeSet<_> = castle.stations.iter().map(|s| s.name).collect();
@@ -32,15 +36,18 @@ fn every_seed_gives_a_whole_castle_and_always_the_same() {
 
 #[test]
 fn blocks_do_not_start_inside_each_other() {
-    for seed in 0..40 {
-        let overlaps = Castle::generate(seed).structure.overlaps(0.002);
+    for seed in 0..40u32 {
+        let difficulty = Difficulty::ALL[seed as usize % 3];
+        let overlaps = Castle::generate(seed, difficulty).structure.overlaps(0.002);
         assert!(overlaps.is_empty(), "{seed}: {overlaps:?}");
     }
 }
 
 #[test]
 fn seeds_differ_in_size_height_and_material() {
-    let castles: Vec<_> = (0..60).map(Castle::generate).collect();
+    let castles: Vec<_> = (0..60)
+        .map(|seed| Castle::generate(seed, Difficulty::Normal))
+        .collect();
     let kinds = |of: &dyn Fn(&Castle) -> usize| castles.iter().map(of).collect::<BTreeSet<_>>();
     assert_eq!(kinds(&|c| c.style.walls as usize).len(), 4);
     assert!(kinds(&|c| c.style.towers as usize).len() >= 3);
@@ -51,7 +58,8 @@ fn seeds_differ_in_size_height_and_material() {
 
 /// Wakes a castle up and waits until it sleeps again: nothing may have moved.
 fn stands(seed: u32) {
-    let mut siege = Siege::new(Scenario::castle(seed));
+    let difficulty = Difficulty::ALL[seed as usize % 3];
+    let mut siege = Siege::new(Scenario::castle(seed, difficulty));
     let places = |siege: &Siege| -> Vec<(_, Vector)> {
         let field = siege.field();
         field
@@ -97,7 +105,7 @@ castles_left_alone_stand! {
 #[test]
 fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
     let practice = Practice::new();
-    let mut siege = Siege::new(Scenario::castle(3));
+    let mut siege = Siege::new(Scenario::castle(3, Difficulty::Normal));
     siege.tick(&[Command::Haul { station: 1 }]);
     besiege(&mut siege, |siege| next_shot(siege, &practice));
     assert!(
@@ -105,26 +113,68 @@ fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
         "{:?}",
         siege.outcome()
     );
-    let mut siege = Siege::new(Scenario::castle(3));
-    besiege(&mut siege, |_| [15.0, 12.0, 6.0, 10.0]);
+    let mut siege = Siege::new(Scenario::castle(3, Difficulty::Normal));
+    carry_out(&mut siege, Plan::Both, Crew::POOR, |_| {
+        [15.0, 12.0, 6.0, 10.0]
+    });
     assert_eq!(siege.outcome(), Outcome::Lost);
 }
 
+/// On each difficulty a castle falls to stones and ram together, with what it gives the besiegers.
 #[test]
-fn the_gate_can_be_broken_in() {
+fn castles_of_every_difficulty_can_be_won() {
+    let practice = Practice::new();
+    std::thread::scope(|scope| {
+        for difficulty in Difficulty::ALL {
+            let practice = &practice;
+            scope.spawn(move || {
+                let mut siege = Siege::new(Scenario::castle(1, difficulty));
+                carry_out(&mut siege, Plan::Both, Crew::GOOD, |siege| {
+                    next_shot(siege, practice)
+                });
+                assert!(
+                    matches!(siege.outcome(), Outcome::Won(_)),
+                    "{difficulty:?}: {:?}",
+                    siege.outcome()
+                );
+            });
+        }
+    });
+}
+
+#[test]
+fn a_harder_castle_is_larger_and_its_gate_stronger() {
+    for seed in 0..60 {
+        let [easy, normal, hard] =
+            Difficulty::ALL.map(|difficulty| Castle::generate(seed, difficulty));
+        assert!(easy.gate_toughness < normal.gate_toughness, "{seed}");
+        assert!(normal.gate_toughness < hard.gate_toughness, "{seed}");
+    }
+    let blocks = |difficulty| -> usize {
+        (0..60)
+            .map(|seed| Castle::generate(seed, difficulty).structure.blocks.len())
+            .sum()
+    };
+    assert!(blocks(Difficulty::Easy) < blocks(Difficulty::Hard));
+}
+
+#[test]
+fn stones_break_a_gate_in_too_but_not_with_a_castle_s_budget() {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario {
-        stones: 20,
-        ..Scenario::castle(10)
+        stones: 60,
+        ..Scenario::castle(10, Difficulty::Normal)
     });
     besiege(&mut siege, |siege| next_shot(siege, &practice));
     let gate = siege.scenario().stations[0].passage;
     assert!(siege.breaches()[gate].is_open(), "{:?}", siege.breaches());
+    let budget = usize::from(Castle::generate(10, Difficulty::Normal).stones);
+    assert!(siege.shots().len() > budget, "{}", siege.shots().len());
 }
 
 #[test]
 fn the_engine_is_hauled_only_while_it_is_loaded_and_shoots_at_the_castle_from_every_side() {
-    let mut siege = Siege::new(Scenario::castle(1));
+    let mut siege = Siege::new(Scenario::castle(1, Difficulty::Normal));
     let stations = siege.scenario().stations.clone();
     for (index, station) in stations.iter().enumerate() {
         siege.tick(&[Command::Haul { station: index }]);
@@ -135,7 +185,7 @@ fn the_engine_is_hauled_only_while_it_is_loaded_and_shoots_at_the_castle_from_ev
         let off = target - station.foot;
         assert!(off.dot(ahead) > 0.99 * libm::hypotf(off.0, off.2));
     }
-    siege.tick(&[Command::Loose]);
+    siege.tick(&[Command::Act { engine: 0 }]);
     assert_eq!(siege.engine().state(), EngineState::Throwing);
     siege.tick(&[Command::Haul { station: 0 }]);
     assert_eq!(siege.station(), stations.len() - 1);

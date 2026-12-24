@@ -2,16 +2,17 @@
 
 use super::{Drawn, Motion, instance};
 use crate::kit::{CHEST, Kit};
-use crate::shape::Shaper;
 use render_engine::glam::{Mat4, Quat, Vec3};
 use render_engine::world::World;
 use siege_sim::engine::TrebuchetSpec;
-use siege_sim::field::{ARM, COUNTERWEIGHT, MOUNT};
-use siege_sim::{Engine, Form, Siege};
+use siege_sim::engine::ram;
+use siege_sim::field::{ARM, COUNTERWEIGHT, MOUNT, RAM_BEAM, RAM_FRAME};
+use siege_sim::{Engine, EngineState, Form, Siege};
 
 /// The drawn parts of the engine on the field.
 pub enum Machine {
     Trebuchet(Box<Trebuchet>),
+    Ram(Box<Ram>),
 }
 
 impl Machine {
@@ -20,18 +21,46 @@ impl Machine {
             Engine::Trebuchet(engine) => {
                 Self::Trebuchet(Box::new(Trebuchet::new(world, kit, engine.spec())))
             }
+            Engine::Ram(_) => Self::Ram(Box::new(Ram::new(world, kit))),
         }
     }
 
-    pub fn show(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
+    pub fn show(
+        &mut self,
+        world: &mut World,
+        siege: &Siege,
+        engine: &Engine,
+        motion: &Motion,
+        share: f32,
+    ) {
         match self {
             Self::Trebuchet(model) => model.show(world, siege, motion, share),
+            Self::Ram(model) => model.show(world, engine, motion, share),
+        }
+    }
+
+    pub fn remove(self, world: &mut World) {
+        let drawn = match self {
+            Self::Trebuchet(model) => model.drawn(),
+            Self::Ram(model) => model.drawn(),
+        };
+        for drawn in drawn {
+            world.remove_instance(drawn.id);
         }
     }
 }
 
 /// Out of sight, for a rope that is not there.
 const GONE: Vec3 = Vec3::new(0.0, -50.0, 0.0);
+
+/// A kit piece's layers, out of sight.
+fn hidden(world: &mut World, kit: &mut Kit, name: &str) -> Vec<Drawn> {
+    let away = Mat4::from_translation(GONE);
+    kit.piece(world, name)
+        .into_iter()
+        .map(|layer| Drawn::new(world, instance(layer.mesh, layer.material, away)))
+        .collect()
+}
 
 pub struct Trebuchet {
     spec: TrebuchetSpec,
@@ -46,17 +75,9 @@ pub struct Trebuchet {
 impl Trebuchet {
     fn new(world: &mut World, kit: &mut Kit, spec: &TrebuchetSpec) -> Self {
         let away = Mat4::from_translation(GONE);
-        let mut part = |world: &mut World, name: &str| -> Vec<Drawn> {
-            kit.piece(world, name)
-                .into_iter()
-                .map(|layer| Drawn::new(world, instance(layer.mesh, layer.material, away)))
-                .collect()
-        };
         let [frame, arm, chest, pouch] = ["frame", "arm", "chest", "pouch"]
-            .map(|name| part(world, &format!("trebuchet.{name}")));
-        let mut rope = Shaper::new(0.3);
-        rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
-        let rope = world.add_mesh(&rope.finish());
+            .map(|name| hidden(world, kit, &format!("trebuchet.{name}")));
+        let rope = kit.rope();
         let (iron, hemp) = (kit.plain().iron, kit.plain().rope);
         let ropes = [iron, iron, hemp, hemp]
             .map(|material| Drawn::new(world, instance(rope, material, away)));
@@ -68,6 +89,11 @@ impl Trebuchet {
             ropes,
             pouch,
         }
+    }
+
+    fn drawn(self) -> Vec<Drawn> {
+        let parts = [self.frame, self.arm, self.chest, self.pouch];
+        parts.into_iter().flatten().chain(self.ropes).collect()
     }
 
     fn show(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
@@ -117,6 +143,68 @@ impl Trebuchet {
             )
         });
         place_all(&mut self.pouch, world, pouch);
+    }
+}
+
+/// The ram: its house, the trunk in its slings, and four wheels that turn as it rolls.
+pub struct Ram {
+    frame: Vec<Drawn>,
+    beam: Vec<Drawn>,
+    wheels: [Vec<Drawn>; 4],
+    slings: [Drawn; 4],
+}
+
+/// The wheels' radius and where they stand to either side (metres), as the kit has them.
+const WHEEL: f32 = 0.42;
+const TRACK: f32 = 1.44;
+
+impl Ram {
+    fn new(world: &mut World, kit: &mut Kit) -> Self {
+        let rope = kit.rope();
+        let away = Mat4::from_translation(GONE);
+        Self {
+            frame: hidden(world, kit, "ram.frame"),
+            beam: hidden(world, kit, "ram.beam"),
+            wheels: std::array::from_fn(|_| hidden(world, kit, "ram.wheel")),
+            slings: std::array::from_fn(|_| {
+                Drawn::new(world, instance(rope, kit.plain().rope, away))
+            }),
+        }
+    }
+
+    fn drawn(self) -> Vec<Drawn> {
+        let wheels = self.wheels.into_iter().flatten();
+        let parts = self.frame.into_iter().chain(self.beam);
+        parts.chain(wheels).chain(self.slings).collect()
+    }
+
+    fn show(&mut self, world: &mut World, engine: &Engine, motion: &Motion, share: f32) {
+        let places = [RAM_FRAME, RAM_BEAM].map(|id| motion.place(id, share));
+        let ([Some(frame), Some(beam)], Some(engine)) = (places, engine.as_ram()) else {
+            return;
+        };
+        place_all(&mut self.frame, world, frame);
+        place_all(&mut self.beam, world, beam);
+        let turned = Mat4::from_rotation_x(-engine.way().0 / WHEEL);
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0f32)];
+        for (wheel, (side, end)) in self.wheels.iter_mut().zip(corners) {
+            let hub = Vec3::new(side * TRACK, WHEEL, end * ram::AXLES);
+            let place = frame * Mat4::from_translation(hub) * turned;
+            place_all(wheel, world, place);
+        }
+        let hung = engine.state() != EngineState::Wrecked;
+        for (sling, (side, end)) in self.slings.iter_mut().zip(corners) {
+            let along = ram::HANGS[usize::from(end > 0.0)];
+            let hook = Vec3::new(side * ram::APART, ram::HANG_HEIGHT, along);
+            let eye = Vec3::new(side * 0.22, 0.0, along - ram::AHEAD);
+            let place = if hung {
+                let (hook, eye) = (frame.transform_point3(hook), beam.transform_point3(eye));
+                stretched(hook, eye, 0.028)
+            } else {
+                Mat4::from_translation(GONE)
+            };
+            sling.place(world, place);
+        }
     }
 }
 

@@ -10,6 +10,7 @@ pub mod breach;
 pub mod castle;
 pub mod engine;
 pub mod field;
+pub mod gate;
 pub mod gunner;
 mod hash;
 pub mod material;
@@ -20,15 +21,16 @@ pub mod scenario;
 pub mod siege;
 pub mod structure;
 
-pub use castle::{Castle, Station, Style};
-pub use engine::{Engine, EngineState, Setting};
+pub use castle::{Castle, Difficulty, Station, Style};
+pub use engine::{Engine, EngineState, Ram, Setting, Timing};
 pub use field::{Event, Field, Form, Piece, PieceId, Pose, Role};
+pub use gate::{Barrier, Blow, Gateway};
 pub use material::Material;
 pub use math::{Quaternion, Vector};
 pub use parts::Part;
-pub use scenario::Scenario;
-pub use siege::{Command, Outcome, Shot, Siege, WonBy};
-pub use structure::{Block, Blueprint, Passage};
+pub use scenario::{EngineSpec, Scenario};
+pub use siege::{Banner, Command, Outcome, Shot, Siege, WonBy};
+pub use structure::{Block, Blueprint, Corner, Passage, PassageKind, Place, Trim};
 
 /// Simulation ticks per second.
 pub const TICK_HZ: u16 = 60;

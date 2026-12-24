@@ -1,12 +1,14 @@
 // Opens the built page (or --url) in headless Chromium with the castle of --seed, aims with the
-// mouse and the keyboard, looses a stone and waits for it to come down, asks for a new castle,
-// then saves pictures.
+// mouse and the keyboard, looses a stone and waits for the next to be loaded, brings the ram up
+// and strikes the gate with it, asks for a new castle, then saves pictures.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
 // with its software renderer, a second or more a frame: this takes some minutes and shows that the
-// page loads, draws and plays, not how fast.
+// page loads, draws and plays, not how fast. The page is told to play as many ticks a frame as the
+// frame took, and a step fails when the siege stands still or has played long past when the step
+// should have come, never because the machine is slow.
 import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,7 +38,7 @@ if (!url) {
   url = `http://127.0.0.1:${server.address().port}/`;
 }
 const seed = Number(option("--seed") ?? 3);
-url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}`;
+url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&catchup=90`;
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -52,14 +54,24 @@ page.on("requestfailed", (request) => problems.push(`failed: ${request.url()}`))
 page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()}: ${r.url()}`));
 
 const state = () => page.evaluate(() => JSON.parse(window.siege ?? "null"));
-const until = async (what, test, seconds = 120) => {
-  const end = Date.now() + seconds * 1000;
+// Waits for `test` for as long as the siege goes on: `played` is how many seconds of the game the step
+// may take, and STILL how long the game may stand still.
+const STILL = 180_000;
+const until = async (what, test, played = 30) => {
+  let [from, last, moved] = [null, -1, Date.now()];
   for (;;) {
     const now = await state().catch(() => null);
     if (now && test(now)) return now;
+    if (now && now.ticks !== last) {
+      from ??= now.ticks;
+      [last, moved] = [now.ticks, Date.now()];
+      if (now.ticks < from) from = now.ticks;
+    }
     const failed = await page.locator("body[data-failed] #note").textContent({ timeout: 100 }).catch(() => null);
     if (failed) throw new Error(failed);
-    if (Date.now() > end) throw new Error(`timed out: ${what}; ${JSON.stringify(now)}`);
+    const describe = () => `${what}; ${JSON.stringify({ ...now, buttons: undefined })}`;
+    if (Date.now() - moved > STILL) throw new Error(`the siege stands still: ${describe()}`);
+    if (from !== null && last - from > played * 60) throw new Error(`did not come: ${describe()}`);
     await page.waitForTimeout(250);
   }
 };
@@ -83,14 +95,25 @@ try {
   await page.keyboard.press("ArrowDown");
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight", { delay: 20 });
   await until("the counterweight", (s) => s.settings.Counterweight > settings.Counterweight);
-  await press("Loose");
+  await press("Act");
   await until("the loosing", (s) => s.shots === 1);
   const from = await state();
   const clock = Date.now();
-  const next = await until("the next stone", (s) => s.engine === "Ready", 240);
+  const next = await until("the next stone", (s) => s.shots === 1 && s.engine === "Ready", 90);
   const speed = (next.ticks - from.ticks) / 60 / ((Date.now() - clock) / 1000);
   console.log(`played at ${speed.toFixed(2)} of real time:`, JSON.stringify(next));
   await picture("after");
+  await press("Engine(1)");
+  await until("the ram's panel", (s) => s.chosen === 1);
+  await press("Act");
+  await until("the ram on its way", (s) => s.ram.state === "Rolling");
+  const drawn = await until("the ram at the gate", (s) => s.ram.state === "Ready", 120);
+  await picture("ram");
+  const held = drawn.gate;
+  await press("Act");
+  const struck = await until("the ram's blow", (s) => s.blows > drawn.blows && s.gate < held);
+  console.log(`the gate held ${held.toFixed(2)}, then ${struck.gate.toFixed(2)}`);
+  await picture("rammed");
   await press("NewCastle");
   const another = await until("another castle", (s) => s.seed !== seed && s.ticks > 5);
   console.log("another castle:", JSON.stringify({ ...another, buttons: undefined }));

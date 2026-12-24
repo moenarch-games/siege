@@ -6,11 +6,12 @@
 mod art;
 mod standin;
 
+use crate::shape::Shaper;
 pub use art::Art;
 use render_engine::glam::Vec3;
 use render_engine::mesh::MeshData;
 use render_engine::world::{MaterialId, MeshId, World};
-use siege_sim::{Material, Part};
+use siege_sim::{Corner, Material, Part, Place, Trim};
 use standin::Standin;
 pub use standin::{CHEST, Palette};
 use std::collections::HashMap;
@@ -37,11 +38,15 @@ pub struct Kit {
     /// The standard's cloth at rest.
     cloth: MeshData,
     made: HashMap<String, Vec<Layer>>,
+    rope: MeshId,
 }
 
 impl Kit {
     pub fn new(world: &mut World, art: Option<&Art>) -> Self {
+        let mut rope = Shaper::new(0.3);
+        rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
         Self {
+            rope: world.add_mesh(&rope.finish()),
             art: art.map(|art| art.hang(world)),
             cloth: art
                 .and_then(Art::cloth)
@@ -52,15 +57,47 @@ impl Kit {
         }
     }
 
+    /// A rope's length of 1 along Y, to be stretched.
+    pub fn rope(&self) -> MeshId {
+        self.rope
+    }
+
     /// The materials of what no kit has: ground, trees, ropes, traces.
     pub fn plain(&self) -> &Palette {
         self.standin.palette()
     }
 
-    /// A structure's part.
-    pub fn part(&mut self, world: &mut World, part: Part, material: Material, pick: u32) -> Look {
-        let name = format!("{}.{}", material.name(), part.spec().name);
-        self.look(world, &name, pick, Vec3::ONE)
+    /// A structure's part, `worn` so far (0 to 1) by a ram. Walls are one piece of masonry that
+    /// runs on from block to block: which stretch of it a block shows, and whether it is dressed
+    /// as a foot, a corner or a string course, is its place's to say. `pick` chooses among what
+    /// has no place.
+    pub fn part(
+        &mut self,
+        world: &mut World,
+        (part, material): (Part, Material),
+        place: Place,
+        worn: f32,
+        pick: u32,
+    ) -> Look {
+        let plain = format!("{}.{}", material.name(), part.spec().name);
+        let window = window(part, place);
+        let dressed = dress(part, place).or(damage(part, worn));
+        if let Some(name) = dressed.map(|dress| format!("{plain}-{dress}"))
+            && self.has(&name)
+        {
+            return self.look(world, &name, window.unwrap_or(pick), Vec3::ONE);
+        }
+        let windows = window.filter(|_| self.variants(&plain) >= WINDOWS);
+        self.look(world, &plain, windows.unwrap_or(pick), Vec3::ONE)
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.variants(name) > 0
+    }
+
+    fn variants(&self, name: &str) -> usize {
+        let art = self.art.as_ref().and_then(|art| art.get(name));
+        art.map_or(0, Vec::len)
     }
 
     /// A broken piece of `half` extents.
@@ -116,5 +153,108 @@ impl Kit {
             }
         };
         Look { layers, scale }
+    }
+}
+
+/// A part with at least so many variants shows a window of its wall in each.
+const WINDOWS: usize = 8;
+
+/// Which window of the wall's masonry a block at `place` shows: the masonry repeats every four
+/// courses and eight units (a ring's every two blocks).
+fn window(part: Part, place: Place) -> Option<u32> {
+    let (along, course) = (u32::from(place.along), u32::from(place.course) % 4);
+    match part {
+        Part::Stretcher => Some(course * 4 + along / 2 % 4),
+        // Only odd courses end in one.
+        Part::Header => Some(course / 2 * 8 + along % 8),
+        Part::Voussoir8 | Part::Voussoir10 | Part::Voussoir12 => Some(course * 2 + along % 2),
+        _ => None,
+    }
+}
+
+/// How a block at `place` is dressed, as the kit names it.
+fn dress(part: Part, place: Place) -> Option<String> {
+    let trim = match place.trim {
+        Trim::Plain => None,
+        Trim::Plinth => Some("plinth"),
+        Trim::String => Some("string"),
+    };
+    let corner = match place.corner {
+        Corner::Left => "-left",
+        Corner::Right => "-right",
+        Corner::None | Corner::Both => "",
+    };
+    match part {
+        Part::Stretcher => match trim {
+            Some(trim) => Some(format!("{trim}{corner}")),
+            None if corner.is_empty() => None,
+            None => Some(format!("quoin{corner}")),
+        },
+        Part::Header if place.corner != Corner::None => Some("quoin".to_owned()),
+        Part::Header | Part::Half if place.trim == Trim::String => Some("string".to_owned()),
+        Part::Voussoir8 | Part::Voussoir10 | Part::Voussoir12 => trim.map(str::to_owned),
+        _ => None,
+    }
+}
+
+/// How worn a part of the gate has to be to show it.
+const SPLIT: f32 = 0.3;
+const BROKEN: f32 = 0.68;
+
+/// How a part of the gate looks that is `worn` so far.
+fn damage(part: Part, worn: f32) -> Option<String> {
+    let stage = wear_stage(part, worn);
+    (stage > 0).then(|| if stage == 2 { "broken" } else { "split" }.to_owned())
+}
+
+/// Which of its looks a part of the gate `worn` so far has: a new one is drawn when it changes.
+pub fn wear_stage(part: Part, worn: f32) -> u8 {
+    match part {
+        Part::Door if worn >= BROKEN => 2,
+        Part::Door if worn >= SPLIT => 1,
+        Part::Portcullis if worn >= 0.5 => 2,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use siege_sim::{Castle, Difficulty};
+    use std::collections::BTreeSet;
+
+    /// What the kit has to have, in the kit's words.
+    #[test]
+    fn a_castle_asks_for_windows_and_dresses_the_kit_names() {
+        let mut dresses = BTreeSet::new();
+        for seed in 0..30 {
+            for block in &Castle::generate(seed, Difficulty::Hard).structure.blocks {
+                if let Some(dress) = dress(block.part, block.place) {
+                    dresses.insert(format!("{}-{dress}", block.part.spec().name));
+                }
+                let most = if block.part.spec().name.starts_with("voussoir") {
+                    8
+                } else {
+                    16
+                };
+                assert!(window(block.part, block.place).is_none_or(|window| window < most));
+            }
+        }
+        for name in [
+            "header-quoin",
+            "stretcher-plinth",
+            "stretcher-quoin-left",
+            "stretcher-string",
+            "voussoir-10-plinth",
+        ] {
+            assert!(dresses.contains(name), "{name} is not in {dresses:?}");
+        }
+    }
+
+    #[test]
+    fn doors_show_what_they_took() {
+        let looks = [0.0, 0.4, 0.9].map(|worn| damage(Part::Door, worn));
+        assert_eq!(looks, [None, Some("split".into()), Some("broken".into())]);
+        assert_eq!(damage(Part::Bar, 0.9), None);
     }
 }

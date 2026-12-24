@@ -1,11 +1,12 @@
 //! Generates many castles and checks what players rely on:
 //! `cargo run --release --example castles -- stand FROM TO` wakes each and lets it stand for ten
-//! seconds; `win FROM TO` has the gunner besiege each at its gate and at a wall, with more stones than it
-//! would get, and says how many it took; `watch SEED SIDE` tells every stone of one siege with
-//! what it cost to simulate; `waste FROM TO` throws them over the castle.
+//! seconds; `win FROM TO [DIFFICULTY]` has the gunner besiege each with its own stones and crew: by
+//! stones at the gate and at a wall, by the ram, and by both at once; `watch SEED SIDE` tells every
+//! stone of one siege with what it cost to simulate; `waste FROM TO [DIFFICULTY]` throws them over the
+//! castle while the ram taps at the door. Difficulties are easy, normal and hard.
 
-use siege_sim::gunner::{Practice, besiege, next_shot, turns};
-use siege_sim::{Castle, Command, EngineState, Outcome, Role, Scenario, Siege, Vector};
+use siege_sim::gunner::{Crew, Plan, Practice, carry_out, next_shot, turns};
+use siege_sim::{Castle, Command, Difficulty, EngineState, Outcome, Role, Scenario, Siege, Vector};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -51,10 +52,10 @@ fn describe(castle: &Castle) -> String {
 
 /// How far the worst block of a castle left alone moves, how many are awake at the end, and the
 /// tick everything slept in.
-fn stand(seed: u32) -> (String, bool) {
-    let castle = Castle::generate(seed);
+fn stand(seed: u32, difficulty: Difficulty) -> (String, bool) {
+    let castle = Castle::generate(seed, difficulty);
     let overlaps = castle.structure.overlaps(0.002).len();
-    let mut siege = Siege::new(Scenario::castle(seed));
+    let mut siege = Siege::new(Scenario::castle(seed, difficulty));
     let places = |siege: &Siege| -> Vec<_> {
         let field = siege.field();
         field
@@ -108,29 +109,37 @@ fn stand(seed: u32) -> (String, bool) {
     (line, good)
 }
 
-/// The stones the gunner needs at the gate and at the wall beside it.
-fn win(seed: u32, practice: &Practice) -> (String, bool) {
-    let castle = Castle::generate(seed);
+/// Which plans win with the castle's own stones and crew, and what they use.
+fn win(seed: u32, difficulty: Difficulty, practice: &Practice) -> (String, bool) {
+    let castle = Castle::generate(seed, difficulty);
     let mut line = describe(&castle);
-    let mut fewest = u16::MAX;
-    for (index, station) in castle.stations.iter().enumerate().take(2) {
-        let mut siege = Siege::new(Scenario {
-            stones: 20,
-            ..Scenario::castle(seed)
+    let mut good = false;
+    let plans = [
+        ("gate", Plan::Stones(0)),
+        ("wall", Plan::Stones(1)),
+        ("ram", Plan::Ram),
+        ("both", Plan::Both),
+    ];
+    for (name, plan) in plans {
+        let mut siege = Siege::new(Scenario::castle(seed, difficulty));
+        carry_out(&mut siege, plan, Crew::GOOD, |siege| {
+            next_shot(siege, practice)
         });
-        siege.tick(&[Command::Haul { station: index }]);
-        besiege(&mut siege, |siege| next_shot(siege, practice));
-        let used = u16::try_from(siege.shots().len()).unwrap_or(u16::MAX);
+        let blows = siege.blows().iter().filter(|blow| blow.rammed).count();
         let how = match siege.outcome() {
             Outcome::Won(by) => {
-                fewest = fewest.min(used);
-                format!("{used} {by:?}")
+                good = true;
+                format!("{by:?}")
             }
-            _ => "never".to_owned(),
+            _ => "fails".to_owned(),
         };
-        line += &format!(" | {} {how}", station.name);
+        let left = siege.ram().map_or(0.0, |(_, ram)| ram.strength().0);
+        line += &format!(
+            " | {name} {how} {} stones {blows} blows, crew {left:.1}, {} s",
+            siege.shots().len(),
+            siege.ticks() / 60
+        );
     }
-    let good = fewest <= castle.stones;
     (
         format!("{} {line}", if good { "ok  " } else { "FAIL" }),
         good,
@@ -138,8 +147,8 @@ fn win(seed: u32, practice: &Practice) -> (String, bool) {
 }
 
 /// The first pieces of a woken castle to move faster than a crawl, and when.
-fn trace(seed: u32) {
-    let mut siege = Siege::new(Scenario::castle(seed));
+fn trace(seed: u32, difficulty: Difficulty) {
+    let mut siege = Siege::new(Scenario::castle(seed, difficulty));
     siege.wake();
     let mut seen = std::collections::BTreeSet::new();
     for tick in 0..3600 {
@@ -162,18 +171,18 @@ fn trace(seed: u32) {
 }
 
 /// One siege, stone by stone.
-fn watch(seed: u32, side: usize) {
+fn watch(seed: u32, side: usize, difficulty: Difficulty) {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario {
         stones: 24,
-        ..Scenario::castle(seed)
+        ..Scenario::castle(seed, difficulty)
     });
-    println!("{}", describe(&Castle::generate(seed)));
+    println!("{}", describe(&Castle::generate(seed, difficulty)));
     siege.tick(&[Command::Haul { station: side }]);
     while siege.outcome() == Outcome::Playing {
         let aim = next_shot(&siege, &practice);
         let mut commands = turns(&siege, aim);
-        commands.push(Command::Loose);
+        commands.push(Command::Act { engine: 0 });
         siege.tick(&commands);
         let start = siege.ticks();
         let (mut worst, mut total, mut awake) = (0.0f64, 0.0, 0);
@@ -203,9 +212,11 @@ fn watch(seed: u32, side: usize) {
 }
 
 /// Whether the stones are lost when they are wasted.
-fn waste(seed: u32) -> (String, bool) {
-    let mut siege = Siege::new(Scenario::castle(seed));
-    besiege(&mut siege, |_| [15.0, 12.0, 6.0, 10.0]);
+fn waste(seed: u32, difficulty: Difficulty) -> (String, bool) {
+    let mut siege = Siege::new(Scenario::castle(seed, difficulty));
+    carry_out(&mut siege, Plan::Both, Crew::POOR, |_| {
+        [15.0, 12.0, 6.0, 10.0]
+    });
     let good = siege.outcome() == Outcome::Lost;
     (format!("{seed}: {:?}", siege.outcome()), good)
 }
@@ -216,11 +227,14 @@ fn main() {
     let practice = (what == "win").then(Practice::new);
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<u32>().ok());
     let (from, to) = (number(1).unwrap_or(1), number(2).unwrap_or(20));
+    let difficulty = args.get(3).map_or(Difficulty::Normal, |name| {
+        Difficulty::named(name).expect("easy, normal or hard")
+    });
     if what == "watch" {
-        return watch(from, number(2).unwrap_or(0) as usize);
+        return watch(from, number(2).unwrap_or(0) as usize, difficulty);
     }
     if what == "trace" {
-        return trace(from);
+        return trace(from, difficulty);
     }
     let next = AtomicU32::new(from);
     let failed = AtomicU32::new(0);
@@ -233,9 +247,9 @@ fn main() {
                         break;
                     }
                     let (line, good) = match (what, &practice) {
-                        ("win", Some(practice)) => win(seed, practice),
-                        ("waste", _) => waste(seed),
-                        _ => stand(seed),
+                        ("win", Some(practice)) => win(seed, difficulty, practice),
+                        ("waste", _) => waste(seed, difficulty),
+                        _ => stand(seed, difficulty),
                     };
                     println!("{line}");
                     if !good {

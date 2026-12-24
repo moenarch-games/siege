@@ -25,6 +25,8 @@ pub const MOST_IN_A_SECTION: usize = 340;
 const RANGE: f32 = 66.0;
 /// Room left between what stands in the ward and the walls around it.
 const YARD: f32 = 1.6;
+/// Level ground before the gate of a castle on a mound: a ram's length and a little.
+const FORECOURT: f32 = 7.2;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -34,6 +36,38 @@ pub struct Style {
     pub walls: Material,
     pub towers: Material,
     pub roofs: Material,
+}
+
+/// How hard a castle is to take, chosen with it: what it is built of, how high, on what, how its
+/// gate is closed and what its besieger has to spend.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Difficulty {
+    /// Soft stone, lower walls, hardly a rise, and more to spend.
+    Easy,
+    #[default]
+    Normal,
+    /// Hard stone, higher walls on a hill, a portcullis before heavier doors, and less to spend.
+    Hard,
+}
+
+impl Difficulty {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Normal, Self::Hard];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Normal => "Normal",
+            Self::Hard => "Hard",
+        }
+    }
+
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|difficulty| difficulty.name().eq_ignore_ascii_case(name))
+    }
 }
 
 /// A place the engine may stand.
@@ -56,8 +90,13 @@ pub struct Castle {
     pub style: Style,
     pub structure: Blueprint,
     pub stations: Vec<Station>,
+    pub difficulty: Difficulty,
     /// The stones its besieger gets.
     pub stones: u16,
+    /// The strength the crew of their ram has ([`crate::engine::RamSpec::strength`]).
+    pub strength: f32,
+    /// How much the gate bears, beside an ordinary one.
+    pub gate_toughness: f32,
 }
 
 /// Draws numbers from a seed, one stream after the other.
@@ -138,6 +177,7 @@ struct Plan {
     inner: Inner,
     inner_courses: u16,
     mound: f32,
+    portcullis: bool,
 }
 
 impl Plan {
@@ -207,7 +247,57 @@ impl Plan {
             },
             inner_courses: height + draw.between(2, 3),
             mound: draw.pick(&[0.0, 1.2, 2.0, 3.0]),
+            portcullis: false,
         }
+    }
+
+    /// The plan as `difficulty` has it. The draws are the same, so a seed is the same castle at
+    /// heart.
+    fn hardened(mut self, difficulty: Difficulty) -> Self {
+        use Material::{Brick, Granite, Limestone, Sandstone};
+        let courses = |plan: &mut Self, by: fn(u16) -> u16| {
+            for courses in [
+                &mut plan.wall_courses,
+                &mut plan.flank_courses,
+                &mut plan.inner_courses,
+            ]
+            .into_iter()
+            .chain(&mut plan.tower_courses)
+            {
+                *courses = by(*courses);
+            }
+        };
+        match difficulty {
+            Difficulty::Easy => {
+                for stone in [&mut self.style.walls, &mut self.style.towers] {
+                    *stone = match *stone {
+                        Granite => Sandstone,
+                        Limestone => Brick,
+                        soft => soft,
+                    };
+                }
+                if self.wall_courses > 7 {
+                    courses(&mut self, |courses| courses - 2);
+                }
+                self.mound = self.mound.min(1.2);
+            }
+            Difficulty::Normal => {}
+            Difficulty::Hard => {
+                for stone in [&mut self.style.walls, &mut self.style.towers] {
+                    *stone = match *stone {
+                        Brick => Limestone,
+                        Sandstone => Granite,
+                        hard => hard,
+                    };
+                }
+                if self.wall_courses < 10 {
+                    courses(&mut self, |courses| courses + 1);
+                }
+                self.mound = (self.mound + 1.0).min(3.0);
+                self.portcullis = true;
+            }
+        }
+        self
     }
 
     /// The ward's corners, counter-clockwise from above, the gate's side first and square to +Z.
@@ -313,7 +403,7 @@ impl Plan {
         let bay = f32::from(GATE_UNITS) * UNIT / 2.0;
         let flank = side(FLANK) / 2.0;
         let wing = f32::from(self.wings) * UNIT / 2.0;
-        it.gate_bay(frame, self.style.towers, self.wall_courses);
+        it.gate_bay(frame, self.style.towers, self.wall_courses, self.portcullis);
         for side in [-1.0, 1.0] {
             // The towers stand forward, so the gate lies back between them.
             let tower = Vector(side * (bay + GAP + flank), 0.0, UNIT);
@@ -377,15 +467,15 @@ impl Plan {
 }
 
 impl Castle {
-    /// The castle of `seed`.
+    /// The castle of `seed` at `difficulty`.
     #[must_use]
-    pub fn generate(seed: u32) -> Self {
+    pub fn generate(seed: u32, difficulty: Difficulty) -> Self {
         let mut draw = Draw {
             seed: u64::from(seed) ^ 0x51e6_e000_0000_0000,
             stream: 0,
         };
         let name = name(&mut draw);
-        let mut plan = Plan::draw(&mut draw);
+        let mut plan = Plan::draw(&mut draw).hardened(difficulty);
         let (mut structure, mut corners) = plan.stack();
         // A plan with too many stones for the page is built lower.
         let too_many = |structure: &Blueprint| {
@@ -405,30 +495,38 @@ impl Castle {
             (structure, corners) = plan.stack();
         }
         if plan.mound > 0.0 {
-            // Room for the corner towers and for the gate towers, which stand forward.
-            let flank = UNIT + side(FLANK) / 2.0;
-            let margin = plan.corner.reach().max(flank) + 1.2;
+            // Room for the corner towers; before the gate, for a ram and those who work it.
+            let margin = plan.corner.reach() + 1.2;
+            let mut margins = vec![margin; corners.len()];
+            margins[0] = margin.max(FORECOURT);
             structure.mound = Some(Mound {
                 height: plan.mound,
                 run: plan.mound * 2.4,
-                outline: widened(&corners, margin),
+                outline: widened(&corners, &margins),
             });
         }
         let stations = stations(&structure);
-        let stones = stones(&plan);
+        let (stones, strength, gate_toughness) = match difficulty {
+            Difficulty::Easy => (stones(&plan) + 2, 20.0, 0.85),
+            Difficulty::Normal => (stones(&plan), 18.0, 1.0),
+            Difficulty::Hard => (stones(&plan).saturating_sub(1), 22.0, 1.2),
+        };
         Self {
             seed,
             name,
             style: plan.style,
             structure,
             stations,
+            difficulty,
             stones,
+            strength,
+            gate_toughness,
         }
     }
 }
 
-/// A convex outline with every side moved out by `margin`.
-fn widened(corners: &[Vector], margin: f32) -> Vec<Vector> {
+/// A convex outline with every side moved out by its margin.
+fn widened(corners: &[Vector], margins: &[f32]) -> Vec<Vector> {
     let count = corners.len();
     let out = |index: usize| {
         let along = (corners[(index + 1) % count] - corners[index % count]).unit();
@@ -437,9 +535,11 @@ fn widened(corners: &[Vector], margin: f32) -> Vec<Vector> {
     (0..count)
         .map(|index| {
             // Where the two sides that meet here meet again.
-            let (one, other) = (out(index + count - 1), out(index));
-            let between = one + other;
-            corners[index] + between * (margin / (1.0 + one.dot(other)))
+            let before = (index + count - 1) % count;
+            let (one, other) = (out(before), out(index));
+            let (a, b, cos) = (margins[before], margins[index], one.dot(other));
+            let sin = 1.0 - cos * cos;
+            corners[index] + one * ((a - b * cos) / sin) + other * ((b - a * cos) / sin)
         })
         .collect()
 }
@@ -530,7 +630,7 @@ mod tests {
     fn a_square_is_widened_on_every_side() {
         let square = [(-2.0, 2.0), (2.0, 2.0), (2.0, -2.0), (-2.0, -2.0)];
         let square = square.map(|(x, z)| Vector(x, 0.0, z));
-        let wide = widened(&square, 1.0);
+        let wide = widened(&square, &[1.0; 4]);
         for (at, was) in wide.iter().zip(square) {
             assert!((*at - was * 1.5).length() < 1e-5, "{at:?}");
         }

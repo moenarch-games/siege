@@ -65,11 +65,14 @@ jobs:
       cache_cargo: true
       concurrency_group: ${{ github.workflow }}-${{ github.ref }}-castles
       cancel_in_progress: true
-      # Whether a hundred castles stand when woken, and whether the scripted gunner wins twenty others.
+      # Whether a hundred castles stand when woken, and whether the scripted gunner wins others of
+      # every difficulty with the stones and the crew they give.
       build_command: >-
         cargo build --release -p siege-sim --example castles --locked &&
         target/release/examples/castles stand 1 100 &&
-        target/release/examples/castles win 101 120
+        target/release/examples/castles win 101 107 easy &&
+        target/release/examples/castles win 101 107 normal &&
+        target/release/examples/castles win 101 107 hard
       artifact_paths: ""
 
   merge-ready:
