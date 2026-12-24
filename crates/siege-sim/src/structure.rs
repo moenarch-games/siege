@@ -191,6 +191,16 @@ pub enum Top {
     Roof(Material),
 }
 
+/// How many merlons an edge `units` long carries.
+fn merlons_on(units: u16) -> u16 {
+    (units + 2) / 4
+}
+
+/// The units its merlons and the gaps between them leave over.
+fn spare(units: u16) -> u16 {
+    units - (merlons_on(units) * 4).saturating_sub(2).min(units)
+}
+
 /// The deck and the roof of a square tower `blocks` a side.
 fn square_parts(blocks: u16) -> (Part, Option<Part>) {
     match blocks {
@@ -266,8 +276,10 @@ impl Blueprint {
         for course in courses.each() {
             let y = middle(course);
             if course % 2 == 0 {
-                for from in (0..units).step_by(2) {
-                    let (part, wide) = if from + 1 < units {
+                // Under merlons that would each stand on one stretcher, it starts with a half.
+                let first = u16::from(course + 1 == courses.to && spare(units) == 0);
+                for from in (0..first).chain((first..units).step_by(2)) {
+                    let (part, wide) = if from >= first && from + 1 < units {
                         (Part::Stretcher, 2.0)
                     } else {
                         (Part::Half, 1.0)
@@ -296,10 +308,11 @@ impl Blueprint {
     }
 
     /// Calls `place` with where each merlon of an edge `units` long starts: two units long, with
-    /// two between them and the same left over at both ends.
+    /// two between them and the same left over at both ends. A merlon has to stand across a joint: end
+    /// to end on a single block it rocks that block loose and falls.
     fn merlons(&mut self, units: u16, mut place: impl FnMut(&mut Self, f32)) {
-        let count = (units + 2) / 4;
-        let left = units - (count * 4).saturating_sub(2).min(units);
+        let count = merlons_on(units);
+        let left = spare(units);
         for merlon in 0..count {
             place(self, f32::from(left) / 2.0 + f32::from(merlon * 4));
         }
@@ -368,11 +381,19 @@ impl Blueprint {
         self.deck(frame, deck, height);
         let units = 2 * blocks + 1;
         let edge = side(blocks) / 2.0;
+        // The top course's blocks start at the corner or a unit from it, by its pinwheel's hand;
+        // counted from the other end, the merlons stand across their joints.
+        let level = u16::from(courses % 2 == 0);
+        let hand = if spare(units - 1) / 2 % 2 == level {
+            -1.0
+        } else {
+            1.0
+        };
         for quarter in 0..4u8 {
             let yaw = f32::from(quarter) * std::f32::consts::FRAC_PI_2;
             // One unit short of the next corner, where the next side's merlons begin.
             self.merlons(units - 1, |it, from| {
-                let along = (from + 1.0) * UNIT - edge;
+                let along = hand * ((from + 1.0) * UNIT - edge);
                 let at =
                     turn(yaw).rotate(Vector(along, height + MERLON.1, edge - MERLON.2 - SET_BACK));
                 it.block(frame, Part::Merlon, material, at, yaw);
@@ -419,9 +440,11 @@ impl Blueprint {
                 return;
             }
             it.deck(frame, deck, height);
+            // Across the joints of the top course.
+            let shift = f32::from(courses % 2) / 2.0;
             for merlon in (0..ring.blocks()).step_by(2) {
                 let (at, yaw) = around(
-                    f32::from(merlon),
+                    f32::from(merlon) + shift,
                     ring.inner() + UNIT - MERLON.2 - SET_BACK,
                     height + MERLON.1,
                 );
