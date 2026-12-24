@@ -7,19 +7,25 @@
 //! heading turns right as seen from above.
 
 pub mod breach;
+pub mod castle;
 pub mod engine;
 pub mod field;
+pub mod gunner;
 mod hash;
 pub mod material;
 pub mod math;
+pub mod mound;
+pub mod parts;
 pub mod scenario;
 pub mod siege;
 pub mod structure;
 
+pub use castle::{Castle, Station, Style};
 pub use engine::{Engine, EngineState, Setting};
 pub use field::{Event, Field, Form, Piece, PieceId, Pose, Role};
 pub use material::Material;
 pub use math::{Quaternion, Vector};
+pub use parts::Part;
 pub use scenario::Scenario;
 pub use siege::{Command, Outcome, Shot, Siege, WonBy};
 pub use structure::{Block, Blueprint, Passage};

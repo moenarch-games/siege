@@ -8,7 +8,7 @@ fn main() {
         .nth(1)
         .and_then(|ticks| ticks.parse().ok())
         .unwrap_or(1800);
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     // 2° right and 10° earlier than the default: into the wall.
     siege.tick(&[
         Command::Adjust {

@@ -1,17 +1,24 @@
 //! A siege being played: the rules over a [`Field`], an [`Engine`] and a [`Scenario`].
 
+use physics_engine::approximate::Motor;
+
 use crate::breach::Breach;
 use crate::engine::{Engine, EngineState, Trebuchet};
 use crate::field::{Event, Field, PieceId, Role};
 use crate::hash::Hasher;
+use crate::material::Material;
 use crate::math::Vector;
+use crate::parts::Part;
 use crate::scenario::{EngineSpec, Scenario};
+use crate::structure::{Block, Blueprint};
 
 /// What a player asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Turn the engine's setting `setting` by `steps`.
     Adjust { setting: usize, steps: i16 },
+    /// Haul the loaded engine to a station of the scenario.
+    Haul { station: usize },
     /// Let the engine go.
     Loose,
 }
@@ -56,19 +63,24 @@ const STANDARD_UPRIGHT: f32 = 0.7;
 const LAST_LOOK: u64 = 300;
 const LAST_WAIT: u64 = 1500;
 
+/// How far a door leaf opens (radians), and the torque (N·m) at which its bar gives way.
+const OPEN: f32 = 1.8;
+const BAR: f32 = 30_000.0;
+
 /// See the module.
 #[derive(Clone, Debug)]
 pub struct Siege {
     scenario: Scenario,
     field: Field,
     engine: Engine,
+    station: usize,
     standard: Option<PieceId>,
     tick: u64,
     /// Stones still to load, not counting the one in the engine.
     stones: u16,
     shots: Vec<Shot>,
     last_loosed: u64,
-    breach: Option<Breach>,
+    breaches: Vec<Breach>,
     held: u32,
     outcome: Outcome,
     events: Vec<Event>,
@@ -79,35 +91,54 @@ impl Siege {
     #[must_use]
     pub fn new(scenario: Scenario) -> Self {
         let mut field = Field::new();
-        for block in &scenario.structure.blocks {
-            field.stand(block);
+        let structure = &scenario.structure;
+        if let Some(mound) = &structure.mound {
+            field.raise(mound);
         }
-        let standard = scenario
-            .structure
-            .standard
-            .map(|foot| field.plant_standard(foot));
+        let blocks: Vec<PieceId> = structure.blocks.iter().map(|b| field.stand(b)).collect();
+        let standard = structure.standard.map(|foot| {
+            field.stand(&Block {
+                part: Part::Standard,
+                material: Material::Timber,
+                position: foot,
+                yaw: 0.0,
+            })
+        });
+        if let Some(gate) = &structure.gate {
+            for (leaf, post) in gate.leaves {
+                hang(
+                    &mut field,
+                    structure,
+                    (leaf, blocks[leaf]),
+                    (post, blocks[post]),
+                );
+            }
+        }
+        // It has stood for centuries: nothing has to settle first.
+        for &id in blocks.iter().chain(&standard) {
+            field.hold(id);
+        }
+        let station = scenario.stations.first().copied().unwrap_or_default();
         let engine = match scenario.engine {
             EngineSpec::Trebuchet(spec) => Engine::Trebuchet(Trebuchet::new(
                 &mut field,
                 spec,
-                scenario.engine_foot,
-                scenario.towards,
+                station.foot,
+                station.towards,
             )),
         };
-        let breach = scenario
-            .structure
-            .passage
-            .map(|passage| Breach::read(&field, &passage));
+        let breaches = Breach::read(&field, &structure.passages);
         Self {
             stones: scenario.stones.saturating_sub(1),
             scenario,
             field,
             engine,
+            station: 0,
             standard,
             tick: 0,
             shots: Vec::new(),
             last_loosed: 0,
-            breach,
+            breaches,
             held: 0,
             outcome: Outcome::Playing,
             events: Vec::new(),
@@ -152,16 +183,34 @@ impl Siege {
         &self.shots
     }
 
-    /// How far the wall is breached, if the scenario has a passage to open.
+    /// Which of the scenario's stations the engine stands at.
+    #[must_use]
+    pub fn station(&self) -> usize {
+        self.station
+    }
+
+    /// How far each passage is breached.
+    #[must_use]
+    pub fn breaches(&self) -> &[Breach] {
+        &self.breaches
+    }
+
+    /// The lowest stretch of all passages, if there are any.
     #[must_use]
     pub fn breach(&self) -> Option<Breach> {
-        self.breach
+        let lower = |a: &&Breach, b: &&Breach| a.height.total_cmp(&b.height);
+        self.breaches.iter().min_by(lower).copied()
     }
 
     /// What happened in the last tick.
     #[must_use]
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+
+    /// Wakes everything that stands, to see whether it still does on its own.
+    pub fn wake(&mut self) {
+        self.field.wake();
     }
 
     /// Plays one tick with the player's commands.
@@ -171,6 +220,14 @@ impl Siege {
                 Command::Adjust { setting, steps } => {
                     self.engine.adjust(&mut self.field, setting, steps);
                 }
+                Command::Haul { station } if self.outcome == Outcome::Playing => {
+                    if let Some(to) = self.scenario.stations.get(station)
+                        && self.engine.haul(&mut self.field, to.foot, to.towards)
+                    {
+                        self.station = station;
+                    }
+                }
+                Command::Haul { .. } => {}
                 Command::Loose if self.outcome == Outcome::Playing => {
                     if let Some(stone) = self.engine.loose(&mut self.field) {
                         self.last_loosed = self.tick;
@@ -223,12 +280,14 @@ impl Siege {
     }
 
     fn judge(&mut self) {
-        if self.tick.is_multiple_of(READING)
-            && let Some(passage) = self.scenario.structure.passage
-        {
-            let breach = Breach::read(&self.field, &passage);
-            self.held = if breach.is_open() { self.held + 1 } else { 0 };
-            self.breach = Some(breach);
+        let passages = &self.scenario.structure.passages;
+        if self.tick.is_multiple_of(READING) && !passages.is_empty() {
+            // Nothing moved: nothing to read.
+            if !self.field.at_rest() {
+                self.breaches = Breach::read(&self.field, passages);
+            }
+            let open = self.breach().is_some_and(Breach::is_open);
+            self.held = if open { self.held + 1 } else { 0 };
         }
         if self.outcome != Outcome::Playing {
             return;
@@ -270,6 +329,7 @@ impl Siege {
         let mut hasher = Hasher::new();
         hasher.word(self.tick);
         hasher.word(u64::from(self.stones));
+        hasher.word(self.station as u64);
         hasher.word(u64::from(self.held));
         hasher.word(match self.outcome {
             Outcome::Playing => 0,
@@ -281,4 +341,39 @@ impl Siege {
         self.field.hash_into(&mut hasher);
         hasher.finish()
     }
+}
+
+/// Hangs a door leaf on the pier block beside it, barred from the inside. Each is given by its
+/// index in the structure and its piece.
+fn hang(
+    field: &mut Field,
+    structure: &Blueprint,
+    (leaf, leaf_id): (usize, PieceId),
+    (post, post_id): (usize, PieceId),
+) {
+    let (leaf, post) = (&structure.blocks[leaf], &structure.blocks[post]);
+    let half = leaf.part.single().unwrap_or(Vector::ZERO);
+    let back = crate::math::turn(-leaf.yaw);
+    // The edge towards the pier, in the leaf's frame; the leaf opens inwards.
+    let to_post = back.rotate(post.position - leaf.position);
+    let edge = Vector(half.0.copysign(to_post.0), to_post.1, 0.0);
+    let inwards = to_post.0.signum();
+    let hinge = field.hinge(
+        Vector::Y,
+        (post_id, edge - to_post),
+        (leaf_id, edge),
+        Some(if inwards > 0.0 {
+            [-OPEN, 0.0]
+        } else {
+            [0.0, OPEN]
+        }),
+    );
+    field.drive_hinge(
+        hinge,
+        Motor::Position {
+            angle: 0.0,
+            max_rate: 1.0,
+            max_torque: BAR,
+        },
+    );
 }

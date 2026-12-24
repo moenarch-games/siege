@@ -17,7 +17,7 @@ const OVER: [f32; 4] = [6.0, 10.0, 6.0, 10.0];
 fn open_field() -> Siege {
     Siege::new(Scenario {
         structure: Blueprint::default(),
-        ..Scenario::first_breach()
+        ..Scenario::practice()
     })
 }
 
@@ -130,7 +130,7 @@ fn the_stone_flies_where_the_engine_points() {
 
 #[test]
 fn a_wall_left_alone_stands_still_and_sleeps() {
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     let field = siege.field();
     let before: Vec<_> = field
         .pieces()
@@ -155,13 +155,13 @@ fn a_wall_left_alone_stands_still_and_sleeps() {
 
 #[test]
 fn a_hit_breaks_blocks_out_and_repeated_hits_open_a_breach() {
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     let whole = siege.breach().expect("a passage").height;
     shoot(&mut siege, ON_THE_WALL);
     let first = siege.shots()[0].broken;
     assert!((3..100).contains(&first), "broke {first}");
     assert_eq!(siege.outcome(), Outcome::Playing);
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     besiege(&mut siege);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Breach));
     let breach = siege.breach().expect("a passage");
@@ -173,7 +173,7 @@ fn a_hit_breaks_blocks_out_and_repeated_hits_open_a_breach() {
 
 #[test]
 fn unsupported_blocks_come_down() {
-    let mut siege = Siege::new(Scenario::first_breach());
+    let mut siege = Siege::new(Scenario::practice());
     let high = |siege: &Siege| {
         let field = siege.field();
         field
@@ -207,7 +207,7 @@ fn a_shot_depends_on_its_settings_alone() {
 #[test]
 fn the_same_commands_give_the_same_state() {
     let play = || {
-        let mut siege = Siege::new(Scenario::first_breach());
+        let mut siege = Siege::new(Scenario::practice());
         let mut hashes = Vec::new();
         for shot in [ON_THE_WALL, OVER] {
             shoot(&mut siege, shot);
@@ -224,7 +224,7 @@ fn the_same_commands_give_the_same_state() {
 fn spending_every_stone_without_a_breach_loses() {
     let mut siege = Siege::new(Scenario {
         stones: 2,
-        ..Scenario::first_breach()
+        ..Scenario::practice()
     });
     assert_eq!(siege.stones(), 2);
     shoot(&mut siege, OVER);

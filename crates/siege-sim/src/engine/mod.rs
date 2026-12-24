@@ -73,6 +73,13 @@ impl Engine {
         }
     }
 
+    /// Hauls the engine to another place, if it stands ready; whether it did.
+    pub(crate) fn haul(&mut self, field: &mut Field, foot: Vector, towards: f32) -> bool {
+        match self {
+            Self::Trebuchet(engine) => engine.haul(field, foot, towards),
+        }
+    }
+
     /// Lets the engine go if it is ready; the boulder it throws.
     pub(crate) fn loose(&mut self, field: &mut Field) -> Option<PieceId> {
         match self {
