@@ -472,3 +472,46 @@ fn cloth_at(seconds: f32) -> MeshData {
     });
     shaper.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use siege_sim::{Command, EngineState, Scenario};
+
+    /// Everything a stage puts up for a siege goes with it, whatever the siege looked like.
+    #[test]
+    fn a_new_siege_starts_on_a_clean_stage() {
+        let mut world = World::mirrored();
+        let mut siege = Siege::new(Scenario::first_breach());
+        let mut stage = Stage::new(&mut world, &siege);
+        let mut motion = Motion::default();
+        motion.read(&siege);
+        stage.show(&mut world, &siege, &motion, 0.5, 0.0);
+        let whole = stage.pieces.len();
+        assert_eq!(whole, siege.scenario().structure.blocks.len() + 1);
+        assert_eq!(stage.pile.len(), 7);
+
+        // Two degrees right and into the wall.
+        for (setting, steps) in [(0, 4), (3, -9)] {
+            siege.tick(&[Command::Adjust { setting, steps }]);
+        }
+        while siege.shots().first().is_none_or(|shot| shot.broken == 0) {
+            let ready = siege.engine().state() == EngineState::Ready;
+            siege.tick(if ready { &[Command::Loose] } else { &[] });
+            assert!(siege.ticks() < 900, "nothing broke");
+            motion.read(&siege);
+            stage.show(&mut world, &siege, &motion, 0.5, 0.0);
+        }
+        assert!(stage.pieces.len() > whole);
+        assert!(!stage.traces[0].is_empty());
+
+        stage.clear(&mut world);
+        assert!(stage.pieces.is_empty() && stage.standard.is_none() && stage.pile.is_empty());
+        siege = Siege::new(siege.scenario().clone());
+        motion = Motion::default();
+        motion.read(&siege);
+        stage.show(&mut world, &siege, &motion, 0.0, 0.0);
+        assert_eq!(stage.pieces.len(), whole);
+        assert!(stage.traces.iter().all(Vec::is_empty));
+    }
+}
