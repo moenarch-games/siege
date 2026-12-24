@@ -3,6 +3,7 @@
 
 use render_engine::glam::{Vec2, Vec3};
 use siege_sim::Siege;
+use siege_sim::mound::Mound;
 
 use crate::stage::vec3;
 
@@ -154,11 +155,12 @@ impl Camera {
         from.distance += (to.distance - from.distance) * share;
     }
 
-    /// The eye and the way it looks; never under the ground.
-    pub fn eye(&self) -> (Vec3, Vec3) {
+    /// The eye and the way it looks; never under the ground or in the castle's `mound`.
+    pub fn eye(&self, mound: Option<&Mound>) -> (Vec3, Vec3) {
         let forward = self.shown.forward();
         let mut eye = self.shown.focus - forward * self.shown.distance;
-        eye.y = eye.y.max(0.8);
+        let ground = mound.map_or(0.0, |m| m.height_at(eye.x, eye.z));
+        eye.y = eye.y.max(ground + 0.8);
         (eye, forward)
     }
 

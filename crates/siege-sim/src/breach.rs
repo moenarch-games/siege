@@ -3,6 +3,7 @@
 //! to walk under them are no obstacle, so an open gate or a hole knocked through a wall counts.
 
 use crate::field::{Field, Role};
+use crate::material::Material;
 use crate::math::{Vector, turn, turned_extents};
 use crate::structure::Passage;
 
@@ -47,7 +48,13 @@ impl Breach {
             .map(|p| vec![Vec::new(); (2.0 * p.half_length / COLUMN).round().max(1.0) as usize])
             .collect();
         for (id, piece) in field.pieces() {
-            if !matches!(piece.role, Role::Block | Role::Rubble) {
+            // Splintered timber is dragged aside by the party that comes through.
+            let bars = match piece.role {
+                Role::Block => true,
+                Role::Rubble => piece.material != Material::Timber,
+                _ => false,
+            };
+            if !bars {
                 continue;
             }
             for (pose, half) in field.boxes(id) {
