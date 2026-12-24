@@ -10,6 +10,7 @@ fn set(siege: &mut Siege, index: usize, value: f32) {
     #[allow(clippy::cast_possible_truncation)]
     let steps = ((value - setting.value) / setting.step).round() as i16;
     siege.tick(&[Command::Adjust {
+        engine: 0,
         setting: index,
         steps,
     }]);
@@ -71,7 +72,7 @@ fn main() {
                     set(&mut siege, 1, weight);
                     set(&mut siege, 2, sling);
                     set(&mut siege, 3, release);
-                    siege.tick(&[Command::Loose]);
+                    siege.tick(&[Command::Act { engine: 0 }]);
                     while siege.shots()[0].path.len() < 900 && !siege.shots()[0].landed {
                         siege.tick(&[]);
                         if siege.ticks() > 2000 {
@@ -107,7 +108,7 @@ fn main() {
             set(&mut siege, index, value);
         }
         let start = siege.ticks();
-        siege.tick(&[Command::Loose]);
+        siege.tick(&[Command::Act { engine: 0 }]);
         let (mut worst, mut total, mut peak) = (0.0f64, 0.0, 0.0f32);
         while siege.outcome() == Outcome::Playing
             && (siege.ticks() < start + 300 || !siege.field().at_rest())

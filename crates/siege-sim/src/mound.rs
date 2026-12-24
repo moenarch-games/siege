@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn castles_stand_on_their_mounds_whole() {
         for seed in 0..60 {
-            let castle = crate::Castle::generate(seed);
+            let castle = crate::Castle::generate(seed, crate::Difficulty::Normal);
             let Some(mound) = &castle.structure.mound else {
                 continue;
             };

@@ -9,7 +9,10 @@ use input_bindings_core::{
 };
 use winit::keyboard::KeyCode;
 
-pub const LOOSE: &str = "engine.loose";
+/// The chosen engine's next piece of work: loose, roll up, let go, heave.
+pub const ACT: &str = "engine.act";
+pub const NEXT_ENGINE: &str = "engine.next";
+pub const WITHDRAW: &str = "engine.withdraw";
 pub const NEXT_SETTING: &str = "engine.nextSetting";
 pub const PREVIOUS_SETTING: &str = "engine.previousSetting";
 pub const MORE: &str = "engine.more";
@@ -35,8 +38,10 @@ pub const RESTART: &str = "siege.restart";
 pub const NEW_CASTLE: &str = "siege.newCastle";
 pub const SOUND: &str = "sound.toggle";
 
-const CATALOG: [(&str, &str, &[&str]); 21] = [
-    (LOOSE, "Loose the engine", &["Space", "Enter"]),
+const CATALOG: [(&str, &str, &[&str]); 23] = [
+    (ACT, "Work the engine", &["Space", "Enter"]),
+    (NEXT_ENGINE, "The other engine", &["KeyT"]),
+    (WITHDRAW, "Take the ram back", &["KeyB"]),
     (NEXT_SETTING, "Next setting", &["ArrowDown"]),
     (PREVIOUS_SETTING, "Previous setting", &["ArrowUp"]),
     (MORE, "Turn the setting up", &["ArrowRight"]),
@@ -171,7 +176,7 @@ mod tests {
         controls.key(KeyCode::Space, true, false);
         controls.key(KeyCode::Space, true, true);
         controls.key(KeyCode::ArrowRight, true, false);
-        assert_eq!(controls.take_pressed(), [LOOSE, MORE]);
+        assert_eq!(controls.take_pressed(), [ACT, MORE]);
         assert!((controls.axis(LESS, MORE) - 1.0).abs() < f32::EPSILON);
         controls.release_all();
         assert!(controls.axis(LESS, MORE).abs() < f32::EPSILON);

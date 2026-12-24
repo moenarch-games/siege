@@ -1,19 +1,27 @@
 //! Prints state hashes for `scripts/cross-build-hashes.sh`, one a line:
 //! `cargo run -p siege-sim --example state_hashes -- wall TICKS` plays the practice wall tick by
-//! tick, `castle SEED TICKS` a generated castle, and `castles COUNT` sets that many castles up.
+//! tick, `castle SEED TICKS` a generated castle with the ram at its gate, and `castles COUNT` sets that
+//! many castles up.
 
-use siege_sim::{Command, EngineState, Scenario, Siege};
+use siege_sim::gunner::Crew;
+use siege_sim::{Command, Difficulty, EngineState, Scenario, Siege};
 
 /// Looses with `aim` whenever the engine is ready.
 fn play(mut siege: Siege, aim: &[(usize, i16)], ticks: u64) {
     let aim: Vec<_> = aim
         .iter()
-        .map(|&(setting, steps)| Command::Adjust { setting, steps })
+        .map(|&(setting, steps)| Command::Adjust {
+            engine: 0,
+            setting,
+            steps,
+        })
         .collect();
     siege.tick(&aim);
     while siege.ticks() < ticks {
         let ready = siege.engine().state() == EngineState::Ready;
-        siege.tick(if ready { &[Command::Loose] } else { &[] });
+        let mut commands = Crew::GOOD.work(&siege);
+        commands.extend(ready.then_some(Command::Act { engine: 0 }));
+        siege.tick(&commands);
         println!("{} {:016x}", siege.ticks(), siege.state_hash());
     }
 }
@@ -28,12 +36,12 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("castle") => {
             // At the gate as it stands: 8 t, 30°.
-            let siege = Siege::new(Scenario::castle(number(1, 1)));
-            play(siege, &[(1, 4)], u64::from(number(2, 900)));
+            let siege = Siege::new(Scenario::castle(number(1, 1), Difficulty::Hard));
+            play(siege, &[(1, 4)], u64::from(number(2, 3000)));
         }
         Some("castles") => {
             for seed in 0..number(1, 100) {
-                let siege = Siege::new(Scenario::castle(seed));
+                let siege = Siege::new(Scenario::castle(seed, Difficulty::ALL[seed as usize % 3]));
                 println!("castle {seed} {:016x}", siege.state_hash());
             }
         }

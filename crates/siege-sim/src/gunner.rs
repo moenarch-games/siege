@@ -20,7 +20,11 @@ pub fn turns(siege: &Siege, aim: Aim) -> Vec<Command> {
         .map(|(setting, (value, known))| {
             #[allow(clippy::cast_possible_truncation)]
             let steps = ((value - known.value) / known.step).round() as i16;
-            Command::Adjust { setting, steps }
+            Command::Adjust {
+                engine: 0,
+                setting,
+                steps,
+            }
         })
         .collect()
 }
@@ -47,7 +51,7 @@ impl Practice {
                 let mut siege = Siege::new(empty.clone());
                 let commands = turns(&siege, aim);
                 siege.tick(&commands);
-                siege.tick(&[Command::Loose]);
+                siege.tick(&[Command::Act { engine: 0 }]);
                 while !siege.shots()[0].landed && siege.ticks() < 1200 {
                     siege.tick(&[]);
                 }
@@ -120,21 +124,122 @@ pub fn next_shot(siege: &Siege, practice: &Practice) -> Aim {
     aim
 }
 
-/// Plays `siege` from where the engine stands until it is decided; `lay` gives each shot.
+/// Plays `siege` with its trebuchet alone from where that stands, until it is decided or the last
+/// stone has come to rest; `lay` gives each shot.
 pub fn besiege(siege: &mut Siege, mut lay: impl FnMut(&Siege) -> Aim) {
     let mut loosed = 0;
     while siege.outcome() == Outcome::Playing {
-        // Once the last stone is down and still, or after a while.
-        let waited = siege.ticks() - loosed;
-        let ready = siege.engine().state() == EngineState::Ready
-            && (loosed == 0 || waited > 300 && siege.field().at_rest() || waited > 900);
-        if ready {
-            let mut commands = turns(siege, lay(siege));
-            commands.push(Command::Loose);
-            siege.tick(&commands);
-            loosed = siege.ticks();
-        } else {
-            siege.tick(&[]);
+        let commands = throw(siege, &mut loosed, &mut lay);
+        if siege.stones() == 0 && siege.ticks() > loosed + 1600 {
+            break;
         }
+        siege.tick(&commands);
+    }
+}
+
+/// The next shot's commands once the last stone is down and still, or after a while.
+fn throw(siege: &Siege, loosed: &mut u64, lay: &mut impl FnMut(&Siege) -> Aim) -> Vec<Command> {
+    let waited = siege.ticks() - *loosed;
+    let still = siege.shots().is_empty() || waited > 300 && siege.field().at_rest();
+    if siege.engine().state() != EngineState::Ready || !still && waited <= 900 {
+        return Vec::new();
+    }
+    *loosed = siege.ticks();
+    let mut commands = turns(siege, lay(siege));
+    commands.push(Command::Act { engine: 0 });
+    commands
+}
+
+/// A crew that works the ram.
+#[derive(Clone, Copy, Debug)]
+pub struct Crew {
+    /// How far it draws back (m), how heavy a trunk it hangs (t) and where it strikes (m).
+    pub ram: [f32; 3],
+    /// How long before the strike it heaves (s); never if none.
+    pub heave: Option<f32>,
+}
+
+impl Crew {
+    /// Knows its work.
+    pub const GOOD: Self = Self {
+        ram: [1.0, 1.6, 0.0],
+        heave: Some(0.3),
+    };
+    /// Taps at the door.
+    pub const POOR: Self = Self {
+        ram: [0.3, 1.2, 0.6],
+        heave: None,
+    };
+
+    /// What it does this tick: brings the ram up, strikes as soon as the beam is drawn, heaves.
+    #[must_use]
+    pub fn work(&self, siege: &Siege) -> Vec<Command> {
+        let Some((engine, ram)) = siege.ram() else {
+            return Vec::new();
+        };
+        let act = Command::Act { engine };
+        match ram.state() {
+            EngineState::Camped => {
+                let settings = self.ram.into_iter().zip(ram.settings()).enumerate();
+                settings
+                    .map(|(setting, (value, known))| Command::Adjust {
+                        engine,
+                        setting,
+                        #[allow(clippy::cast_possible_truncation)]
+                        steps: ((value - known.value) / known.step).round() as i16,
+                    })
+                    .chain([act])
+                    .collect()
+            }
+            EngineState::Ready => vec![act],
+            EngineState::Throwing if !ram.has_heaved() => {
+                let left = ram.until_strike(siege.field());
+                let now = left.zip(self.heave).is_some_and(|(left, at)| left <= at);
+                if now { vec![act] } else { Vec::new() }
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// How the gunner goes about a castle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// Stones alone, from the station numbered so.
+    Stones(usize),
+    /// The ram alone.
+    Ram,
+    /// The ram at the gate while the stones fall on a wall, clear of it.
+    Both,
+}
+
+/// Plays `siege` by `plan` until it is decided or the plan's means are spent.
+pub fn carry_out(siege: &mut Siege, plan: Plan, crew: Crew, mut lay: impl FnMut(&Siege) -> Aim) {
+    let station = match plan {
+        Plan::Stones(station) => station,
+        Plan::Ram => 0,
+        Plan::Both => 1,
+    };
+    if station > 0 {
+        siege.tick(&[Command::Haul { station }]);
+    }
+    let (mut loosed, mut busy) = (0, siege.ticks());
+    while siege.outcome() == Outcome::Playing {
+        let mut commands = Vec::new();
+        if plan != Plan::Ram {
+            commands.extend(throw(siege, &mut loosed, &mut lay));
+        }
+        if !matches!(plan, Plan::Stones(_)) {
+            commands.extend(crew.work(siege));
+        }
+        let ram =
+            !matches!(plan, Plan::Stones(_)) && siege.ram().is_some_and(|(_, ram)| !ram.is_spent());
+        if ram || plan != Plan::Ram && siege.stones() > 0 {
+            busy = siege.ticks();
+        }
+        if siege.ticks() > busy.max(loosed) + 1600 {
+            break;
+        }
+        siege.tick(&commands);
     }
 }

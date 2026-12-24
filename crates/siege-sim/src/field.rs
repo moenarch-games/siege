@@ -13,7 +13,7 @@ use physics_engine::approximate::{
 
 use crate::hash::{Hasher, unit};
 use crate::material::Material;
-use crate::math::{Quaternion, Vector, turn};
+use crate::math::{Quaternion, Vector, turn, undone};
 use crate::mound::Mound;
 use crate::parts::{Part, volume};
 use crate::structure::{Block, JOINT};
@@ -27,6 +27,11 @@ pub struct PieceId(pub u32);
 pub const MOUNT: PieceId = PieceId(1);
 pub const ARM: PieceId = PieceId(2);
 pub const COUNTERWEIGHT: PieceId = PieceId(3);
+pub const RAM_FRAME: PieceId = PieceId(4);
+pub const RAM_BEAM: PieceId = PieceId(5);
+/// The keys of the ram's frame after its first box: a body moved by hand has one shape
+/// (physics-engine#663: its compounds are dynamic only), so each box is a body of its own.
+const FRAME_KEYS: std::ops::Range<u32> = 6..FIRST_FREE;
 /// The first number given to blocks, boulders and rubble.
 const FIRST_FREE: u32 = 16;
 /// The ground's key, below every piece's.
@@ -41,7 +46,8 @@ pub enum Role {
     Rubble,
     /// A stone an engine throws.
     Boulder,
-    /// Part of an engine; it touches nothing on the field.
+    /// Part of an engine. A trebuchet's touch nothing on the field; what falls on a ram's roof
+    /// lands there, and its beam strikes.
     Engine,
     /// The defenders' standard.
     Standard,
@@ -80,6 +86,18 @@ pub struct Piece {
     whole: Option<f32>,
     /// Its velocity before the current step.
     before: Vector,
+    /// Held by more than its weight, like a barred door: nothing moves it until it is freed.
+    fixed: bool,
+}
+
+/// A blow on something that does not simply break: the gate's timbers and the ram's frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hit {
+    pub on: PieceId,
+    /// What struck, and what it was: it may be gone when the hit is read.
+    pub by: Option<(PieceId, Role)>,
+    pub at: Vector,
+    pub impulse: f32,
 }
 
 /// Something that happened during a tick, for sounds and dust.
@@ -95,10 +113,18 @@ pub enum Event {
     Broke { at: Vector, material: Material },
     /// A fragment was crushed to dust.
     Crushed { at: Vector },
+    /// The ram's beam met the gate with this much behind it (N·s).
+    Rammed { at: Vector, impulse: f32 },
+    /// The crew threw their weight behind the beam.
+    Heaved { at: Vector },
+    /// The gate gave way.
+    Opened { at: Vector },
 }
 
 /// Contacts closing slower than this (m/s) only carry load: they never strike or break.
 const STRIKING_SPEED: f32 = 1.5;
+/// The same for blows on the gate and the ram, which are added up instead.
+const SOFT_SPEED: f32 = 0.6;
 /// Below this share of a block's whole strength a blow leaves no crack.
 const CRACKING_SHARE: f32 = 0.2;
 /// A boulder's blow also cracks the blocks around it: all of it at the blow, none this far away
@@ -117,7 +143,10 @@ const AUDIBLE_IMPULSE: f32 = 250.0;
 
 /// Engine parts touch nothing; the stone in the sling is a boulder and does.
 const ENGINE_LAYER: CollisionLayers3d = CollisionLayers3d::new(0b10, 0);
-const FIELD_LAYER: CollisionLayers3d = CollisionLayers3d::new(0b01, 0b01);
+const FIELD_LAYER: CollisionLayers3d = CollisionLayers3d::new(0b01, 0b1101);
+/// The ram's beam strikes the field and not the frame it hangs in; the frame bears what falls.
+const BEAM_LAYER: CollisionLayers3d = CollisionLayers3d::new(0b0100, 0b01);
+const FRAME_LAYER: CollisionLayers3d = CollisionLayers3d::new(0b1000, 0b01);
 
 /// See the module.
 #[derive(Clone, Debug)]
@@ -128,11 +157,26 @@ pub struct Field {
     /// Parts of several boxes, made ready once for each material.
     compounds: Vec<(Part, Material, PreparedCompound)>,
     events: Vec<Event>,
+    hits: Vec<Hit>,
+    /// The ram's frame, box by box; its piece's body is the first.
+    frame: Vec<BodyId>,
 }
 
 /// Blocks lose this much of their speed a second (0.2 is a fifth). Dry masonry grinds away its own swaying; without
 /// it the free end of a high wall sways on for many seconds, too faint to see, and never sleeps.
 const SWAY_DAMPING: f32 = 0.2;
+
+impl Piece {
+    /// Whether nobody waits for it to come to rest: engines are worked, and fixed pieces never move.
+    fn settled_by_itself(&self) -> bool {
+        self.role == Role::Engine || self.fixed
+    }
+
+    #[must_use]
+    pub fn is_fixed(&self) -> bool {
+        self.fixed
+    }
+}
 
 impl Default for Field {
     fn default() -> Self {
@@ -165,6 +209,8 @@ impl Field {
             next: FIRST_FREE,
             compounds: Vec::new(),
             events: Vec::new(),
+            hits: Vec::new(),
+            frame: Vec::new(),
         }
     }
 
@@ -184,6 +230,10 @@ impl Field {
         let piece = self.pieces.get(&id)?;
         let body = self.world.body(piece.body)?;
         let (position, orientation) = match piece.form {
+            Form::Boxes(part) if id == RAM_FRAME => {
+                let first = body.orientation.rotate(part.spec().boxes[0].centre);
+                (body.position - first, body.orientation)
+            }
             Form::Boxes(part) => self
                 .compound(part, piece.material)?
                 .origin_pose(body.position, body.orientation),
@@ -200,6 +250,12 @@ impl Field {
         self.body(id).map(|body| body.velocity)
     }
 
+    /// A piece's mass (kg); 0 for what is fixed or gone.
+    #[must_use]
+    pub fn weight(&self, id: PieceId) -> f32 {
+        self.body(id).map_or(0.0, |body| body.mass)
+    }
+
     fn body(&self, id: PieceId) -> Option<&Body> {
         self.world.body(self.pieces.get(&id)?.body)
     }
@@ -209,7 +265,7 @@ impl Field {
     pub fn at_rest(&self) -> bool {
         self.pieces
             .values()
-            .all(|piece| piece.role == Role::Engine || self.world.is_sleeping(piece.body))
+            .all(|piece| piece.settled_by_itself() || self.world.is_sleeping(piece.body))
     }
 
     /// Whether the solver leaves a piece alone.
@@ -225,13 +281,18 @@ impl Field {
     pub fn awake(&self) -> usize {
         self.pieces
             .values()
-            .filter(|piece| piece.role != Role::Engine && !self.world.is_sleeping(piece.body))
+            .filter(|piece| !piece.settled_by_itself() && !self.world.is_sleeping(piece.body))
             .count()
     }
 
     /// Takes the events since the last call.
     pub fn drain_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Takes the blows on the gate and the ram since the last call.
+    pub(crate) fn drain_hits(&mut self) -> Vec<Hit> {
+        std::mem::take(&mut self.hits)
     }
 
     pub(crate) fn report(&mut self, event: Event) {
@@ -302,6 +363,171 @@ impl Field {
         id
     }
 
+    /// Stands a block that nothing moves until it is [freed](Self::free).
+    pub(crate) fn stand_fixed(&mut self, block: &Block) -> PieceId {
+        let id = self.number();
+        self.fix(
+            id,
+            block.part,
+            Pose {
+                position: block.position,
+                orientation: turn(block.yaw),
+            },
+        );
+        id
+    }
+
+    /// Puts the timber `part` numbered `id` at `pose` for good.
+    pub(crate) fn fix(&mut self, id: PieceId, part: Part, pose: Pose) {
+        self.timber(id, part, pose, true);
+    }
+
+    /// Lets go of a fixed piece `off` from where it was: it stands and falls like any other.
+    pub(crate) fn free(&mut self, id: PieceId, off: Vector) {
+        if let (Some(part), Some(pose)) = (self.pieces.get(&id).and_then(|p| p.part), self.pose(id))
+        {
+            let position = pose.position + off;
+            let pose = Pose { position, ..pose };
+            self.timber(id, part, pose, false);
+        }
+    }
+
+    fn timber(&mut self, id: PieceId, part: Part, pose: Pose, fixed: bool) {
+        self.remove(id);
+        let half = part.single().expect("a gate's timbers are one box each");
+        let half = Vector(half.0 - JOINT, half.1, half.2 - JOINT);
+        let material = Material::Timber;
+        let mass = if fixed {
+            0.0
+        } else {
+            volume(half) * part.spec().fill * material.properties().density
+        };
+        let mut body = Body::new(Shape::Box(half), pose.position, mass);
+        body.orientation = pose.orientation;
+        self.insert(id, Role::Block, Form::Box(half), material, None, body);
+        if let Some(piece) = self.pieces.get_mut(&id) {
+            (piece.part, piece.fixed) = (Some(part), fixed);
+        }
+    }
+
+    /// Breaks a piece up where it is, its fragments going on at `velocity`.
+    pub(crate) fn burst(&mut self, id: PieceId, velocity: Vector) {
+        self.shatter(id, velocity);
+    }
+
+    /// Rolls the ram's frame up at `pose`.
+    pub(crate) fn ram_frame(&mut self, pose: Pose) {
+        self.remove(RAM_FRAME);
+        let part = Part::RamFrame;
+        let keys = std::iter::once(RAM_FRAME.0).chain(FRAME_KEYS);
+        for (solid, key) in part.spec().boxes.iter().zip(keys) {
+            let position = pose.position + pose.orientation.rotate(solid.centre);
+            let mass =
+                volume(solid.half) * part.spec().fill * Material::Timber.properties().density;
+            let mut body = Body::keyed(u64::from(key), Shape::Box(solid.half), position, mass);
+            body.orientation = pose.orientation;
+            body.layers = FRAME_LAYER;
+            body.external = true;
+            body.friction = 0.5;
+            let body = self.world.add_body(body);
+            self.frame.push(body.expect("the ram's frame is valid"));
+        }
+        self.pieces.insert(
+            RAM_FRAME,
+            Piece {
+                role: Role::Engine,
+                form: Form::Boxes(part),
+                material: Material::Timber,
+                part: Some(part),
+                body: self.frame[0],
+                strength: None,
+                whole: None,
+                before: Vector::ZERO,
+                fixed: false,
+            },
+        );
+    }
+
+    /// Moves the ram's frame to `pose` during the next step.
+    pub(crate) fn move_ram(&mut self, pose: Pose) {
+        for (&body, solid) in self.frame.iter().zip(Part::RamFrame.spec().boxes) {
+            let position = pose.position + pose.orientation.rotate(solid.centre);
+            self.world
+                .set_next_kinematic_pose(body, position, pose.orientation)
+                .expect("the ram's frame is moved by its crew");
+        }
+    }
+
+    /// Hangs a beam of `mass` at `pose`.
+    pub(crate) fn ram_beam(&mut self, half: Vector, mass: f32, pose: Pose) {
+        self.remove(RAM_BEAM);
+        let mut body = Body::new(Shape::Box(half), pose.position, mass);
+        body.orientation = pose.orientation;
+        // It hangs in four slings and does not swing across them.
+        body.angular_damping = 6.0;
+        self.insert(
+            RAM_BEAM,
+            Role::Engine,
+            Form::Box(half),
+            Material::Timber,
+            None,
+            body,
+        );
+        let body = self.pieces[&RAM_BEAM].body;
+        self.world
+            .set_layers(body, BEAM_LAYER)
+            .expect("the beam is live");
+    }
+
+    pub(crate) fn push(&mut self, id: PieceId, impulse: Vector) {
+        if let Some(body) = self.body(id) {
+            let velocity = body.velocity + impulse * (1.0 / body.mass);
+            self.send(id, velocity);
+        }
+    }
+
+    /// Wakes a piece and gives it `velocity`.
+    pub(crate) fn send(&mut self, id: PieceId, velocity: Vector) {
+        if let Some(piece) = self.pieces.get(&id).filter(|piece| !piece.fixed) {
+            let body = piece.body;
+            self.world
+                .set_sleeping(body, false)
+                .expect("a piece that moves can wake");
+            self.world
+                .set_velocity(body, velocity)
+                .expect("a piece that moves has a velocity");
+        }
+    }
+
+    /// Carries a loose piece to `position`, where it lies down.
+    pub(crate) fn carry(&mut self, id: PieceId, position: Vector) {
+        let Some(piece) = self.pieces.get(&id).cloned() else {
+            return;
+        };
+        let Some(mass) = self.body(id).map(|body| body.mass) else {
+            return;
+        };
+        let shape = match piece.form {
+            Form::Box(half) => Shape::Box(half),
+            Form::Ball(radius) => Shape::Sphere(radius),
+            Form::Boxes(_) => return self.remove(id),
+        };
+        self.remove(id);
+        let mut body = Body::new(shape, position, mass);
+        body.angular_damping = 0.8;
+        self.insert(
+            id,
+            piece.role,
+            piece.form,
+            piece.material,
+            piece.strength,
+            body,
+        );
+        if let Some(carried) = self.pieces.get_mut(&id) {
+            (carried.part, carried.whole) = (piece.part, piece.whole);
+        }
+    }
+
     fn compound(&self, part: Part, material: Material) -> Option<&PreparedCompound> {
         self.compounds
             .iter()
@@ -309,7 +535,8 @@ impl Field {
             .map(|(_, _, compound)| compound)
     }
 
-    fn add_compound(&mut self, role: Role, part: Part, material: Material, pose: Pose) -> PieceId {
+    /// A part of several boxes in `material`, made ready once.
+    fn prepared(&mut self, part: Part, material: Material) -> PreparedCompound {
         let properties = material.properties();
         let spec = part.spec();
         if self.compound(part, material).is_none() {
@@ -335,10 +562,14 @@ impl Field {
             let compound = PreparedCompound::new(&children).expect("a part's boxes are valid");
             self.compounds.push((part, material, compound));
         }
-        let compound = self
-            .compound(part, material)
+        self.compound(part, material)
             .expect("made ready above")
-            .clone();
+            .clone()
+    }
+
+    fn add_compound(&mut self, role: Role, part: Part, material: Material, pose: Pose) -> PieceId {
+        let properties = material.properties();
+        let compound = self.prepared(part, material);
         let id = self.number();
         let (position, orientation) = compound.body_pose(pose.position, pose.orientation);
         let shape = Shape::Compound(compound.shape());
@@ -363,6 +594,7 @@ impl Field {
                 strength,
                 whole: strength,
                 before: Vector::ZERO,
+                fixed: false,
             },
         );
         id
@@ -449,6 +681,7 @@ impl Field {
                 strength,
                 whole: strength,
                 before,
+                fixed: false,
             },
         );
         id
@@ -457,10 +690,15 @@ impl Field {
     /// Takes a piece, and the joints on it, off the field.
     pub(crate) fn remove(&mut self, id: PieceId) {
         if let Some(piece) = self.pieces.remove(&id) {
+            let frame = if id == RAM_FRAME {
+                std::mem::take(&mut self.frame)
+            } else {
+                vec![piece.body]
+            };
             // Not `remove_body`: at the pinned revision that can leave the island graph pointing at
             // the removed body and panic (physics-engine#659).
             self.world
-                .remove_bodies(&[piece.body])
+                .remove_bodies(&frame)
                 .expect("a listed piece's body is live");
         }
     }
@@ -519,6 +757,30 @@ impl Field {
             .expect("a rope joins two live pieces")
     }
 
+    /// Ties a point of `b` to a point of `a` by a rope; both are points on the field.
+    pub(crate) fn sling(
+        &mut self,
+        (a, from): (PieceId, Vector),
+        (b, to): (PieceId, Vector),
+        length: f32,
+    ) -> JointId {
+        let local = |id: PieceId, at: Vector| {
+            self.body(id).map_or(Vector::ZERO, |body| {
+                undone(body.orientation).rotate(at - body.position)
+            })
+        };
+        let joint = DistanceJoint {
+            a: self.pieces[&a].body,
+            b: self.pieces[&b].body,
+            anchor_a: local(a, from),
+            anchor_b: local(b, to),
+            max_length: length,
+        };
+        self.world
+            .add_joint(joint)
+            .expect("a sling joins two live pieces")
+    }
+
     pub(crate) fn untie(&mut self, rope: JointId) {
         self.world.remove_joint(rope);
     }
@@ -535,7 +797,7 @@ impl Field {
     /// Wakes the structure.
     pub(crate) fn wake(&mut self) {
         let stands = |role| matches!(role, Role::Block | Role::Standard);
-        for piece in self.pieces.values().filter(|p| stands(p.role)) {
+        for piece in self.pieces.values().filter(|p| stands(p.role) && !p.fixed) {
             self.world
                 .set_sleeping(piece.body, false)
                 .expect("every piece is dynamic");
@@ -566,10 +828,24 @@ impl Field {
         for contact in &report.contact_impulses {
             let side = |body: BodyId| {
                 let key = self.world.body(body)?.key?;
-                let id = PieceId(u32::try_from(key).ok()?);
+                let id = match u32::try_from(key).ok()? {
+                    key if FRAME_KEYS.contains(&key) => RAM_FRAME,
+                    key => PieceId(key),
+                };
                 self.pieces.contains_key(&id).then_some(id)
             };
             let sides = [side(contact.a), side(contact.b)];
+            if sides.contains(&Some(RAM_BEAM)) || sides.iter().flatten().any(|id| self.guarded(*id))
+            {
+                self.note(sides, contact.point, contact.normal, contact.normal_impulse);
+                // Nothing goes through what is fixed, and it does not crack like a block.
+                for id in sides.into_iter().flatten() {
+                    if self.pieces[&id].role == Role::Boulder {
+                        through.insert(id, None);
+                    }
+                }
+                continue;
+            }
             let before = sides.map(|id| id.map_or(Vector::ZERO, |id| self.pieces[&id].before));
             let closing = (before[0] - before[1]).dot(contact.normal);
             if closing < STRIKING_SPEED {
@@ -619,6 +895,37 @@ impl Field {
         }
         for (id, velocity) in broken {
             self.shatter(id, velocity);
+        }
+    }
+
+    /// Whether blows on a piece are counted instead of cracking it.
+    fn guarded(&self, id: PieceId) -> bool {
+        id == RAM_FRAME
+            || matches!(
+                self.pieces[&id].part,
+                Some(Part::Door | Part::Bar | Part::Portcullis)
+            )
+    }
+
+    /// Keeps a blow on the gate or the ram.
+    fn note(&mut self, sides: [Option<PieceId>; 2], at: Vector, normal: Vector, impulse: f32) {
+        let before = sides.map(|id| id.map_or(Vector::ZERO, |id| self.pieces[&id].before));
+        if (before[0] - before[1]).dot(normal) < SOFT_SPEED || impulse <= 0.0 {
+            return;
+        }
+        if impulse > AUDIBLE_IMPULSE {
+            self.events.push(Event::Struck { at, impulse });
+        }
+        for (side, id) in sides.into_iter().enumerate() {
+            if let Some(on) = id.filter(|&id| self.guarded(id)) {
+                let by = sides[1 - side].map(|by| (by, self.pieces[&by].role));
+                self.hits.push(Hit {
+                    on,
+                    by,
+                    at,
+                    impulse,
+                });
+            }
         }
     }
 

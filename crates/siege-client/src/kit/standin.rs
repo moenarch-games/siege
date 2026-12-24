@@ -137,6 +137,13 @@ impl Standin {
                 pouch.stone(1.0, 0.0, 0);
                 vec![(pouch, self.palette.rope)]
             }
+            ("ram", "frame") => vec![(ram_frame(), self.palette.timber)],
+            ("ram", "beam") => two(ram_beam()),
+            ("ram", "wheel") => {
+                let mut wheel = Shaper::new(1.0);
+                wheel.bar(Vec3::X * -0.07, Vec3::X * 0.07, (0.42, 0.42), 14);
+                vec![(wheel, self.palette.timber)]
+            }
             ("standard", "cloth") => {
                 return vec![Layer {
                     mesh: world.add_mesh(&cloth()),
@@ -217,6 +224,22 @@ fn solid(shape: &mut Shaper, part: Part, variant: u32) {
         let spread = (std::f32::consts::PI / corners as f32).tan();
         shape.reshape(|p| Vec3::new(p.x * (1.0 + (p.z + 0.3) * spread / 0.6), p.y, p.z));
     }
+}
+
+/// The ram's shed, box by box as it collides.
+fn ram_frame() -> Shaper {
+    let mut shape = Shaper::new(1.6);
+    solid(&mut shape, Part::RamFrame, 0);
+    shape
+}
+
+/// The trunk and its iron head, which looks along +Z.
+fn ram_beam() -> (Shaper, Shaper) {
+    let (mut wood, mut iron) = (Shaper::new(2.0), Shaper::new(1.0));
+    let half = Part::RamBeam.single().map_or(3.3, |half| half.2);
+    wood.bar(Vec3::Z * -half, Vec3::Z * (half - 0.4), (0.21, 0.23), 10);
+    iron.bar(Vec3::Z * (half - 0.45), Vec3::Z * half, (0.25, 0.16), 10);
+    (wood, iron)
 }
 
 /// The standard's pole on its plinth, and how high its cloth hangs.

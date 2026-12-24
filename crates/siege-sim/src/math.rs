@@ -37,6 +37,13 @@ pub fn pitch(angle: f32) -> Quaternion {
     Quaternion(sin, 0.0, 0.0, cos)
 }
 
+/// A turn of `angle` radians about the local +Z axis.
+#[must_use]
+pub fn roll(angle: f32) -> Quaternion {
+    let (sin, cos) = libm::sincosf(angle / 2.0);
+    Quaternion(0.0, 0.0, sin, cos)
+}
+
 /// `a` after `b`: the orientation that applies `b` first.
 #[must_use]
 pub fn compose(a: Quaternion, b: Quaternion) -> Quaternion {
@@ -49,6 +56,13 @@ pub fn compose(a: Quaternion, b: Quaternion) -> Quaternion {
         aw * bw - ax * bx - ay * by - az * bz,
     )
     .normalized()
+}
+
+/// The turn that undoes `a`.
+#[must_use]
+pub fn undone(a: Quaternion) -> Quaternion {
+    let Quaternion(x, y, z, w) = a;
+    Quaternion(-x, -y, -z, w)
 }
 
 /// The half extents of the axis-aligned box around a box of `half` extents turned by

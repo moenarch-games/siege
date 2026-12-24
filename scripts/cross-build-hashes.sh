@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks that native and `wasm32` builds play the same siege bit for bit: runs siege-sim's
 # `state_hashes` example natively and as wasm32-wasip1 under Node's WASI (scripts/wasi-run.mjs)
-# and fails at the first state that differs. It plays the practice wall and a generated castle tick
-# by tick and sets a hundred castles up.
+# and fails at the first state that differs. It plays the practice wall and a generated castle with
+# the ram at its gate tick by tick and sets a hundred castles up.
 #
 #   scripts/cross-build-hashes.sh
 #
@@ -35,7 +35,7 @@ compare() {
 
 compare wall 1800 &
 wall=$!
-compare castle 10 900 &
+compare castle 10 3000 &
 castle=$!
 compare castles 100
 wait "$wall"

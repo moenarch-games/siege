@@ -39,6 +39,9 @@ pub struct Art {
     pieces: BTreeMap<String, Vec<Model>>,
 }
 
+/// A part's variants by number, as the manifest lists them: sorted by name, 10 before 2.
+type Numbered = BTreeMap<usize, Model>;
+
 /// The kit in the world: a part's name to its variants' layers.
 pub type Hung = HashMap<String, Vec<Vec<super::Layer>>>;
 
@@ -64,6 +67,7 @@ impl Art {
             pieces: BTreeMap::new(),
         };
         let mut names: Vec<String> = Vec::new();
+        let mut pieces: BTreeMap<String, Numbered> = BTreeMap::new();
         for asset in manifest["assets"].as_array().ok_or("no assets")? {
             let key = asset["key"].as_str().ok_or("an asset has no key")?;
             let Some((part, variant)) = key
@@ -76,12 +80,17 @@ impl Art {
             let scene: Value = json(file(&files, path)?)?;
             let model = model(&files, path, &scene, &mut names, &mut art.materials)
                 .map_err(|error| format!("{key}: {error}"))?;
-            let variants = art.pieces.entry(part.to_owned()).or_default();
-            // The manifest is sorted by key, and no part has ten variants.
-            if variant.parse() != Ok(variants.len()) {
-                return Err(format!("{key} is out of order"));
+            let number = variant.parse().map_err(|_| format!("no variant: {key}"))?;
+            pieces
+                .entry(part.to_owned())
+                .or_default()
+                .insert(number, model);
+        }
+        for (part, variants) in pieces {
+            if variants.keys().copied().ne(0..variants.len()) {
+                return Err(format!("{part} lacks a variant"));
             }
-            variants.push(model);
+            art.pieces.insert(part, variants.into_values().collect());
         }
         Ok(art)
     }
@@ -372,8 +381,12 @@ mod tests {
                 }
             }
         }
+        // What a kit older than a part lacks is built in code until the pin moves.
+        let ahead = ["bar", "portcullis", "ram-frame", "ram-beam"];
         for name in wanted {
-            assert!(art.pieces.contains_key(&name), "no {name}");
+            let known = art.pieces.contains_key(&name);
+            let part = name.rsplit('.').next().unwrap_or_default();
+            assert!(known || ahead.contains(&part), "no {name}");
         }
         assert!(art.cloth().is_some());
         for images in &art.materials {

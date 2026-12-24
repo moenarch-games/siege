@@ -31,6 +31,10 @@ pub enum Part {
     RoofS3,
     RoofBay,
     Standard,
+    Bar,
+    Portcullis,
+    RamFrame,
+    RamBeam,
 }
 
 /// Kilograms per cubic metre.
@@ -54,7 +58,7 @@ const fn solid(centre: [f32; 3], size: [f32; 3]) -> PartBox {
 }
 
 impl Part {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 28] = [
         Self::Stretcher,
         Self::Header,
         Self::Half,
@@ -79,6 +83,10 @@ impl Part {
         Self::RoofS3,
         Self::RoofBay,
         Self::Standard,
+        Self::Bar,
+        Self::Portcullis,
+        Self::RamFrame,
+        Self::RamBeam,
     ];
 
     #[must_use]
@@ -298,6 +306,46 @@ impl Part {
                     ]
                 },
                 fill: 1.0,
+                strength: 1.0,
+            },
+            Self::Bar => Spec {
+                name: "bar",
+                class: Class::Timber,
+                boxes: const { &[solid([0.0, 0.0, 0.0], [2.9, 0.22, 0.18])] },
+                fill: 1.0,
+                strength: 1.0,
+            },
+            Self::Portcullis => Spec {
+                name: "portcullis",
+                class: Class::Timber,
+                boxes: const { &[solid([0.0, 0.0, 0.0], [2.94, 2.36, 0.16])] },
+                fill: 0.45,
+                strength: 1.0,
+            },
+            Self::RamFrame => Spec {
+                name: "ram-frame",
+                class: Class::Timber,
+                boxes: const {
+                    &[
+                        solid([-1.2, 0.35, 0.0], [0.3, 0.7, 5.4]),
+                        solid([1.2, 0.35, 0.0], [0.3, 0.7, 5.4]),
+                        solid([-1.2, 1.65, -2.25], [0.26, 1.9, 0.26]),
+                        solid([-1.2, 1.65, 2.25], [0.26, 1.9, 0.26]),
+                        solid([1.2, 1.65, -2.25], [0.26, 1.9, 0.26]),
+                        solid([1.2, 1.65, 2.25], [0.26, 1.9, 0.26]),
+                        solid([0.0, 2.75, 0.0], [3.0, 0.3, 5.6]),
+                        solid([0.0, 3.1, 0.0], [1.9, 0.4, 5.6]),
+                        solid([0.0, 3.5, 0.0], [0.8, 0.4, 5.6]),
+                    ]
+                },
+                fill: 0.3,
+                strength: 1.0,
+            },
+            Self::RamBeam => Spec {
+                name: "ram-beam",
+                class: Class::Timber,
+                boxes: const { &[solid([0.0, 0.0, 0.0], [0.46, 0.46, 6.6])] },
+                fill: 0.8,
                 strength: 1.0,
             },
         }

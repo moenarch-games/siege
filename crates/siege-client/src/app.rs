@@ -7,6 +7,7 @@ use crate::gpu::Gpu;
 use crate::kit::Art;
 use crate::script::Script;
 use render_engine::glam::Vec2;
+use siege_sim::Difficulty;
 use std::sync::Arc;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
@@ -34,7 +35,7 @@ pub struct App {
     /// The GPU comes later in a browser.
     playing: Option<(Gpu, Game)>,
     script: Script,
-    seed: u32,
+    castle: (u32, Difficulty),
     pointer: Vec2,
     drag: Option<(MouseButton, Drag)>,
     fingers: Vec<Finger>,
@@ -47,13 +48,13 @@ fn point(at: PhysicalPosition<f64>) -> Vec2 {
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<GpuReady>, script: Script, seed: u32) -> Self {
+    pub fn new(proxy: EventLoopProxy<GpuReady>, script: Script, castle: (u32, Difficulty)) -> Self {
         Self {
             proxy,
             window: None,
             playing: None,
             script,
-            seed,
+            castle,
             pointer: Vec2::ZERO,
             drag: None,
             fingers: Vec::new(),
@@ -189,13 +190,19 @@ impl ApplicationHandler<GpuReady> for App {
         match gpu {
             Ok((mut gpu, art)) => {
                 let script = std::mem::take(&mut self.script);
-                let game = Game::new(
+                #[allow(unused_mut)]
+                let mut game = Game::new(
                     &mut gpu,
                     art.as_ref(),
                     Some(Sounds::new()),
                     script,
-                    self.seed,
+                    self.castle,
                 );
+                // `?catchup=60`: a check whose frames take a second still sees the siege in time.
+                #[cfg(target_arch = "wasm32")]
+                if let Some(most) = crate::web::query("catchup").and_then(|n| n.parse().ok()) {
+                    game.most_ticks = most;
+                }
                 gpu.warm_up();
                 self.playing = Some((gpu, game));
                 #[cfg(target_arch = "wasm32")]

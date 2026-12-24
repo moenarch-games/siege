@@ -5,6 +5,8 @@ use crate::camera::View;
 use crate::game::Game;
 use crate::gpu::Gpu;
 use crate::script::Script;
+use render_engine::glam::Vec3;
+use siege_sim::Difficulty;
 use std::path::{Path, PathBuf};
 
 /// The command line.
@@ -20,12 +22,20 @@ pub struct Args {
     view: Option<View>,
     /// The castle, and the side the engine starts at.
     pub seed: Option<u32>,
+    pub difficulty: Difficulty,
+    /// How the ram's crew works, if by itself ([`Script::man_the_ram`]).
+    ram: Option<String>,
+    /// The engine the HUD and the engine's view are about.
+    engine: usize,
+    /// Yaw and pitch (degrees), distance, and the point looked at (metres).
+    look: Option<[f32; 6]>,
     side: Option<usize>,
     size: Option<(u32, u32)>,
 }
 
-const USAGE: &str = "usage: siege-client [--seed N] \
-    [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--side N] \
+const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
+    [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--ram DRAW:TRUNK:STRIKE[:HEAVE]] [--side N] [--engine N] \
+    [--look YAW:PITCH:DISTANCE:X:Y:Z] \
     [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
 impl Args {
@@ -36,6 +46,16 @@ impl Args {
             let number = || value.parse::<u32>().map_err(|_| USAGE.to_owned());
             match name.as_str() {
                 "--seed" => parsed.seed = Some(number()?),
+                "--difficulty" => {
+                    parsed.difficulty = Difficulty::named(&value).ok_or(USAGE)?;
+                }
+                "--ram" => parsed.ram = Some(value),
+                "--engine" => parsed.engine = number()? as usize,
+                "--look" => {
+                    let numbers = value.split(':').map(str::parse::<f32>);
+                    let numbers: Vec<f32> = numbers.collect::<Result<_, _>>().map_err(|_| USAGE)?;
+                    parsed.look = Some(numbers.try_into().map_err(|_| USAGE)?);
+                }
                 "--side" => parsed.side = Some(number()? as usize),
                 "--frames" => parsed.frames = Some(number()?),
                 "--every" => parsed.every = Some(number()?.max(1)),
@@ -50,6 +70,9 @@ impl Args {
                 _ => return Err(USAGE.to_owned()),
             }
         }
+        if let Some(crew) = &parsed.ram {
+            parsed.shots.man_the_ram(crew)?;
+        }
         Ok(parsed)
     }
 }
@@ -62,14 +85,19 @@ pub fn run(args: &Args) -> Result<(), String> {
         crate::load::art().as_ref(),
         None,
         args.shots.clone(),
-        args.seed.unwrap_or(1),
+        (args.seed.unwrap_or(1), args.difficulty),
     );
+    game.choose(args.engine);
     if let Some(side) = args.side {
         game.haul(side);
     }
     gpu.warm_up();
     if let Some(view) = args.view {
         game.look(view);
+    }
+    if let Some([yaw, pitch, distance, x, y, z]) = args.look {
+        let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
+        game.place_camera(Vec3::new(x, y, z), yaw, pitch, distance);
     }
     let frames = args.frames.unwrap_or(1).max(1);
     let start = std::time::Instant::now();

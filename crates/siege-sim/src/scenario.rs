@@ -1,16 +1,20 @@
-//! A siege to play, as data: what stands on the field, the engine, where it may stand and how
-//! many stones it has.
+//! A siege to play, as data: what stands on the field, the engines, where they may stand and how
+//! much they have to spend.
 
-use crate::castle::{Castle, Station};
-use crate::engine::TrebuchetSpec;
+use crate::castle::{Castle, Difficulty, Station};
+use crate::engine::{RamSpec, Route, TrebuchetSpec};
 use crate::math::Vector;
 use crate::structure::Blueprint;
 
-/// The engine a scenario gives the player.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// An engine a scenario gives the player.
+#[derive(Clone, Debug, PartialEq)]
 pub enum EngineSpec {
     Trebuchet(TrebuchetSpec),
+    Ram(RamSpec),
 }
+
+/// How far out a ram is made ready (metres from the gate).
+const CAMP: f32 = 34.0;
 
 /// See the module.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,23 +22,40 @@ pub struct Scenario {
     pub name: String,
     /// The seed of its castle, if it has one.
     pub seed: Option<u32>,
+    pub difficulty: Difficulty,
     pub structure: Blueprint,
-    pub engine: EngineSpec,
-    /// Where the engine may stand; it starts at the first.
+    /// The trebuchet first, then what else there is.
+    pub engines: Vec<EngineSpec>,
+    /// How much its gate bears, beside an ordinary one.
+    pub gate_toughness: f32,
+    /// Where the trebuchet may stand; it starts at the first.
     pub stations: Vec<Station>,
     pub stones: u16,
 }
 
 impl Scenario {
-    /// The castle of `seed` and a trebuchet before its gate.
+    /// The castle of `seed`, a trebuchet before its gate and a ram in its camp beside the road.
     #[must_use]
-    pub fn castle(seed: u32) -> Self {
-        let castle = Castle::generate(seed);
+    pub fn castle(seed: u32, difficulty: Difficulty) -> Self {
+        let castle = Castle::generate(seed, difficulty);
+        let ram = castle.structure.gate.as_ref().map(|gate| {
+            EngineSpec::Ram(RamSpec {
+                route: Route {
+                    gate: gate.frame,
+                    camp: CAMP,
+                    mound: castle.structure.mound.clone(),
+                },
+                strength: castle.strength,
+            })
+        });
+        let trebuchet = EngineSpec::Trebuchet(TrebuchetSpec::default());
         Self {
             name: castle.name,
             seed: Some(seed),
+            difficulty,
             structure: castle.structure,
-            engine: EngineSpec::Trebuchet(TrebuchetSpec::default()),
+            engines: std::iter::once(trebuchet).chain(ram).collect(),
+            gate_toughness: castle.gate_toughness,
             stations: castle.stations,
             stones: castle.stones,
         }
@@ -46,8 +67,10 @@ impl Scenario {
         Self {
             name: "Practice wall".to_owned(),
             seed: None,
+            difficulty: Difficulty::Normal,
             structure: Blueprint::practice_wall(),
-            engine: EngineSpec::Trebuchet(TrebuchetSpec::default()),
+            engines: vec![EngineSpec::Trebuchet(TrebuchetSpec::default())],
+            gate_toughness: 1.0,
             stations: vec![Station {
                 name: "south",
                 foot: Vector(0.0, 0.0, 70.0),
