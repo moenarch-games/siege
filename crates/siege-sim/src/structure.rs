@@ -383,7 +383,7 @@ impl Blueprint {
         let edge = side(blocks) / 2.0;
         // The top course's blocks start at the corner or a unit from it, by its pinwheel's hand;
         // counted from the other end, the merlons stand across their joints.
-        let level = u16::from(courses % 2 == 0);
+        let level = u16::from(courses.is_multiple_of(2));
         let hand = if spare(units - 1) / 2 % 2 == level {
             -1.0
         } else {
