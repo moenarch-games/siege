@@ -39,10 +39,13 @@ On a touch screen one finger turns the camera, two move and zoom it.
 ## Run it
 
 ```sh
+scripts/fetch-castle-kit.sh                # the castle's models, about 10 MB
 cargo run --release -p siege-client        # Linux needs libasound2-dev
 scripts/build-web.sh                       # the page, into web/dist
 python3 -m http.server -d web/dist
 ```
+
+Without the models the game draws plain stand-ins.
 
 The page keeps the castle's seed in its address (`?seed=1066`), so a link shows the same castle;
 `--seed 1066` does it natively. `?renderer=webgl2` on the page's address forces the WebGL 2 path. `--shots 2:12:5:30` (or `?shots=` on

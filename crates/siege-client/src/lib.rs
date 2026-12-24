@@ -11,6 +11,7 @@ mod game;
 mod gpu;
 mod hud;
 mod kit;
+mod load;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 mod script;

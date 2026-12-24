@@ -5,7 +5,7 @@
 mod table;
 
 use crate::math::Vector;
-pub use table::Part;
+pub use table::{Part, density};
 
 /// A solid box of a part, in the part's frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

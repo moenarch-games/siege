@@ -57,7 +57,13 @@ impl Args {
 pub fn run(args: &Args) -> Result<(), String> {
     let (width, height) = args.size.unwrap_or((1280, 720));
     let mut gpu = Gpu::offscreen(width, height)?;
-    let mut game = Game::new(&mut gpu, None, args.shots.clone(), args.seed.unwrap_or(1));
+    let mut game = Game::new(
+        &mut gpu,
+        crate::load::art().as_ref(),
+        None,
+        args.shots.clone(),
+        args.seed.unwrap_or(1),
+    );
     if let Some(side) = args.side {
         game.haul(side);
     }

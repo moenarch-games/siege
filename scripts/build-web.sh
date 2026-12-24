@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the page into web/dist: the client for wasm32, bound by the wasm-bindgen CLI that matches
 # Cargo.lock (installed into a cache if the global one is another version), the WebGL 2 fallback
-# (scripts/fetch-webgl.sh) and the HUD's font.
+# (scripts/fetch-webgl.sh), the HUD's font and the pinned castle kit (scripts/fetch-castle-kit.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,4 +34,7 @@ cp web/index.html web/dist/
 scripts/fetch-webgl.sh
 mkdir -p web/dist/fonts
 cp crates/siege-client/assets/fonts/* web/dist/fonts/
+scripts/fetch-castle-kit.sh
+mkdir -p web/dist/siege-castle
+cp target/siege-castle/kit.tar web/dist/siege-castle/kit.tar
 echo "web/dist is ready: python3 -m http.server -d web/dist"

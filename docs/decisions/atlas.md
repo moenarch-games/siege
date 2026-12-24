@@ -37,10 +37,11 @@ What works today is described in the [README](../../README.md).
 - **Q6** Should broken castles stay as they fell between sieges, as in a campaign? Interim: every siege
   starts with a whole castle.
 - **Q7** Do the defenders act? Interim: nobody is on the field; the castle only stands there.
-- **Q8** What does the game look like? Interim: naturalistic stone and timber in afternoon light, all of
-  it generated, until asset-tooling has a kit.
+- **Q8** What does the game look like? Interim (since the castle kit): naturalistic worn stone, brick and
+  oak in afternoon light, modelled in Blender; ground, trees and ropes are still built in code.
 - **Q9** Where do the models live? Interpretation of D5, open to correction: asset-tooling builds the
-  `siege-castle` kit with Blender (asset-tooling#1357) and Siege pins a release of it. Recommended.
+  `siege-castle` kit with Blender (asset-tooling#1357) and Siege pins a release of it, takes the sizes and
+  weights of the pieces from it, and draws stand-ins built in code when it is missing. Recommended.
 - **Q10** What does a castle consist of? Interim: a ward of four to six corners behind a curtain wall,
   round or square corner towers, a gatehouse with two flanking towers, battlements, and a keep or a hall
   with a stair turret that carries the banner, on flat ground or a mound of up to 3 m. Recommended to
@@ -55,3 +56,6 @@ What works today is described in the [README](../../README.md).
   there are several engines to set up, and then let the player drag them within a zone.
 - **Q14** Is the gate a way in for stones too? Interim: yes, its doors break after three or so good hits
   and an open gate wins. Recommended to make them tougher when the ram, whose target they are, arrives.
+- **Q15** May a stone bring the banner down by hitting it? Interim: yes, a lucky or a patient shot over
+  the wall can win with one stone and an unbroken castle. Recommended: the banner should only count once
+  the tower it stands on has come down.

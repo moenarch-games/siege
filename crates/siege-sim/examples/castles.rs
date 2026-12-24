@@ -66,7 +66,7 @@ fn stand(seed: u32) -> (String, bool) {
     let before = places(&siege);
     siege.wake();
     let mut slept = None;
-    for tick in 0..600 {
+    for tick in 0..1200 {
         siege.tick(&[]);
         if siege.field().at_rest() {
             slept = Some(tick);

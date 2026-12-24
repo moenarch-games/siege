@@ -74,3 +74,22 @@ pub fn publish(state: &str) {
         let _ = js_sys::Reflect::set(&window, &"siege".into(), &state.into());
     }
 }
+
+/// The bytes of a file beside the page.
+pub async fn fetch(path: &str) -> Result<Vec<u8>, String> {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+    let error = |error: wasm_bindgen::JsValue| format!("{path}: {error:?}");
+    let window = web_sys::window().ok_or("no window")?;
+    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(path))
+        .await
+        .map_err(error)?
+        .unchecked_into();
+    if !response.ok() {
+        return Err(format!("{path}: {}", response.status()));
+    }
+    let bytes = JsFuture::from(response.array_buffer().map_err(error)?)
+        .await
+        .map_err(error)?;
+    Ok(js_sys::Uint8Array::new(&bytes).to_vec())
+}

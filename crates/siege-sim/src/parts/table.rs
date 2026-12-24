@@ -1,6 +1,7 @@
-//! Every part. The numbers are the kit's; see [`super`].
+//! Every part, written by `scripts/gen-parts.py` from the kit's descriptor; see [`super`].
 
 use super::{Class, PartBox, Spec};
+use crate::material::Material;
 use crate::math::Vector;
 
 /// A kind of piece.
@@ -30,6 +31,19 @@ pub enum Part {
     RoofS3,
     RoofBay,
     Standard,
+}
+
+/// Kilograms per cubic metre.
+pub const fn density(material: Material) -> f32 {
+    match material {
+        Material::Limestone => 2200.0,
+        Material::Sandstone => 2000.0,
+        Material::Brick => 1800.0,
+        Material::Granite => 2600.0,
+        Material::Timber => 750.0,
+        Material::Tile => 900.0,
+        Material::Slate => 1000.0,
+    }
 }
 
 const fn solid(centre: [f32; 3], size: [f32; 3]) -> PartBox {

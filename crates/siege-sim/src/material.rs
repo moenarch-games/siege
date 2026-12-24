@@ -55,17 +55,18 @@ impl Material {
 
     #[must_use]
     pub const fn properties(self) -> Properties {
-        let (density, friction, restitution, toughness) = match self {
-            Self::Limestone => (2200.0, 0.5, 0.0, 4500.0),
-            Self::Sandstone => (2000.0, 0.55, 0.0, 3600.0),
-            Self::Brick => (1800.0, 0.6, 0.0, 2800.0),
-            Self::Granite => (2600.0, 0.6, 0.05, 7500.0),
-            Self::Timber => (750.0, 0.5, 0.0, 8000.0),
-            Self::Tile => (900.0, 0.6, 0.0, 6000.0),
-            Self::Slate => (1000.0, 0.5, 0.0, 6000.0),
+        let (friction, restitution, toughness) = match self {
+            Self::Limestone => (0.5, 0.0, 4500.0),
+            Self::Sandstone => (0.55, 0.0, 3600.0),
+            Self::Brick => (0.6, 0.0, 2800.0),
+            Self::Granite => (0.6, 0.05, 7500.0),
+            Self::Timber => (0.5, 0.0, 8000.0),
+            Self::Tile => (0.6, 0.0, 6000.0),
+            Self::Slate => (0.5, 0.0, 6000.0),
         };
         Properties {
-            density,
+            // The kit's.
+            density: crate::parts::density(self),
             friction,
             restitution,
             toughness,
