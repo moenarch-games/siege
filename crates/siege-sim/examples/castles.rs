@@ -214,5 +214,9 @@ fn main() {
             });
         }
     });
-    println!("{} of {} failed", failed.into_inner(), to - from + 1);
+    let failed = failed.into_inner();
+    println!("{failed} of {} failed", to - from + 1);
+    if failed > 0 {
+        std::process::exit(1);
+    }
 }
