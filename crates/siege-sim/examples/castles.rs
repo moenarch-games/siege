@@ -5,7 +5,7 @@
 //! what it cost to simulate; `waste FROM TO` throws them over the castle.
 
 use siege_sim::gunner::{Practice, besiege, next_shot, turns};
-use siege_sim::{Castle, Command, EngineState, Outcome, Role, Scenario, Siege};
+use siege_sim::{Castle, Command, EngineState, Outcome, Role, Scenario, Siege, Vector};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -90,16 +90,20 @@ fn stand(seed: u32) -> (String, bool) {
     let worst = before
         .iter()
         .zip(&after)
-        .map(|(a, b)| ((a.2 - b.2).length(), a.1))
-        .fold((0.0, None), |w, m| if m.0 > w.0 { m } else { w });
+        .map(|(a, b)| ((a.2 - b.2).length(), a.1, a.2))
+        .fold(
+            (0.0, None, Vector::ZERO),
+            |w, m| if m.0 > w.0 { m } else { w },
+        );
     let good = overlaps == 0 && slept.is_some() && worst.0 < 0.06 && before.len() == after.len();
     let line = format!(
-        "{} {}: overlaps {overlaps}, slept at {slept:?}, {} awake, worst {:.3} m {:?}",
+        "{} {}: overlaps {overlaps}, slept at {slept:?}, {} awake, worst {:.3} m {:?} at {:.1?}",
         if good { "ok  " } else { "FAIL" },
         describe(&castle),
         siege.field().awake(),
         worst.0,
-        worst.1
+        worst.1,
+        worst.2
     );
     (line, good)
 }
@@ -131,6 +135,30 @@ fn win(seed: u32, practice: &Practice) -> (String, bool) {
         format!("{} {line}", if good { "ok  " } else { "FAIL" }),
         good,
     )
+}
+
+/// The first pieces of a woken castle to move faster than a crawl, and when.
+fn trace(seed: u32) {
+    let mut siege = Siege::new(Scenario::castle(seed));
+    siege.wake();
+    let mut seen = std::collections::BTreeSet::new();
+    for tick in 0..3600 {
+        siege.tick(&[]);
+        let field = siege.field();
+        for (id, piece) in field
+            .pieces()
+            .filter(|(_, piece)| piece.role != Role::Engine)
+        {
+            let speed = field.velocity(id).map_or(0.0, Vector::length);
+            if speed > 0.12 && seen.len() < 14 && seen.insert(id) {
+                let pose = field.pose(id).unwrap();
+                println!(
+                    "{tick} {speed:.2} m/s {id:?} {:?} {:.3?} {:.3?}",
+                    piece.part, pose.position, pose.orientation
+                );
+            }
+        }
+    }
 }
 
 /// One siege, stone by stone.
@@ -190,6 +218,9 @@ fn main() {
     let (from, to) = (number(1).unwrap_or(1), number(2).unwrap_or(20));
     if what == "watch" {
         return watch(from, number(2).unwrap_or(0) as usize);
+    }
+    if what == "trace" {
+        return trace(from);
     }
     let next = AtomicU32::new(from);
     let failed = AtomicU32::new(0);

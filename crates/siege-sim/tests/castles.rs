@@ -90,6 +90,8 @@ castles_left_alone_stand! {
     castles_4_to_6_left_alone_stand: 4..=6,
     castles_7_to_9_left_alone_stand: 7..=9,
     castles_10_to_12_left_alone_stand: 10..=12,
+    // Merlons used to tip off the course above the gate of these.
+    castles_with_weak_battlements_stand: [15, 212],
 }
 
 #[test]

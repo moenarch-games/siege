@@ -372,7 +372,8 @@ mod tests {
         motion.read(&siege);
         stage.show(&mut world, &siege, &motion, 0.5, 0.0);
         let whole = stage.pieces.len();
-        assert_eq!(whole, siege.scenario().structure.blocks.len() + 1);
+        // The blocks, the standard and the stone in the sling.
+        assert_eq!(whole, siege.scenario().structure.blocks.len() + 2);
         assert_eq!(stage.pile.len(), 7);
 
         // Two degrees right and into the wall.

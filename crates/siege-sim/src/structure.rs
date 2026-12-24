@@ -21,6 +21,10 @@ const MERLON: Vector = match Part::Merlon.spec().boxes {
     _ => panic!("a merlon is one box"),
 };
 
+/// How far merlons stand back from the wall's face: flush with it, the outer edge they rest on
+/// slips out of the contact as the wall settles, and they tip over it.
+const SET_BACK: f32 = 0.05;
+
 /// One block at rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Block {
@@ -282,7 +286,11 @@ impl Blueprint {
             }
         }
         self.merlons(units, |it, from| {
-            let at = Vector(along(from, 2.0), courses.top() + MERLON.1, UNIT - MERLON.2);
+            let at = Vector(
+                along(from, 2.0),
+                courses.top() + MERLON.1,
+                UNIT - MERLON.2 - SET_BACK,
+            );
             it.block(frame, Part::Merlon, material, at, 0.0);
         });
     }
@@ -365,7 +373,8 @@ impl Blueprint {
             // One unit short of the next corner, where the next side's merlons begin.
             self.merlons(units - 1, |it, from| {
                 let along = (f32::from(from) + 1.0) * UNIT - edge;
-                let at = turn(yaw).rotate(Vector(along, height + MERLON.1, edge - MERLON.2));
+                let at =
+                    turn(yaw).rotate(Vector(along, height + MERLON.1, edge - MERLON.2 - SET_BACK));
                 it.block(frame, Part::Merlon, material, at, yaw);
             });
         }
@@ -413,7 +422,7 @@ impl Blueprint {
             for merlon in (0..ring.blocks()).step_by(2) {
                 let (at, yaw) = around(
                     f32::from(merlon),
-                    ring.inner() + UNIT - MERLON.2,
+                    ring.inner() + UNIT - MERLON.2 - SET_BACK,
                     height + MERLON.1,
                 );
                 it.block(frame, Part::Merlon, material, at, yaw);
@@ -440,7 +449,8 @@ impl Blueprint {
                 }
                 let half = Part::Door.single().expect("a leaf is one box");
                 leaves[index] = (it.blocks.len(), post);
-                let at = Vector(side * (half.0 + 0.01), half.1 + 0.01, -UNIT - half.2 - 0.02);
+                // On the sill, or its weight would drag at the pier.
+                let at = Vector(side * (half.0 + 0.01), half.1, -UNIT - half.2 - 0.02);
                 it.block(frame, Part::Door, Material::Timber, at, 0.0);
             }
             let spring = f32::from(PIER) * UNIT;
