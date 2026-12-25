@@ -406,7 +406,8 @@ impl Captain {
         let ram = siege.ram().filter(|_| !matches!(plan, Plan::Stones(_)));
         if let Some((engine, ram)) = ram {
             let camped = ram.state() == EngineState::Camped;
-            let waits = || waits(siege, engine, plan == Plan::Both);
+            let stones_too = plan == Plan::Both && !siege.is_out(0);
+            let waits = || waits(siege, engine, stones_too);
             if heeds.archers && !camped && spares(siege, engine) {
                 if !ram.is_going_back() {
                     commands.push(Command::Withdraw { engine });

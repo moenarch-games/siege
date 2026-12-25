@@ -897,7 +897,7 @@ fn hint(setting: &Setting) -> &'static str {
         "Heading" => "Turns the engine: more is to the right.",
         "Counterweight" => "Heavier throws faster and farther.",
         "Sling" => "Longer throws faster and lets go later.",
-        "Draw" => "Farther back strikes harder and tires the crew.",
+        "Draw" => "Farther back strikes harder and takes longer.",
         "Trunk" => "Heavier strikes harder; hung only in camp.",
         "Strike" => "0 is the seam: both leaves and the bar.",
         "Release" => "Higher lets go later: a lower, flatter flight.",

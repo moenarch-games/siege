@@ -39,7 +39,8 @@ if (!url) {
   url = `http://127.0.0.1:${server.address().port}/`;
 }
 const seed = Number(option("--seed") ?? 3);
-url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&catchup=240`;
+url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&difficulty=easy&catchup=240`;
+// A gentle garrison, so that the ram's crew lives to strike; the siege at the end is a Normal one.
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -122,7 +123,7 @@ try {
 
   // A whole siege, played by the gunner of the checks: the garrison shoots, a stone takes some of
   // its people off the walls, and it comes to an end.
-  await page.goto(url.replace(`seed=${seed}`, "seed=101") + "&plan=both");
+  await page.goto(url.replace(`seed=${seed}`, "seed=101").replace("easy", "normal") + "&plan=both");
   await until("arrows in the air", (s) => s.seed === 101 && s.garrison.up > 0 && s.arrows > 0, 60);
   await picture("shot-at");
   const hit = await until("a stone among the garrison", (s) => s.garrison.up < s.garrison.whole, 120);
