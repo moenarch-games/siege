@@ -7,14 +7,15 @@
 //! fast beam does more work than one into a slow beam: so it belongs right before the strike.
 //! Crews that keep hitting that moment fall into step and push harder.
 //!
-//! What it costs to use: the crew's strength, which rolling, climbing, clearing the way, drawing
-//! back and heaving all take from, and the ram itself, under a wall whose battlements every blow
-//! shakes loose. Nobody defends the castle here, and nothing pretends to. A siege tower would
-//! come up the same [`Route`] and be exposed in the same way.
+//! What it costs to use: people. The defenders shoot at its crew all the way up and drop stones on
+//! its roof at the gate, and every blow shakes the battlements loose over it. The roof keeps off
+//! what comes from above; [`Setting`] "Hides" is how far wet hides hang down its sides, which keep
+//! off the rest and make it slower. A siege tower would come up the same [`Route`] and be exposed
+//! in the same way.
 
 use physics_engine::approximate::JointId;
 
-use super::{EngineState, Setting};
+use super::{EngineState, Setting, Shift};
 use crate::TICK;
 use crate::field::{Event, Field, Hit, PieceId, Pose, RAM_BEAM, RAM_FRAME, Role};
 use crate::hash::Hasher;
@@ -50,13 +51,12 @@ impl Route {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RamSpec {
     pub route: Route,
-    /// What the crew has in them: a full draw of a 1.6 t trunk takes one.
-    pub strength: f32,
 }
 
 const DRAW: usize = 0;
 const TRUNK: usize = 1;
 const STRIKE: usize = 2;
+const HIDES: usize = 3;
 
 /// The slings: how high they hang, how long they are, and where along the frame.
 pub const HANG_HEIGHT: f32 = 2.85;
@@ -87,14 +87,11 @@ pub const MOST_STEP: u8 = 3;
 
 /// Metres a second on level ground with a 1.6 t trunk.
 const PACE: f32 = 1.25;
-/// What strength goes on: a metre of level ground, a metre of height, a heave, and dragging a
-/// tonne out of the way.
-const ROLLING: f32 = 0.035;
-const CLIMBING: f32 = 0.8;
-const HEAVING: f32 = 0.15;
-const CLEARING: f32 = 0.5;
-/// Ticks it takes to clear one piece out of the way.
+/// Ticks it takes to clear one piece out of the way, and more for every tonne of it.
 const CLEARING_TICKS: u16 = 40;
+const CLEARING_TONNE: f32 = 60.0;
+/// How much a metre of hides holds the ram up.
+const DRAG: f32 = 0.28;
 /// How fast the crew draws the beam back (m/s), and the longest a swing may last (ticks).
 const DRAWING: f32 = 0.75;
 const LONGEST_SWING: u16 = 110;
@@ -102,6 +99,12 @@ const LONGEST_SWING: u16 = 110;
 /// What the frame bears before it breaks down (N·s), and what it shrugs off.
 const FRAME: f32 = 22_000.0;
 const SHRUG: f32 = 600.0;
+/// What it shrugs off of a stone the defenders drop, and with every metre of hides more.
+const SHRUG_DROPPED: f32 = 150.0;
+const SHRUG_HIDES: f32 = 130.0;
+/// Where the hides hang, from their upper edge (metres, in the frame).
+pub const EAVES: f32 = 2.6;
+pub const HIDES_AT: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
@@ -140,15 +143,19 @@ pub enum Timing {
     Late,
 }
 
+/// Beyond every bow, from the gate (metres): there the ram's people wait until they are called.
+const OUT_OF_REACH: f32 = 84.0;
+
 /// See the module.
 #[derive(Clone, Debug)]
 pub struct Ram {
     spec: RamSpec,
-    settings: [Setting; 3],
+    settings: [Setting; 4],
     stage: Stage,
     /// How far before the gate its middle is.
     far: f32,
-    strength: f32,
+    /// The share of its hands at work.
+    hands: f32,
     /// What the frame still bears.
     frame: f32,
     /// Good heaves in a row.
@@ -179,10 +186,11 @@ impl Ram {
                 setting("Draw", "m", 1.0, [0.3, 1.2], 0.1),
                 setting("Trunk", "t", 1.6, [1.2, 2.8], 0.2),
                 setting("Strike", "m", 0.0, [-0.9, 0.9], 0.1),
+                setting("Hides", "m", 0.4, [0.0, 1.6], 0.4),
             ],
             stage: Stage::Camp,
             far: spec.route.camp,
-            strength: spec.strength,
+            hands: 1.0,
             frame: FRAME,
             step: 0,
             timing: Timing::None,
@@ -213,10 +221,39 @@ impl Ram {
         }
     }
 
-    /// The crew's strength left and what it began with.
+    /// How far the hides hang down its sides (metres).
     #[must_use]
-    pub fn strength(&self) -> (f32, f32) {
-        (self.strength.max(0.0), self.spec.strength)
+    pub fn hides(&self) -> f32 {
+        self.settings[HIDES].value
+    }
+
+    /// Where its people gather out of reach.
+    pub(crate) fn camp(&self) -> Vector {
+        self.spec.route.ground(9.0, OUT_OF_REACH)
+    }
+
+    /// Calls `cover` with every box that keeps arrows off the crew.
+    pub(crate) fn shelter(&self, mut cover: impl FnMut(Pose, Vector)) {
+        let frame = self.frame_pose();
+        let mut put = |centre: Vector, half: Vector| {
+            let position = frame.position + frame.orientation.rotate(centre);
+            cover(Pose { position, ..frame }, half);
+        };
+        for solid in Part::RamFrame.spec().boxes {
+            put(solid.centre, solid.half);
+        }
+        let half = self.hides() / 2.0;
+        if half > 0.0 {
+            let middle = EAVES - half;
+            for side in [-HIDES_AT, HIDES_AT] {
+                put(Vector(side, middle, 0.0), Vector(0.05, half, 2.8));
+            }
+            // Before and behind they leave room for the beam and for whoever steps out.
+            let half = half.min(0.5);
+            for end in [-2.8, 2.8] {
+                put(Vector(0.0, EAVES - half, end), Vector(1.5, half, 0.05));
+            }
+        }
     }
 
     /// How sound the frame is, 1 to 0.
@@ -231,7 +268,7 @@ impl Ram {
         (self.step, self.timing)
     }
 
-    /// Whether it can do no more: its crew is worn out, it is wrecked, or the gate is open.
+    /// Whether it can do no more: it is wrecked, or the gate is open.
     #[must_use]
     pub fn is_spent(&self) -> bool {
         matches!(self.stage, Stage::Done | Stage::Wrecked)
@@ -298,7 +335,7 @@ impl Ram {
     }
 
     /// The frame on the ground, leaning with it.
-    fn frame_pose(&self) -> Pose {
+    pub(crate) fn frame_pose(&self) -> Pose {
         let route = &self.spec.route;
         // It faces the gate: its own +Z looks along the route's −Z.
         let front = route.ground(self.aside(), self.far - AXLES);
@@ -364,8 +401,8 @@ impl Ram {
     }
 
     pub(super) fn adjust(&mut self, field: &mut Field, index: usize, steps: i16) {
-        // Another trunk can only be hung out of reach of the walls.
-        if index == TRUNK && self.stage != Stage::Camp {
+        // Another trunk or more hides can only be hung out of reach of the walls.
+        if matches!(index, TRUNK | HIDES) && self.stage != Stage::Camp {
             return;
         }
         let changed = self
@@ -410,7 +447,6 @@ impl Ram {
                 heaved: None,
                 struck,
             } => {
-                self.strength -= HEAVING;
                 field.report(Event::Heaved {
                     at: self.stand().0 + Vector(0.0, 1.5, 0.0),
                 });
@@ -437,12 +473,17 @@ impl Ram {
 
     /// Does the crew's work before the field moves on by a tick. `barrier` is how far before the
     /// gate's middle the next thing to strike is.
-    pub(super) fn before(&mut self, field: &mut Field, barrier: Option<f32>) {
+    pub(super) fn before(&mut self, field: &mut Field, shift: Shift) {
+        let Shift { barrier, hands, .. } = shift;
+        self.hands = hands;
         let post = barrier.map(|face| face + AHEAD + trunk().2 + REACH);
         match self.stage {
             Stage::Rolling { back } => self.roll(field, post, back),
             Stage::Clearing { ticks, back } => {
                 self.follow(field, 0.0, DRAWING);
+                if hands <= 0.0 {
+                    return;
+                }
                 self.stage = if ticks == 0 {
                     Stage::Rolling { back }
                 } else {
@@ -463,7 +504,7 @@ impl Ram {
                 }
                 let back = -self.settings[DRAW].value;
                 field.move_ram(self.frame_pose());
-                if self.follow(field, back, DRAWING) {
+                if self.follow(field, back, self.drawing()) {
                     self.hang(field, back);
                     self.stage = Stage::Ready;
                 }
@@ -473,9 +514,11 @@ impl Ram {
                 heaved: Some(since),
                 ..
             } if ticks < since + HEAVE_TICKS => {
-                let push = HEAVE * (1.0 + STEP_GAIN * f32::from(self.step));
+                let push = HEAVE * hands * (1.0 + STEP_GAIN * f32::from(self.step));
                 field.push(RAM_BEAM, self.rest().1 * (push * TICK));
             }
+            // Something bars the way again.
+            Stage::Done if post.is_some() => self.draw(),
             Stage::Done => {
                 self.follow(field, 0.0, DRAWING);
             }
@@ -486,7 +529,12 @@ impl Ram {
     /// Reads what the tick did to the ram.
     pub(super) fn after(&mut self, field: &mut Field, hits: &[Hit]) {
         for hit in hits.iter().filter(|hit| hit.on == RAM_FRAME) {
-            self.frame -= (hit.impulse - SHRUG).max(0.0);
+            let shrug = if hit.by.is_some_and(|(_, role)| role == Role::Dropped) {
+                SHRUG_DROPPED + SHRUG_HIDES * self.hides()
+            } else {
+                SHRUG
+            };
+            self.frame -= (hit.impulse - shrug).max(0.0);
         }
         if self.frame <= 0.0 && self.stage != Stage::Wrecked {
             self.stage = Stage::Wrecked;
@@ -542,18 +590,22 @@ impl Ram {
         self.draw();
     }
 
-    /// Starts drawing the beam back, if the crew still can.
+    /// Starts drawing the beam back.
     fn draw(&mut self) {
-        let effort = self.settings[DRAW].value * self.settings[TRUNK].value / 1.6;
-        self.stage = if self.strength < effort {
-            Stage::Done
-        } else {
-            self.strength -= effort;
-            Stage::Drawing
-        };
+        self.stage = Stage::Drawing;
+    }
+
+    /// How fast the beam is drawn back: a heavy trunk and few hands take longer.
+    fn drawing(&self) -> f32 {
+        DRAWING * (self.hands * 1.6 / self.settings[TRUNK].value).min(1.2)
     }
 
     fn roll(&mut self, field: &mut Field, post: Option<f32>, back: bool) {
+        if self.hands <= 0.0 {
+            field.move_ram(self.frame_pose());
+            self.follow(field, 0.0, 2.0);
+            return;
+        }
         let goal = if back {
             self.spec.route.camp
         } else {
@@ -561,7 +613,6 @@ impl Ram {
         };
         if let Some(id) = self.in_the_way(field, back) {
             let mass = field.weight(id);
-            self.strength -= CLEARING * mass / 1000.0;
             self.cleared += 1;
             // Dragged off to the side of the way it came.
             let side = if self.cleared.is_multiple_of(2) {
@@ -574,7 +625,8 @@ impl Ram {
             let ground = self.spec.route.ground(beside.0, beside.2);
             field.carry(id, ground + Vector(0.0, 0.7, 0.0));
             self.stage = Stage::Clearing {
-                ticks: CLEARING_TICKS,
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                ticks: CLEARING_TICKS + (CLEARING_TONNE * (mass / 1000.0).min(4.0)) as u16,
                 back,
             };
             return;
@@ -585,10 +637,12 @@ impl Ram {
         let ahead = route.ground(0.0, self.far + towards * AXLES).1;
         let behind = route.ground(0.0, self.far - towards * AXLES).1;
         let slope = (ahead - behind) / (2.0 * AXLES);
-        let pace = PACE / trunk.sqrt() / (1.0 + 2.5 * slope.max(0.0));
+        let pace = PACE * self.hands
+            / trunk.sqrt()
+            / (1.0 + 2.5 * slope.max(0.0))
+            / (1.0 + DRAG * self.hides());
         let by = (pace * TICK).min((goal - self.far).abs());
         self.far += towards * by;
-        self.strength -= by * trunk * (ROLLING + CLIMBING * slope.max(0.0));
         field.move_ram(self.frame_pose());
         self.follow(field, 0.0, 2.0);
         if (goal - self.far).abs() < 1e-4 {
@@ -598,8 +652,6 @@ impl Ram {
             } else {
                 self.draw();
             }
-        } else if self.strength <= 0.0 {
-            self.stage = Stage::Done;
         }
     }
 
@@ -611,8 +663,10 @@ impl Ram {
         field
             .pieces()
             .filter(|(_, piece)| {
-                matches!(piece.role, Role::Rubble | Role::Boulder | Role::Block)
-                    && !piece.is_fixed()
+                matches!(
+                    piece.role,
+                    Role::Rubble | Role::Boulder | Role::Dropped | Role::Block | Role::Wreck
+                ) && !piece.is_fixed()
                     && piece.part != Some(Part::Door)
             })
             .map(|(id, _)| id)
@@ -669,7 +723,7 @@ impl Ram {
         ] {
             hasher.word(word);
         }
-        for real in [self.far, self.strength, self.frame] {
+        for real in [self.far, self.hands, self.frame] {
             hasher.real(real);
         }
     }

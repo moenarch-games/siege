@@ -4,7 +4,7 @@
 
 use physics_engine::approximate::{JointId, Motor};
 
-use super::{EngineState, Setting};
+use super::{EngineState, Setting, Shift};
 use crate::TICK;
 use crate::field::{ARM, COUNTERWEIGHT, Event, Field, MOUNT, PieceId, Pose, boulder_radius};
 use crate::hash::Hasher;
@@ -45,6 +45,8 @@ const HEADING: usize = 0;
 const WEIGHT: usize = 1;
 const SLING: usize = 2;
 const RELEASE: usize = 3;
+const BACK: usize = 4;
+const MANTLETS: usize = 5;
 
 /// How far the beam may swing over (radians; level is 0, the long end up is −π/2).
 const OVERSWING: f32 = -2.7;
@@ -52,13 +54,19 @@ const OVERSWING: f32 = -2.7;
 const SLICES: u8 = 4;
 /// The hinge's friction once the stone is gone (N·m): the beam comes to rest.
 const FRICTION: f32 = 9_000.0;
-/// The windlass (radians per second, N·m).
-const WINDING_RATE: f32 = 0.9;
+/// The windlass (radians per second with every hand at it and 7 t to lift, N·m).
+const WINDING_RATE: f32 = 0.27;
+const WINDING_WEIGHT: f32 = 7.0;
 const WINDING_TORQUE: f32 = 600_000.0;
 /// Ticks the beam swings freely before it may be wound.
 const SWING_OUT: u16 = 90;
 /// Ticks after which it is wound or loaded even if it is not quite there.
 const PATIENCE: u16 = 600;
+/// Seconds it takes to set the engine up where it was moved to, and more for each mantlet.
+const SETTING_UP: f32 = 5.0;
+const EACH_MANTLET: f32 = 1.5;
+/// How many bolts a mantlet takes.
+const BOLTS: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
@@ -88,10 +96,16 @@ pub struct Trebuchet {
     foot: Vector,
     /// The heading, in radians, that the player's heading of 0° means.
     towards: f32,
-    settings: [Setting; 4],
+    settings: [Setting; 6],
     stage: Stage,
     axle: JointId,
     sling: Option<Sling>,
+    /// Seconds of work for all hands until it stands where it was moved to.
+    setting_up: f32,
+    /// The hands the windlass was last set for.
+    winding: f32,
+    /// The bolts in each mantlet.
+    bolts: [u8; 4],
 }
 
 impl Trebuchet {
@@ -112,6 +126,8 @@ impl Trebuchet {
             setting("Sling", "m", 6.0, [4.0, 8.0], 0.1),
             // How far past the beam's line the sling's end lets go: more is later and flatter.
             setting("Release", "°", 30.0, [-40.0, 40.0], 1.0),
+            setting("Stand back", "m", 0.0, [-12.0, 20.0], 4.0),
+            setting("Mantlets", "", 2.0, [0.0, 4.0], 1.0),
         ];
         let axle = build(field, &spec, foot, towards, &settings);
         let mut engine = Self {
@@ -122,6 +138,9 @@ impl Trebuchet {
             stage: Stage::Empty,
             axle,
             sling: None,
+            setting_up: 0.0,
+            winding: 0.0,
+            bolts: [0; 4],
         };
         engine.load(field);
         engine
@@ -139,7 +158,49 @@ impl Trebuchet {
 
     #[must_use]
     pub fn foot(&self) -> Vector {
-        self.foot
+        self.foot - forward(self.towards) * self.settings[BACK].value
+    }
+
+    /// How many mantlets stand before it.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn mantlets(&self) -> usize {
+        self.settings[MANTLETS].value as usize
+    }
+
+    /// How many bolts have struck the mantlet numbered so.
+    #[must_use]
+    pub fn bolts_in(&self, mantlet: usize) -> u8 {
+        self.bolts.get(mantlet).copied().unwrap_or(0)
+    }
+
+    /// A bolt struck the mantlet numbered so; whether that broke it. It is not replaced.
+    pub(crate) fn pierced(&mut self, mantlet: usize) -> bool {
+        let Some(bolts) = self.bolts.get_mut(mantlet) else {
+            return false;
+        };
+        *bolts += 1;
+        if *bolts < BOLTS {
+            return false;
+        }
+        // Those that are left close up.
+        self.bolts[mantlet..].rotate_left(1);
+        self.bolts[3] = 0;
+        let setting = &mut self.settings[MANTLETS];
+        setting.max = (setting.max - 1.0).max(0.0);
+        setting.value = (setting.value - 1.0).max(0.0);
+        true
+    }
+
+    /// Seconds until it is set up, if every hand helps.
+    #[must_use]
+    pub fn setting_up(&self) -> f32 {
+        self.setting_up
+    }
+
+    /// Everything has to be put up anew.
+    fn moved(&mut self) {
+        self.setting_up = SETTING_UP + EACH_MANTLET * self.settings[MANTLETS].value;
     }
 
     /// The heading of the throw in radians.
@@ -151,6 +212,7 @@ impl Trebuchet {
     #[must_use]
     pub fn state(&self) -> EngineState {
         match self.stage {
+            Stage::Ready if self.setting_up > 0.0 => EngineState::Moving,
             Stage::Ready => EngineState::Ready,
             Stage::Throwing => EngineState::Throwing,
             Stage::Swinging(_) | Stage::Winding(_) => EngineState::Winding,
@@ -164,26 +226,53 @@ impl Trebuchet {
     }
 
     pub(super) fn adjust(&mut self, field: &mut Field, index: usize, steps: i16) {
+        // It is moved, and its mantlets are, only when it is not at work.
+        if matches!(index, BACK | MANTLETS) && self.stage != Stage::Ready {
+            return;
+        }
         let changed = self
             .settings
             .get_mut(index)
             .is_some_and(|setting| setting.turn(steps));
-        if changed && self.stage == Stage::Ready {
+        if changed && index == MANTLETS {
+            self.setting_up += EACH_MANTLET;
+        } else if changed && self.stage == Stage::Ready {
+            if index == BACK {
+                self.moved();
+            }
             self.load(field);
         }
     }
 
     pub(super) fn loose(&mut self, field: &mut Field) -> Option<PieceId> {
-        if self.stage != Stage::Ready {
+        if self.state() != EngineState::Ready {
             return None;
         }
         field.set_hinge_limits(self.axle, Some([OVERSWING, cocked(&self.spec)]));
         self.stage = Stage::Throwing;
-        field.report(Event::Loosed { at: self.foot });
+        field.report(Event::Loosed { at: self.foot() });
         self.stone()
     }
 
-    pub(super) fn tick(&mut self, field: &mut Field, reload: bool) {
+    /// The windlass turns as fast as there are hands at it and the weight lets them.
+    fn wind(&mut self, field: &mut Field, hands: f32) {
+        if self.winding.to_bits() == hands.to_bits() {
+            return;
+        }
+        self.winding = hands;
+        let rate = WINDING_RATE * WINDING_WEIGHT / self.settings[WEIGHT].value * hands;
+        field.drive_hinge(
+            self.axle,
+            Motor::Position {
+                angle: cocked(&self.spec),
+                max_rate: rate.max(1e-3),
+                max_torque: WINDING_TORQUE,
+            },
+        );
+    }
+
+    pub(super) fn tick(&mut self, field: &mut Field, shift: Shift) {
+        let Shift { reload, hands, .. } = shift;
         if self.stage == Stage::Throwing {
             for _ in 0..SLICES {
                 self.throw(field, TICK / f32::from(SLICES));
@@ -196,14 +285,8 @@ impl Trebuchet {
                 let (angle, rate) = field.hinge_state(self.axle);
                 let hanging = (angle + std::f32::consts::FRAC_PI_2).abs() < 0.5 && rate.abs() < 0.4;
                 self.stage = if ticks >= SWING_OUT && hanging || ticks >= PATIENCE {
-                    field.drive_hinge(
-                        self.axle,
-                        Motor::Position {
-                            angle: cocked(&self.spec),
-                            max_rate: WINDING_RATE,
-                            max_torque: WINDING_TORQUE,
-                        },
-                    );
+                    self.winding = -1.0;
+                    self.wind(field, hands);
                     Stage::Winding(0)
                 } else {
                     Stage::Swinging(ticks + 1)
@@ -211,17 +294,19 @@ impl Trebuchet {
             }
             Stage::Winding(ticks) => {
                 let (angle, _) = field.hinge_state(self.axle);
-                if (angle - cocked(&self.spec)).abs() < 0.03 || ticks >= PATIENCE {
+                self.wind(field, hands);
+                if (angle - cocked(&self.spec)).abs() < 0.03 || ticks >= 4 * PATIENCE {
                     if reload {
                         self.load(field);
                     } else {
                         self.stage = Stage::Empty;
                     }
                 } else {
-                    self.stage = Stage::Winding(ticks + 1);
+                    self.stage = Stage::Winding(ticks + u16::from(hands > 0.2));
                 }
             }
-            Stage::Ready | Stage::Throwing | Stage::Empty => {}
+            Stage::Ready => self.setting_up = (self.setting_up - hands * TICK).max(0.0),
+            Stage::Throwing | Stage::Empty => {}
         }
     }
 
@@ -272,6 +357,7 @@ impl Trebuchet {
             return false;
         }
         (self.foot, self.towards) = (foot, towards);
+        self.moved();
         self.load(field);
         true
     }
@@ -294,7 +380,7 @@ impl Trebuchet {
             return 0.0;
         };
         let ahead = forward(self.heading());
-        let hinge = self.foot + Vector(0.0, self.spec.axle, 0.0);
+        let hinge = self.foot() + Vector(0.0, self.spec.axle, 0.0);
         let angle = |v: Vector| libm::atan2f(v.1, v.dot(ahead));
         angle(stone - tip) - angle(tip - hinge)
     }
@@ -316,15 +402,16 @@ impl Trebuchet {
         if let Some(sling) = self.sling.take() {
             field.remove(sling.stone);
         }
-        self.axle = build(field, &self.spec, self.foot, self.towards, &self.settings);
+        let foot = self.foot();
+        self.axle = build(field, &self.spec, foot, self.towards, &self.settings);
         let ahead = forward(self.heading());
         let length = self.settings[SLING].value;
         let radius = boulder_radius(self.spec.stone_mass);
-        let tip = self.tip(field).unwrap_or(self.foot);
-        let drop = tip.1 - self.foot.1 - radius;
+        let tip = self.tip(field).unwrap_or(foot);
+        let drop = tip.1 - foot.1 - radius;
         // On the ground under the beam, the sling just taut.
         let reach = (length * length - drop * drop).max(0.0).sqrt();
-        let place = Vector(tip.0, self.foot.1 + radius, tip.2) + ahead * reach;
+        let place = Vector(tip.0, foot.1 + radius, tip.2) + ahead * reach;
         let stone = field.boulder(self.spec.stone_mass, place);
         let rope = field.tie((ARM, tip_anchor(&self.spec)), stone, length);
         self.sling = Some(Sling {
@@ -357,6 +444,8 @@ impl Trebuchet {
         };
         hasher.word(stage);
         hasher.word(u64::from(ticks));
+        hasher.real(self.setting_up);
+        hasher.word(u64::from(u32::from_le_bytes(self.bolts)));
         if let Some(sling) = self.sling {
             hasher.real(sling.trail);
             hasher.real(sling.rate);
@@ -384,7 +473,7 @@ fn build(
     spec: &TrebuchetSpec,
     foot: Vector,
     towards: f32,
-    settings: &[Setting; 4],
+    settings: &[Setting; 6],
 ) -> JointId {
     let facing = facing(towards + settings[HEADING].value.to_radians());
     let hinge = foot + Vector(0.0, spec.axle, 0.0);

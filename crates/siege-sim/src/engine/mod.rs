@@ -50,8 +50,21 @@ pub enum EngineState {
     Camped,
     /// On its way to the walls or back.
     Rolling,
+    /// Being set up where it was moved to.
+    Moving,
     /// Broken down.
     Wrecked,
+}
+
+/// What an engine finds when it works for a tick.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shift {
+    /// Whether a stone is left to load once the engine is down.
+    pub reload: bool,
+    /// How far before the gate's middle its next obstacle is.
+    pub barrier: Option<f32>,
+    /// The share of its hands at work, 0 to 1.
+    pub hands: f32,
 }
 
 /// See the module.
@@ -141,13 +154,11 @@ impl Engine {
         matches!(self, Self::Trebuchet(_))
     }
 
-    /// Does the engine's part of a tick before the field moves on, or moves it on. `reload` says
-    /// whether a stone is left to load once the engine is down, `barrier` how far before the
-    /// gate's middle its next obstacle is.
-    pub(crate) fn tick(&mut self, field: &mut Field, reload: bool, barrier: Option<f32>) {
+    /// Does the engine's part of a tick before the field moves on, or moves it on.
+    pub(crate) fn tick(&mut self, field: &mut Field, shift: Shift) {
         match self {
-            Self::Trebuchet(engine) => engine.tick(field, reload),
-            Self::Ram(engine) => engine.before(field, barrier),
+            Self::Trebuchet(engine) => engine.tick(field, shift),
+            Self::Ram(engine) => engine.before(field, shift),
         }
     }
 

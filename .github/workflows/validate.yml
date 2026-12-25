@@ -67,13 +67,14 @@ jobs:
       concurrency_group: ${{ github.workflow }}-${{ github.ref }}-castles
       cancel_in_progress: ${{ github.event_name == 'pull_request' }}
       # Whether a hundred castles stand when woken, and whether the scripted gunner wins others of
-      # every difficulty with the stones and the crew they give.
+      # every difficulty with the stones and the crew they give, and loses when it wastes them.
       build_command: >-
         cargo build --release -p siege-sim --example castles --locked &&
         target/release/examples/castles stand 1 100 &&
         target/release/examples/castles win 101 107 easy &&
         target/release/examples/castles win 101 107 normal &&
-        target/release/examples/castles win 101 107 hard
+        target/release/examples/castles win 101 107 hard &&
+        target/release/examples/castles waste 101 107 normal
       artifact_paths: ""
 
   # The page, built and played in headless Chromium. The runner has no GPU either: the

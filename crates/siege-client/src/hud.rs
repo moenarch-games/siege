@@ -165,6 +165,8 @@ impl Hud {
         // As high as the engine with the most settings makes it: the panel stays where it is.
         let rows = shown.siege.engines().iter().map(|e| e.settings().len());
         let rows = rows.max().unwrap_or(0);
+        // Closer together where the castle's panel would not fit above.
+        let row = row.min((size.y - (214.0 + 170.0) * s) / rows as f32);
         let height = 118.0 * s + row * rows as f32 + 96.0 * s;
         let at = Vec2::new(16.0 * s, size.y - height - 16.0 * s);
         self.rect(at, Vec2::new(width, height), 8.0, PANEL);
@@ -315,15 +317,9 @@ impl Hud {
             shown.pointer,
             Button::Withdraw,
         );
-        let (left, whole) = ram.strength();
+        let hands = shown.siege.besiegers().hands(shown.siege.people(), 1);
         let end = place.x - 12.0 * s;
-        self.share(
-            "Crew",
-            left / whole,
-            Vec2::new(at.x, at.y + 9.0 * s),
-            end,
-            INK,
-        );
+        self.share("Crew", hands, Vec2::new(at.x, at.y + 9.0 * s), end, INK);
         self.share(
             "Shed",
             ram.soundness(),
@@ -659,7 +655,7 @@ fn work(siege: &Siege, engine: &Engine) -> (&'static str, &'static str, bool) {
             ("Clearing the way", "Clearing the way", false)
         }
         EngineState::Rolling if ram.is_going_back() => ("Going back", "TURN ROUND  ·  SPACE", true),
-        EngineState::Rolling => ("On its way", "On its way", false),
+        EngineState::Rolling | EngineState::Moving => ("On its way", "On its way", false),
         EngineState::Winding => ("Drawing back", "Drawing back", false),
         EngineState::Ready => ("Drawn back", "LET GO  ·  SPACE", true),
         EngineState::Throwing if ram.has_heaved() => ("Swinging", "Heaved", false),

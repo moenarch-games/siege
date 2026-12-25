@@ -45,7 +45,7 @@ impl Script {
             .split_first_chunk()
             .ok_or("the ram wants DRAW:TRUNK:STRIKE")?;
         self.crew = Some(Crew {
-            ram: [draw, trunk, strike],
+            ram: [draw, trunk, strike, 0.0],
             heave: heave.first().copied(),
         });
         Ok(())

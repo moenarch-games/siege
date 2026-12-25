@@ -13,9 +13,10 @@ use physics_engine::approximate::{
 
 use crate::hash::{Hasher, unit};
 use crate::material::Material;
-use crate::math::{Quaternion, Vector, turn, undone};
+use crate::math::{Quaternion, Vector, compose, turn, undone};
 use crate::mound::Mound;
 use crate::parts::{Part, volume};
+use crate::people::Mover;
 use crate::structure::{Block, JOINT};
 
 /// A piece's number, stable while it exists. Engine parts keep theirs when the engine is
@@ -51,6 +52,12 @@ pub enum Role {
     Engine,
     /// The defenders' standard.
     Standard,
+    /// A stone the defenders drop.
+    Dropped,
+    /// Somebody who falls ([`crate::people`]).
+    Person,
+    /// An engine of the defenders that has lost its place.
+    Wreck,
 }
 
 /// A piece's shape, about its pose.
@@ -115,6 +122,14 @@ pub enum Event {
     Crushed { at: Vector },
     /// The ram's beam met the gate with this much behind it (N·s).
     Rammed { at: Vector, impulse: f32 },
+    /// An archer let go, or the engine on a tower.
+    Shot { at: Vector, bolt: bool },
+    /// Somebody was hit; whether of the garrison.
+    Hurt { at: Vector, garrison: bool },
+    /// Somebody of the garrison finished mending something.
+    Mended { at: Vector },
+    /// The garrison gave up.
+    Yielded { at: Vector },
     /// The crew threw their weight behind the beam.
     Heaved { at: Vector },
     /// The gate gave way.
@@ -160,7 +175,19 @@ pub struct Field {
     hits: Vec<Hit>,
     /// The ram's frame, box by box; its piece's body is the first.
     frame: Vec<BodyId>,
+    /// What moved fast in the last step.
+    pub(crate) movers: Vec<Mover>,
+    /// The blows of boulders on the castle since they were last asked for.
+    blows: Vec<(Vector, f32)>,
+    /// Whether a part of the castle was awake in the last step.
+    stirred: bool,
 }
+
+/// What moves faster than this (m/s) can throw somebody.
+const FAST: f32 = 3.0;
+/// A person who falls: half extents and mass (kg).
+const PERSON: Vector = Vector(0.24, 0.85, 0.15);
+const PERSON_MASS: f32 = 80.0;
 
 /// Blocks lose this much of their speed a second (0.2 is a fifth). Dry masonry grinds away its own swaying; without
 /// it the free end of a high wall sways on for many seconds, too faint to see, and never sleeps.
@@ -169,7 +196,7 @@ const SWAY_DAMPING: f32 = 0.2;
 impl Piece {
     /// Whether nobody waits for it to come to rest: engines are worked, and fixed pieces never move.
     fn settled_by_itself(&self) -> bool {
-        self.role == Role::Engine || self.fixed
+        matches!(self.role, Role::Engine | Role::Person) || self.fixed
     }
 
     #[must_use]
@@ -211,7 +238,21 @@ impl Field {
             events: Vec::new(),
             hits: Vec::new(),
             frame: Vec::new(),
+            movers: Vec::new(),
+            blows: Vec::new(),
+            stirred: false,
         }
+    }
+
+    /// Whether something of the castle was awake in the last step.
+    #[must_use]
+    pub fn stirred(&self) -> bool {
+        self.stirred
+    }
+
+    /// Takes the blows of boulders on the castle: where and how hard (N·s).
+    pub(crate) fn drain_blows(&mut self) -> Vec<(Vector, f32)> {
+        std::mem::take(&mut self.blows)
     }
 
     /// Every piece, in number order.
@@ -621,6 +662,69 @@ impl Field {
         self.insert(id, Role::Boulder, Form::Ball(radius), material, None, body)
     }
 
+    /// Lets go of a stone of `mass` over a wall.
+    pub(crate) fn dropped(&mut self, mass: f32, position: Vector, velocity: Vector) -> PieceId {
+        let material = Material::Limestone;
+        let radius = boulder_radius(mass);
+        let mut body = Body::new(Shape::Sphere(radius), position, mass);
+        body.angular_damping = 1.5;
+        body.velocity = velocity;
+        let id = self.number();
+        self.insert(id, Role::Dropped, Form::Ball(radius), material, None, body)
+    }
+
+    /// Somebody who has lost their footing, their middle at `position`.
+    pub(crate) fn person(
+        &mut self,
+        position: Vector,
+        orientation: Quaternion,
+        velocity: Vector,
+    ) -> PieceId {
+        let mut body = Body::new(Shape::Box(PERSON), position, PERSON_MASS);
+        body.orientation = orientation;
+        body.velocity = velocity;
+        // Head over heels, the way they go.
+        body.angular_velocity = Vector(velocity.2, 0.0, -velocity.0) * 0.5;
+        body.angular_damping = 0.6;
+        body.linear_damping = 0.05;
+        let id = self.number();
+        let form = Form::Box(PERSON);
+        self.insert(id, Role::Person, form, Material::Timber, None, body)
+    }
+
+    /// A timber engine of `half` extents that goes down with its tower.
+    pub(crate) fn wreck(&mut self, half: Vector, pose: Pose, velocity: Vector) -> PieceId {
+        let mass = volume(half) * 0.35 * Material::Timber.properties().density;
+        let mut body = Body::new(Shape::Box(half), pose.position, mass);
+        body.orientation = pose.orientation;
+        body.velocity = velocity;
+        let id = self.number();
+        let form = Form::Box(half);
+        self.insert(id, Role::Wreck, form, Material::Timber, None, body)
+    }
+
+    /// Timber smashed at `at`: splinters that fly on at `velocity`.
+    pub(crate) fn splinter(&mut self, at: Vector, yaw: f32, half: Vector, velocity: Vector) {
+        self.events.push(Event::Broke {
+            at,
+            material: Material::Timber,
+        });
+        let turned = turn(yaw);
+        for i in 0..6u8 {
+            let seed = u64::from(self.next);
+            let across = (f32::from(i) - 2.5) / 3.0 * half.0;
+            let up = (unit(seed, 1) - 0.5) * half.1;
+            let piece = Vector(0.1, half.1 * (0.35 + 0.3 * unit(seed, 2)), 0.07);
+            let pose = Pose {
+                position: at + turned.rotate(Vector(across, up, 0.0)),
+                orientation: compose(turned, crate::math::roll(unit(seed, 3) - 0.5)),
+            };
+            let id = self.add_box(Role::Rubble, Material::Timber, piece, pose);
+            let scatter = Vector(unit(seed, 4) - 0.5, unit(seed, 5), unit(seed, 6) - 0.5) * 3.0;
+            self.send(id, velocity * 0.4 + scatter);
+        }
+    }
+
     /// Adds an engine part of `mass`, or a fixed one for 0, replacing the one numbered `id`.
     pub(crate) fn engine_part(&mut self, id: PieceId, half: Vector, mass: f32, pose: Pose) {
         self.remove(id);
@@ -810,11 +914,32 @@ impl Field {
     ///
     /// If the physics step fails, which leaves no field to go on with.
     pub fn step(&mut self, seconds: f32) {
-        for piece in self.pieces.values_mut() {
-            piece.before = self
-                .world
-                .body(piece.body)
-                .map_or(Vector::ZERO, |body| body.velocity);
+        self.movers.clear();
+        self.stirred = false;
+        for (&id, piece) in &mut self.pieces {
+            let Some(body) = self.world.body(piece.body) else {
+                piece.before = Vector::ZERO;
+                continue;
+            };
+            piece.before = body.velocity;
+            if piece.role == Role::Engine || piece.fixed || body.is_sleeping() {
+                continue;
+            }
+            self.stirred |= matches!(piece.role, Role::Block | Role::Standard);
+            if piece.role != Role::Person && body.velocity.length() > FAST {
+                let reach = match piece.form {
+                    Form::Ball(radius) => radius,
+                    Form::Box(half) => half.length() * 0.7,
+                    Form::Boxes(_) => 1.0,
+                };
+                self.movers.push(Mover {
+                    id,
+                    at: body.position,
+                    velocity: body.velocity,
+                    mass: body.mass,
+                    reach,
+                });
+            }
         }
         let report = self
             .world
@@ -835,6 +960,11 @@ impl Field {
                 self.pieces.contains_key(&id).then_some(id)
             };
             let sides = [side(contact.a), side(contact.b)];
+            // Nobody who falls cracks a stone.
+            let person = |id: &PieceId| self.pieces[id].role == Role::Person;
+            if sides.iter().flatten().any(person) {
+                continue;
+            }
             if sides.contains(&Some(RAM_BEAM)) || sides.iter().flatten().any(|id| self.guarded(*id))
             {
                 self.note(sides, contact.point, contact.normal, contact.normal_impulse);
@@ -890,6 +1020,7 @@ impl Field {
                     .expect("a boulder is dynamic");
             }
         }
+        self.blows.extend_from_slice(&shocks);
         for (at, impulse) in shocks {
             self.shock(at, impulse, &mut broken);
         }
@@ -1077,7 +1208,7 @@ fn toughness(role: Role, material: Material) -> Option<f32> {
     let share = match role {
         Role::Block => 1.0,
         Role::Rubble => RUBBLE_TOUGHNESS,
-        Role::Boulder | Role::Engine | Role::Standard => return None,
+        _ => return None,
     };
     Some(material.properties().toughness * share)
 }

@@ -15,6 +15,9 @@ pub const CLIMBABLE: f32 = 1.9;
 pub const HEADROOM: f32 = 1.7;
 /// The wall is read in columns this wide.
 const COLUMN: f32 = 0.3;
+/// What stands no further than this into a column does not bar it: a block that a blow has moved by
+/// a hand's breadth does not close the gap beside it.
+const ASIDE: f32 = 0.12;
 
 /// The lowest [`WIDTH`]-wide stretch of a passage.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +35,17 @@ impl Breach {
     pub fn is_open(self) -> bool {
         self.height <= CLIMBABLE
     }
+}
 
+/// What stands in every passage, column by column.
+#[derive(Clone, Debug)]
+pub struct Reading {
+    /// From and to which height, in each column of each passage.
+    spans: Vec<Vec<Vec<(f32, f32)>>>,
+    half_lengths: Vec<f32>,
+}
+
+impl Reading {
     /// Reads every passage on `field`.
     #[must_use]
     #[allow(
@@ -40,9 +53,8 @@ impl Breach {
         clippy::cast_precision_loss,
         clippy::cast_sign_loss
     )]
-    pub fn read(field: &Field, passages: &[Passage]) -> Vec<Self> {
+    pub fn of(field: &Field, passages: &[Passage]) -> Self {
         let turns: Vec<_> = passages.iter().map(|p| turn(-p.yaw)).collect();
-        // What stands in each column of each passage: from and to which height.
         let mut spans: Vec<Vec<Vec<(f32, f32)>>> = passages
             .iter()
             .map(|p| vec![Vec::new(); (2.0 * p.half_length / COLUMN).round().max(1.0) as usize])
@@ -70,9 +82,8 @@ impl Breach {
                     if at.2.abs() >= passage.half_depth + reach.2 {
                         continue;
                     }
-                    // A joint's width of a neighbouring column does not count as standing in it.
-                    let from = (at.0 - reach.0 + passage.half_length + 0.05) / COLUMN;
-                    let to = (at.0 + reach.0 + passage.half_length - 0.05) / COLUMN;
+                    let from = (at.0 - reach.0 + passage.half_length + ASIDE) / COLUMN;
+                    let to = (at.0 + reach.0 + passage.half_length - ASIDE) / COLUMN;
                     for (column, spans) in columns.iter_mut().enumerate() {
                         let start = column as f32;
                         if start + 1.0 > from && start < to {
@@ -82,11 +93,51 @@ impl Breach {
                 }
             }
         }
-        spans
+        Self {
+            spans,
+            half_lengths: passages.iter().map(|p| p.half_length).collect(),
+        }
+    }
+
+    /// The columns of a passage that a stretch of `half` width around `along` is in.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn columns(&self, passage: usize, along: f32, half: f32) -> std::ops::Range<usize> {
+        let count = self.spans[passage].len();
+        let at = |x: f32| ((x + self.half_lengths[passage]) / COLUMN).round().max(0.0) as usize;
+        at(along - half).min(count)..at(along + half).min(count)
+    }
+
+    /// How high one climbs in a [`WIDTH`]-wide stretch around `along`.
+    #[must_use]
+    pub fn height(&self, passage: usize, along: f32) -> f32 {
+        let columns = self.columns(passage, along, WIDTH / 2.0);
+        let heights = self.spans[passage][columns].iter();
+        heights
+            .map(|spans| climb(&mut spans.clone()))
+            .fold(0.0, f32::max)
+    }
+
+    /// Puts something across a passage, from and to a height.
+    pub fn bar(&mut self, passage: usize, along: f32, half: f32, span: (f32, f32)) {
+        let columns = self.columns(passage, along, half);
+        for spans in &mut self.spans[passage][columns] {
+            spans.push(span);
+        }
+    }
+
+    /// The lowest stretch of each passage.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
+    pub fn breaches(mut self) -> Vec<Breach> {
+        self.spans
             .iter_mut()
-            .zip(passages)
+            .zip(&self.half_lengths)
             .enumerate()
-            .map(|(index, (columns, passage))| {
+            .map(|(index, (columns, half_length))| {
                 let heights: Vec<f32> = columns.iter_mut().map(climb).collect();
                 let wide = ((WIDTH / COLUMN).round() as usize).clamp(1, heights.len());
                 let (at, height) = heights
@@ -96,15 +147,17 @@ impl Breach {
                     .fold((0, f32::INFINITY), |best, (at, height)| {
                         if height < best.1 { (at, height) } else { best }
                     });
-                Self {
+                Breach {
                     passage: index,
-                    along: (at as f32 + wide as f32 / 2.0) * COLUMN - passage.half_length,
+                    along: (at as f32 + wide as f32 / 2.0) * COLUMN - half_length,
                     height,
                 }
             })
             .collect()
     }
+}
 
+impl Breach {
     /// The middle of the stretch on the field, at the wall's foot.
     #[must_use]
     pub fn position(self, passages: &[Passage]) -> Vector {
