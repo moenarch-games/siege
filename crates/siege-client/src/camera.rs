@@ -189,10 +189,11 @@ fn preset(view: View, siege: &Siege, chosen: usize) -> Aim {
             distance: 17.0,
         },
         View::Field => Aim {
-            focus: engine.lerp(castle, 0.62) - right * 3.0,
-            yaw: towards + 0.2,
-            pitch: 0.38,
-            distance: far * 0.86,
+            // The engine and its crew stand clear of the panel on the left.
+            focus: engine.lerp(castle, 0.4) - right * 9.0,
+            yaw: towards - 0.18,
+            pitch: 0.42,
+            distance: far * 1.1,
         },
         View::Engine => Aim {
             focus: engine + Vec3::Y * 3.0,

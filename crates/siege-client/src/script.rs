@@ -1,7 +1,7 @@
 //! Shots given in advance (`--shots`, `?shots=`), for captures and checks: each is
 //! `HEADING:WEIGHT:SLING:RELEASE` in the settings' units, loosed as soon as the engine is ready.
 
-use siege_sim::gunner::Crew;
+use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, next_shot};
 use siege_sim::{Command, EngineState, Outcome, Setting, Siege};
 use std::collections::VecDeque;
 
@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 pub struct Script {
     shots: VecDeque<Vec<f32>>,
     crew: Option<Crew>,
+    /// The gunner of the checks, playing by a plan.
+    captain: Option<Box<(Captain, Practice)>>,
 }
 
 impl Script {
@@ -26,7 +28,10 @@ impl Script {
             .filter(|shot| !shot.is_empty())
             .map(|shot| shot.split(':').map(number).collect())
             .collect::<Result<_, _>>()?;
-        Ok(Self { shots, crew: None })
+        Ok(Self {
+            shots,
+            ..Self::default()
+        })
     }
 
     /// Gives the ram a crew that works by itself: `DRAW:TRUNK:STRIKE`, and after another colon how
@@ -45,9 +50,26 @@ impl Script {
             .split_first_chunk()
             .ok_or("the ram wants DRAW:TRUNK:STRIKE")?;
         self.crew = Some(Crew {
-            ram: [draw, trunk, strike, 0.0],
+            ram: [draw, trunk, strike, Crew::GOOD.ram[3]],
             heave: heave.first().copied(),
         });
+        Ok(())
+    }
+
+    /// Leaves the siege to the gunner of the checks: `both`, `ram` or `stones`.
+    ///
+    /// # Errors
+    ///
+    /// If there is no such plan.
+    pub fn plan(&mut self, name: &str) -> Result<(), String> {
+        let plan = match name {
+            "both" => Plan::Both,
+            "ram" => Plan::Ram,
+            "stones" => Plan::Stones(1),
+            _ => return Err(format!("no such plan: {name}")),
+        };
+        let captain = Captain::new(plan, Crew::GOOD, Heeds::ALL);
+        self.captain = Some(Box::new((captain, Practice::new())));
         Ok(())
     }
 
@@ -55,6 +77,10 @@ impl Script {
     pub fn next(&mut self, siege: &Siege) -> Vec<Command> {
         if siege.outcome() != Outcome::Playing {
             return Vec::new();
+        }
+        if let Some((captain, practice)) = self.captain.as_deref_mut() {
+            let mut lay = |siege: &Siege| next_shot(siege, practice, Heeds::ALL);
+            return captain.commands(siege, &mut lay).unwrap_or_default();
         }
         let mut commands = self.crew.map_or_else(Vec::new, |crew| crew.work(siege));
         let engine = siege.engine();

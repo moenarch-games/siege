@@ -28,6 +28,8 @@ pub struct Palette {
     pub leaves: MaterialId,
     /// The dots of the last shot's trace, and of the one before.
     pub traces: [MaterialId; 2],
+    /// Lines on the ground where the garrison can harm.
+    pub danger: MaterialId,
 }
 
 impl Palette {
@@ -79,6 +81,7 @@ impl Palette {
                 double_sided: true,
                 ..plain([0.62, 0.03, 0.03], 0.9)
             }),
+            danger: world.add_material(&glow([0.75, 0.05, 0.03])),
             traces: [[1.0, 0.36, 0.05], [0.62, 0.66, 0.72]]
                 .map(|color| world.add_material(&glow(color))),
         }

@@ -3,12 +3,16 @@
 //! simulation.
 
 mod country;
+mod crowd;
 mod machine;
+mod marks;
 
 use crate::kit::{Art, Kit, Look, wear_stage};
 use crate::shape::{Dice, Shaper};
 use country::Country;
+use crowd::Crowd;
 use machine::Machine;
+use marks::Marks;
 use render_engine::glam::{Mat4, Quat, Vec3};
 use render_engine::world::{
     Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, World,
@@ -37,6 +41,9 @@ pub fn instance(mesh: MeshId, material: MaterialId, place: Mat4) -> Instance {
 pub struct Motion {
     before: HashMap<PieceId, Pose>,
     now: HashMap<PieceId, Pose>,
+    /// Where everybody's feet were and are.
+    stood: Vec<Vector>,
+    stand: Vec<Vector>,
 }
 
 /// A piece that moves farther than this in a tick was put somewhere else (metres).
@@ -53,6 +60,22 @@ impl Motion {
                 .pieces()
                 .filter_map(|(id, _)| Some((id, field.pose(id)?))),
         );
+        std::mem::swap(&mut self.stood, &mut self.stand);
+        self.stand.clear();
+        self.stand
+            .extend(siege.people().all().iter().map(|person| person.at));
+    }
+
+    /// Where the feet of the person numbered `who` are, `share` of a tick after the earlier
+    /// reading.
+    pub fn stand(&self, who: usize, share: f32) -> Option<Vec3> {
+        let now = vec3(*self.stand.get(who)?);
+        let before = self.stood.get(who).map_or(now, |&at| vec3(at));
+        Some(if before.distance(now) > JUMP {
+            now
+        } else {
+            before.lerp(now, share)
+        })
     }
 
     /// The piece's place, `share` of a tick after the earlier reading.
@@ -157,6 +180,8 @@ pub struct Stage {
     /// The structure's block every piece of it began as.
     blocks: HashMap<PieceId, usize>,
     machines: Vec<Machine>,
+    crowd: Crowd,
+    marks: Marks,
     country: Country,
     /// The cloth on the standard and the piece it flies from.
     banner: Option<(PieceId, Vec<Drawn>)>,
@@ -164,9 +189,9 @@ pub struct Stage {
     /// The dots of the last shot and of the one before, and which shot the last is.
     traces: [Vec<InstanceId>; 2],
     traced: usize,
-    /// The stones waiting beside the engine, and the station they lie at.
+    /// The stones waiting beside the engine, and where the engine stood when they were laid there.
     pile: Vec<Shown>,
-    piled_at: usize,
+    piled_at: Vec3,
 }
 
 impl Stage {
@@ -181,13 +206,15 @@ impl Stage {
             pieces: HashMap::new(),
             blocks: HashMap::new(),
             machines: Vec::new(),
+            crowd: Crowd::default(),
+            marks: Marks::default(),
             country,
             banner: None,
             dot,
             traces: Default::default(),
             traced: 0,
             pile: Vec::new(),
-            piled_at: 0,
+            piled_at: Vec3::ZERO,
         }
     }
 
@@ -207,6 +234,8 @@ impl Stage {
         for machine in self.machines.drain(..) {
             machine.remove(world);
         }
+        self.crowd.clear(world);
+        self.marks.clear(world);
         for drawn in self.banner.take().into_iter().flat_map(|banner| banner.1) {
             world.remove_instance(drawn.id);
         }
@@ -226,7 +255,7 @@ impl Stage {
         siege: &Siege,
         motion: &Motion,
         share: f32,
-        seconds: f32,
+        (seconds, eye): (f32, Vec3),
     ) {
         if self.blocks.is_empty() {
             let numbered = siege.blocks().iter().enumerate();
@@ -241,9 +270,16 @@ impl Stage {
         for (machine, engine) in self.machines.iter_mut().zip(siege.engines()) {
             machine.show(world, siege, engine, motion, share);
         }
+        self.crowd.show(world, &self.kit, siege, motion, share, eye);
         self.fly(world, siege, motion, share, seconds);
         self.show_traces(world, siege);
         self.show_pile(world, siege);
+    }
+
+    /// Draws what helps to decide: how far the garrison's bows reach, if `reach`, and where the
+    /// engines on the towers aim.
+    pub fn mark(&mut self, world: &mut World, siege: &Siege, reach: bool) {
+        self.marks.show(world, &self.kit, siege, reach);
     }
 
     fn show_pieces(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
@@ -263,7 +299,8 @@ impl Stage {
             let Some(place) = motion.place(id, share) else {
                 continue;
             };
-            if piece.role == Role::Engine {
+            // Engines are drawn by their models, people and what they work by the crowd.
+            if matches!(piece.role, Role::Engine | Role::Person | Role::Wreck) {
                 continue;
             }
             let worn = siege.gate().and_then(|gate| gate.wear(id)).unwrap_or(0.0);
@@ -358,8 +395,9 @@ impl Stage {
     fn show_pile(&mut self, world: &mut World, siege: &Siege) {
         let loaded = siege.engine().loaded();
         let waiting = usize::from(siege.stones()) - usize::from(loaded.is_some());
-        if self.piled_at != siege.station() {
-            self.piled_at = siege.station();
+        let foot = vec3(siege.engine().stand().0);
+        if self.piled_at != foot {
+            self.piled_at = foot;
             for stone in self.pile.drain(..) {
                 stone.remove(world);
             }
@@ -379,7 +417,7 @@ impl Stage {
                 radius * 0.95,
                 1.0 + (i / 2.0).floor() * 0.85,
             );
-            let place = Mat4::from_translation(vec3(station.foot))
+            let place = Mat4::from_translation(foot)
                 * Mat4::from_rotation_y(-station.towards)
                 * Mat4::from_translation(beside)
                 * Mat4::from_rotation_y(i * 1.7);
@@ -424,7 +462,7 @@ mod tests {
         let mut stage = Stage::new(&mut world, &siege, None);
         let mut motion = Motion::default();
         motion.read(&siege);
-        stage.show(&mut world, &siege, &motion, 0.5, 0.0);
+        stage.show(&mut world, &siege, &motion, 0.5, (0.0, Vec3::ZERO));
         let whole = stage.pieces.len();
         // The blocks, the standard and the stone in the sling.
         assert_eq!(whole, siege.scenario().structure.blocks.len() + 2);
@@ -447,7 +485,7 @@ mod tests {
             });
             assert!(siege.ticks() < 900, "nothing broke");
             motion.read(&siege);
-            stage.show(&mut world, &siege, &motion, 0.5, 0.0);
+            stage.show(&mut world, &siege, &motion, 0.5, (0.0, Vec3::ZERO));
         }
         assert!(stage.pieces.len() > whole);
         assert!(!stage.traces[0].is_empty());
@@ -458,7 +496,7 @@ mod tests {
         siege = Siege::new(siege.scenario().clone());
         motion = Motion::default();
         motion.read(&siege);
-        stage.show(&mut world, &siege, &motion, 0.0, 0.0);
+        stage.show(&mut world, &siege, &motion, 0.0, (0.0, Vec3::ZERO));
         assert_eq!(stage.pieces.len(), whole);
         assert!(stage.traces.iter().all(Vec::is_empty));
     }

@@ -16,9 +16,7 @@ use render_engine::scene::{
     Ambient, Camera as Lens, Fog, FogFalloff, Scene, ShadowFilter, ShadowMapSizes, Sky, Sun,
     SunShadows, Tonemapping,
 };
-use siege_sim::{
-    Command, Difficulty, Engine, EngineState, GarrisonSpec, Outcome, Scenario, Siege, TICK,
-};
+use siege_sim::{Command, Difficulty, Engine, EngineState, Outcome, Scenario, Siege, TICK};
 use winit::keyboard::KeyCode;
 
 /// A slow frame plays at most so many ticks: the siege slows down instead of falling behind.
@@ -54,6 +52,9 @@ struct Turning {
 pub struct Game {
     /// Draw no panels, for pictures.
     pub bare: bool,
+    paused: bool,
+    /// Draw how far the garrison's bows reach.
+    reach: bool,
     siege: Siege,
     script: Script,
     commands: Vec<Command>,
@@ -87,14 +88,6 @@ pub struct Game {
     particle_steps: u32,
 }
 
-/// A castle without its garrison, which is not drawn yet.
-fn undefended(seed: u32, difficulty: Difficulty) -> Scenario {
-    Scenario {
-        garrison: GarrisonSpec::NONE,
-        ..Scenario::castle(seed, difficulty)
-    }
-}
-
 impl Game {
     /// Sets the first siege up in `gpu`'s world.
     pub fn new(
@@ -104,7 +97,7 @@ impl Game {
         script: Script,
         (seed, difficulty): (u32, Difficulty),
     ) -> Self {
-        let siege = Siege::new(undefended(seed, difficulty));
+        let siege = Siege::new(Scenario::castle(seed, difficulty));
         let stage = Stage::new(&mut gpu.world, &siege, art);
         let effects = Effects::new(gpu);
         gpu.set_grading(grading());
@@ -126,6 +119,8 @@ impl Game {
             sounds,
             controls: Controls::new(),
             bare: false,
+            paused: false,
+            reach: true,
             hud: Hud::default(),
             engine: 0,
             selected: 0,
@@ -182,6 +177,26 @@ impl Game {
     pub fn haul(&mut self, station: usize) {
         self.commands.push(Command::Haul { station });
         self.hauled = true;
+    }
+
+    /// Sets how many mantlets stand before the trebuchet and how far it stands back, for pictures.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn shelter(&mut self, [mantlets, back]: [Option<f32>; 2]) {
+        let settings = self.siege.engine().settings();
+        for (name, value) in [("Mantlets", mantlets), ("Stand back", back)] {
+            if let (Some(setting), Some(value)) =
+                (settings.iter().position(|s| s.name == name), value)
+            {
+                let known = settings[setting];
+                #[allow(clippy::cast_possible_truncation)]
+                let steps = ((value - known.value) / known.step).round() as i16;
+                self.commands.push(Command::Adjust {
+                    engine: 0,
+                    setting,
+                    steps,
+                });
+            }
+        }
     }
 
     pub fn point(&mut self, at: Vec2) {
@@ -263,6 +278,8 @@ impl Game {
             }
             Button::Seed => self.ask_seed(world),
             Button::Look(view) => self.look(view),
+            Button::Pause => self.paused = !self.paused,
+            Button::Reach => self.reach = !self.reach,
             Button::Sound => {
                 if let Some(sounds) = &mut self.sounds {
                     sounds.toggle();
@@ -296,7 +313,7 @@ impl Game {
     fn besiege(&mut self, world: &mut render_engine::world::World, castle: (u32, Difficulty)) {
         self.typed = None;
         self.choose(0);
-        self.siege = Siege::new(undefended(castle.0, castle.1));
+        self.siege = Siege::new(Scenario::castle(castle.0, castle.1));
         self.begin(world);
         self.whole = whole(&self.siege);
         self.look(View::Field);
@@ -372,6 +389,7 @@ impl Game {
         self.motion = Motion::default();
         self.motion.read(&self.siege);
         self.ended = false;
+        self.paused = false;
     }
 
     fn now_ms(&self) -> f64 {
@@ -391,6 +409,8 @@ impl Game {
                 controls::NEW_CASTLE => self.push(world, Button::NewCastle),
                 controls::RESTART => self.push(world, Button::Restart),
                 controls::SOUND => self.push(world, Button::Sound),
+                controls::PAUSE => self.push(world, Button::Pause),
+                controls::REACH => self.push(world, Button::Reach),
                 controls::NEXT_SETTING => self.selected = (self.selected + 1) % settings,
                 controls::PREVIOUS_SETTING => {
                     self.selected = (self.selected + settings - 1) % settings;
@@ -438,15 +458,20 @@ impl Game {
         }
     }
 
-    fn tick(&mut self, gpu: &mut Gpu) {
-        let mut commands = std::mem::take(&mut self.commands);
-        commands.extend(self.script.next(&self.siege));
-        self.siege.tick(&commands);
+    /// Goes with the engine if it was hauled.
+    fn follow_haul(&mut self) {
         if std::mem::take(&mut self.hauled)
             && let Some(view) = self.camera.view()
         {
             self.look(view);
         }
+    }
+
+    fn tick(&mut self, gpu: &mut Gpu) {
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.extend(self.script.next(&self.siege));
+        self.siege.tick(&commands);
+        self.follow_haul();
         self.motion.read(&self.siege);
         self.effects.tick(gpu, self.siege.events());
         let now = self.now_ms();
@@ -502,8 +527,18 @@ impl Game {
     /// Plays `seconds`: the ticks that fit into them.
     pub fn play(&mut self, gpu: &mut Gpu, seconds: f32) {
         self.take_input(&mut gpu.world, seconds);
-        self.owed += seconds;
         self.seconds += seconds;
+        if self.paused {
+            // Orders are taken while time stands still, and show at once.
+            let commands = std::mem::take(&mut self.commands);
+            if !commands.is_empty() {
+                self.siege.order(&commands);
+                self.motion.read(&self.siege);
+                self.follow_haul();
+            }
+        } else {
+            self.owed += seconds;
+        }
         let mut ticks = 0;
         while self.owed >= TICK {
             if ticks == self.most_ticks {
@@ -530,13 +565,18 @@ impl Game {
     /// If the GPU fails.
     pub fn draw(&mut self, gpu: &mut Gpu) -> Result<(), String> {
         let share = (self.owed / TICK).clamp(0.0, 1.0);
+        let (eye, forward) = self
+            .camera
+            .eye(self.siege.scenario().structure.mound.as_ref());
         self.stage.show(
             &mut gpu.world,
             &self.siege,
             &self.motion,
             share,
-            self.seconds,
+            (self.seconds, eye),
         );
+        self.stage
+            .mark(&mut gpu.world, &self.siege, self.reach && !self.bare);
         #[allow(clippy::cast_precision_loss)]
         let size = Vec2::new(gpu.size().0 as f32, gpu.size().1 as f32);
         self.hud.lay_out(
@@ -546,6 +586,8 @@ impl Game {
                 selected: self.selected,
                 pointer: self.pointer,
                 view: self.camera.view(),
+                paused: self.paused,
+                reach: self.reach,
                 sound: self.sounds.as_ref().is_some_and(Sounds::on),
                 whole: &self.whole,
                 typed: self.typed.as_deref(),
@@ -553,9 +595,6 @@ impl Game {
             size,
             self.density,
         );
-        let (eye, forward) = self
-            .camera
-            .eye(self.siege.scenario().structure.mound.as_ref());
         if let Some(sounds) = &mut self.sounds {
             sounds.pump(eye, self.camera.right());
         }
@@ -605,12 +644,27 @@ impl Game {
             "ram": siege.ram().map(|(_, ram)| serde_json::json!({
                 "state": format!("{:?}", ram.state()),
                 "far": ram.way().0,
-                "strength": self.siege.besiegers().hands(self.siege.people(), 1),
+                "hides": ram.hides(),
                 "until": ram.until_strike(siege.field()),
             })),
             "blows": siege.blows().len(),
             "gate": siege.gate().map(siege_sim::Gateway::holds),
             "by": by,
+            "paused": self.paused,
+            "garrison": serde_json::json!({
+                "up": siege.garrison().strength(siege.people()).0,
+                "whole": siege.garrison().strength(siege.people()).1,
+                "spirit": siege.garrison().spirit(siege.people()),
+                "timber": siege.garrison().timber(),
+                "engines": siege.garrison().throwers().iter().filter(|t| !t.is_lost()).count(),
+                "barricades": siege.garrison().barricades().len(),
+            }),
+            "crews": (0..siege.engines().len()).map(|engine| {
+                let muster = siege.besiegers().muster(siege.people(), engine);
+                serde_json::json!([muster.fit, muster.wounded, muster.whole])
+            }).collect::<Vec<_>>(),
+            "reserves": siege.besiegers().reserves(),
+            "arrows": siege.missiles().flying().len() + siege.missiles().spent().count(),
         })
         .to_string()
     }

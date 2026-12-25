@@ -4,10 +4,12 @@
 //! in code, so the game never waits for art.
 
 mod art;
+pub mod folk;
 mod standin;
 
 use crate::shape::Shaper;
 pub use art::Art;
+use folk::Folk;
 use render_engine::glam::Vec3;
 use render_engine::mesh::MeshData;
 use render_engine::world::{MaterialId, MeshId, World};
@@ -39,20 +41,23 @@ pub struct Kit {
     cloth: MeshData,
     made: HashMap<String, Vec<Layer>>,
     rope: MeshId,
+    folk: Folk,
 }
 
 impl Kit {
     pub fn new(world: &mut World, art: Option<&Art>) -> Self {
         let mut rope = Shaper::new(0.3);
         rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
+        let standin = Standin::new(world);
         Self {
             rope: world.add_mesh(&rope.finish()),
+            folk: Folk::standin(world, standin.palette()),
             art: art.map(|art| art.hang(world)),
             cloth: art
                 .and_then(Art::cloth)
                 .cloned()
                 .unwrap_or_else(standin::cloth),
-            standin: Standin::new(world),
+            standin,
             made: HashMap::new(),
         }
     }
@@ -60,6 +65,11 @@ impl Kit {
     /// A rope's length of 1 along Y, to be stretched.
     pub fn rope(&self) -> MeshId {
         self.rope
+    }
+
+    /// People and what they have.
+    pub fn folk(&self) -> &Folk {
+        &self.folk
     }
 
     /// The materials of what no kit has: ground, trees, ropes, traces.
