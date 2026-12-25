@@ -484,6 +484,11 @@ impl Game {
         })
     }
 
+    /// The most seconds a frame plays, however long the last one took.
+    pub fn longest(&self) -> f32 {
+        (self.most_ticks as f32 * TICK).max(0.1)
+    }
+
     /// Plays `seconds`: the ticks that fit into them.
     pub fn play(&mut self, gpu: &mut Gpu, seconds: f32) {
         self.take_input(&mut gpu.world, seconds);
