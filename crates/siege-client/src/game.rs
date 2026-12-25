@@ -729,7 +729,7 @@ fn scene(eye: Vec3, forward: Vec3) -> Scene {
         spot_lights: Vec::new(),
         shadow_maps: ShadowMapSizes::default(),
         ambient: Ambient {
-            color: Vec3::new(0.68, 0.82, 1.0),
+            color: Vec3::new(0.80, 0.79, 0.96),
             brightness: 3_200.0,
         },
         environment: None,
