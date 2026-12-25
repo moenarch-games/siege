@@ -20,11 +20,22 @@ A physics siege game for desktop and browser. The README has how to play and the
 
 ## Checks
 
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test --workspace --locked`
-- `scripts/cross-build-hashes.sh` after a change to the simulation
+Before a push, run here:
+
+- `cargo fmt --all -- --check`
+- `cargo clippy` and `cargo test --locked` for what changed: `-p siege-sim` or `-p siege-client`, and a test's name where one covers it
+- `scripts/fetch-castle-kit.sh && python3 -I scripts/gen-parts.py --check` after moving the kit's pin
+
+CI (`Validate`) runs these on every pull request. Run one here only to reproduce a failure, with `heavy` in front:
+
+- `rust`: `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test --workspace --all-features --locked`, and `scripts/cross-build-hashes.sh`, the same siege on native and wasm32
+- `wasm`: `cargo check --workspace --lib --target wasm32-unknown-unknown --locked`
+- `castles`: `--example castles` as below, `stand 1 100` and `win 101 107` for each difficulty
+- `browser`: `scripts/build-web.sh`, then `node scripts/check-web.mjs OUT` (needs Playwright): the page loads, aims, fires and rams the gate in headless Chromium on the WebGL 2 path. Its pictures are the run's artifact `web-check`: `gh run download RUN -n web-check`. Look at them after a change to the page
+
+Tools for looking at a result, started with `heavy` here:
+
 - `cargo run --release -p siege-sim --example castles -- stand 1 60` after a change to castles, blocks or materials: whether that many seeds stand when woken. `win 1 20 hard` has the gunner besiege each with what it gives, by stones, by the ram and by both, `waste` spends it badly, `watch SEED SIDE` prints one siege stone by stone with what its ticks cost.
 - `cargo run --release -p siege-sim --example range` sweeps where stones land; with shots as arguments (`HEADING:WEIGHT:SLING:RELEASE`) it fires them at the practice wall and prints the damage and the cost
 - `cargo run --release -p siege-sim --example ramming -- SEED DIFFICULTY DRAW TRUNK HEAVE STRIKE` prints every blow of a ram: impulse, harm, timing, what is left of gate, crew and ram, and the cost of a tick
 - `cargo run --release -p siege-client -- --seed 3 --side 1 --frames 420 --shots 0:8:6:30 --view castle --screenshot out.png` after a visual change, and look at the picture. `--ram 1:1.6:0:0.3 --engine 1` has a crew work the ram, `--look YAW:PITCH:DISTANCE:X:Y:Z` puts the camera anywhere, `--panels off` leaves the interface out, and `SIEGE_CASTLE_KIT=TAR` draws a kit that is built but not yet pinned. `docs/pictures` keeps a few of them. Without a GPU set `WGPU_FORCE_FALLBACK_ADAPTER=1` (lavapipe).
-- `scripts/fetch-castle-kit.sh && python3 -I scripts/gen-parts.py --check` after moving the kit's pin
-- `scripts/build-web.sh`, then `node scripts/check-web.mjs OUT` after a change to the page: it loads, aims, fires and rams the gate in headless Chromium on the WebGL 2 path

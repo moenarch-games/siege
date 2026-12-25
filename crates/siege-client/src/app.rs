@@ -76,7 +76,7 @@ impl App {
         let seconds = self
             .last
             .replace(now)
-            .map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
+            .map_or(0.0, |last| (now - last).as_secs_f32().min(game.longest()));
         game.play(gpu, seconds);
         if let Err(error) = game.draw(gpu) {
             crate::fail(&error);
