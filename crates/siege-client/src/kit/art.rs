@@ -49,14 +49,7 @@ impl Art {
     ///
     /// If it is not the pinned one, or not what a kit is.
     pub fn read(tar: &[u8]) -> Result<Self, String> {
-        let pin: Value = json(PIN.as_bytes())?;
-        let sha: String = Sha256::digest(tar)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if pin["sha256"].as_str() != Some(&sha) {
-            return Err(format!("the castle kit is not the pinned one: {sha}"));
-        }
+        pinned(tar, PIN)?;
         Self::unpinned(tar)
     }
 
@@ -142,18 +135,32 @@ impl Art {
     }
 }
 
-fn json(bytes: &[u8]) -> Result<Value, String> {
+/// Checks a tar against its pin.
+pub(super) fn pinned(tar: &[u8], pin: &str) -> Result<(), String> {
+    let pin = json(pin.as_bytes())?;
+    let sha: String = Sha256::digest(tar)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if pin["sha256"].as_str() == Some(&sha) {
+        Ok(())
+    } else {
+        Err(format!("{} is not the pinned one: {sha}", pin["release"]))
+    }
+}
+
+pub(super) fn json(bytes: &[u8]) -> Result<Value, String> {
     serde_json::from_slice(bytes).map_err(|error| error.to_string())
 }
 
-type Files<'a> = HashMap<String, &'a [u8]>;
+pub(super) type Files<'a> = HashMap<String, &'a [u8]>;
 
-fn file<'a>(files: &Files<'a>, path: &str) -> Result<&'a [u8], String> {
+pub(super) fn file<'a>(files: &Files<'a>, path: &str) -> Result<&'a [u8], String> {
     files.get(path).copied().ok_or_else(|| format!("no {path}"))
 }
 
 /// The files of a tar.
-fn unpack(tar: &[u8]) -> Result<Files<'_>, String> {
+pub(super) fn unpack(tar: &[u8]) -> Result<Files<'_>, String> {
     const BLOCK: usize = 512;
     let mut files = Files::new();
     let mut at = 0;
@@ -200,47 +207,24 @@ fn beside(base: &str, uri: &str) -> String {
     path.join("/")
 }
 
-/// The meshes of a part's scene in order, `limestone.stretcher.0` first; a material is read when
-/// one is the first to wear it.
-fn variants(
-    files: &Files,
+/// The buffers of the scene at `path`.
+pub(super) fn buffers_of<'a>(
+    files: &Files<'a>,
     path: &str,
-    part: &str,
-    scene: &Value,
-    names: &mut Vec<String>,
-    materials: &mut Vec<Images>,
-) -> Result<Vec<Model>, String> {
-    let gltf = gltf::Gltf::from_slice_without_validation(file(files, path)?)
-        .map_err(|error| error.to_string())?;
-    let buffers = gltf
-        .buffers()
-        .map(|buffer| match buffer.source() {
-            gltf::buffer::Source::Uri(uri) => file(files, &beside(path, uri)),
-            gltf::buffer::Source::Bin => Err("a buffer inside".to_owned()),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    (0..gltf.nodes().filter(|node| node.mesh().is_some()).count())
-        .map(|variant| {
-            let name = format!("{part}.{variant}");
-            let node = gltf.nodes().find(|node| node.name() == Some(&name));
-            let mesh = node
-                .and_then(|node| node.mesh())
-                .ok_or(format!("no {name}"))?;
-            model(&buffers, &mesh, (files, path, scene), names, materials)
-        })
-        .collect()
+    gltf: &gltf::Gltf,
+) -> Result<Vec<&'a [u8]>, String> {
+    let buffers = gltf.buffers().map(|buffer| match buffer.source() {
+        gltf::buffer::Source::Uri(uri) => file(files, &beside(path, uri)),
+        gltf::buffer::Source::Bin => Err("a buffer inside".to_owned()),
+    });
+    buffers.collect()
 }
 
-fn model(
-    buffers: &[&[u8]],
-    mesh: &gltf::Mesh,
-    (files, path, scene): (&Files, &str, &Value),
-    names: &mut Vec<String>,
-    materials: &mut Vec<Images>,
-) -> Result<Model, String> {
+/// A mesh's only primitive.
+pub(super) fn geometry(buffers: &[&[u8]], mesh: &gltf::Mesh) -> Result<MeshData, String> {
     let primitive = mesh.primitives().next().ok_or("an empty mesh")?;
     let reader = primitive.reader(|buffer| buffers.get(buffer.index()).copied());
-    let data = MeshData {
+    Ok(MeshData {
         positions: reader
             .read_positions()
             .ok_or("no positions")?
@@ -269,24 +253,70 @@ fn model(
             .into_u32()
             .collect(),
         ..MeshData::default()
-    };
+    })
+}
+
+/// A texture of `scene`, by its number.
+pub(super) fn image(
+    files: &Files,
+    path: &str,
+    scene: &Value,
+    texture: Option<usize>,
+    srgb: bool,
+    skip: u32,
+) -> Result<TextureData, String> {
+    let texture = &scene["textures"][texture.ok_or("a texture is missing")?];
+    let source = texture["extensions"]["KHR_texture_basisu"]["source"]
+        .as_u64()
+        .and_then(|source| usize::try_from(source).ok())
+        .ok_or("a texture is not KTX2")?;
+    let uri = scene["images"][source]["uri"]
+        .as_str()
+        .ok_or("an image has no URI")?;
+    transcode(file(files, &beside(path, uri))?, srgb, skip)
+}
+
+/// The meshes of a part's scene in order, `limestone.stretcher.0` first; a material is read when
+/// one is the first to wear it.
+fn variants(
+    files: &Files,
+    path: &str,
+    part: &str,
+    scene: &Value,
+    names: &mut Vec<String>,
+    materials: &mut Vec<Images>,
+) -> Result<Vec<Model>, String> {
+    let gltf = gltf::Gltf::from_slice_without_validation(file(files, path)?)
+        .map_err(|error| error.to_string())?;
+    let buffers = buffers_of(files, path, &gltf)?;
+    (0..gltf.nodes().filter(|node| node.mesh().is_some()).count())
+        .map(|variant| {
+            let name = format!("{part}.{variant}");
+            let node = gltf.nodes().find(|node| node.name() == Some(&name));
+            let mesh = node
+                .and_then(|node| node.mesh())
+                .ok_or(format!("no {name}"))?;
+            model(&buffers, &mesh, (files, path, scene), names, materials)
+        })
+        .collect()
+}
+
+fn model(
+    buffers: &[&[u8]],
+    mesh: &gltf::Mesh,
+    (files, path, scene): (&Files, &str, &Value),
+    names: &mut Vec<String>,
+    materials: &mut Vec<Images>,
+) -> Result<Model, String> {
+    let primitive = mesh.primitives().next().ok_or("an empty mesh")?;
+    let data = geometry(buffers, mesh)?;
     let worn = primitive.material();
     let name = worn.name().ok_or("a nameless material")?;
     let material = match names.iter().position(|known| known == name) {
         Some(material) => material,
         None => {
             let shown = worn.pbr_metallic_roughness();
-            let image = |texture: Option<usize>, srgb: bool, skip: u32| {
-                let texture = &scene["textures"][texture.ok_or("a texture is missing")?];
-                let source = texture["extensions"]["KHR_texture_basisu"]["source"]
-                    .as_u64()
-                    .and_then(|source| usize::try_from(source).ok())
-                    .ok_or("a texture is not KTX2")?;
-                let uri = scene["images"][source]["uri"]
-                    .as_str()
-                    .ok_or("an image has no URI")?;
-                transcode(file(files, &beside(path, uri))?, srgb, skip)
-            };
+            let image = |texture, srgb, skip| image(files, path, scene, texture, srgb, skip);
             materials.push(Images {
                 color: image(
                     shown.base_color_texture().map(|t| t.texture().index()),
@@ -360,7 +390,7 @@ mod tests {
         assert!(Art::read(&tar).is_err(), "it is not the pinned kit");
     }
 
-    /// Needs `scripts/fetch-castle-kit.sh`, which CI runs first.
+    /// Needs `scripts/fetch-kits.sh`, which CI runs first.
     #[test]
     fn the_pinned_kit_has_every_piece_the_game_draws() {
         let path = concat!(

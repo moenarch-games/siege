@@ -122,6 +122,11 @@ pub const fn clip_of(doing: Doing) -> &'static str {
 }
 
 impl Folk {
+    /// From a kit's pieces and clips, by their names.
+    pub fn new(pieces: HashMap<String, Vec<Node>>, clips: HashMap<String, Clip>) -> Self {
+        Self { pieces, clips }
+    }
+
     pub fn standin(world: &mut World, palette: &Palette) -> Self {
         let mut pieces = HashMap::new();
         for (name, colours) in PEOPLE {
@@ -508,7 +513,7 @@ mod tests {
     #[test]
     fn everybody_has_all_limbs_and_they_hang_together() {
         let mut world = World::mirrored();
-        let kit = super::super::Kit::new(&mut world, None);
+        let kit = super::super::Kit::new(&mut world, &super::super::Kits::default());
         for (name, _) in PEOPLE {
             let nodes = kit.folk().piece(&format!("person.{name}"));
             for limb in LIMBS {

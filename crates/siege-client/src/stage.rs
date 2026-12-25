@@ -7,7 +7,7 @@ mod crowd;
 mod machine;
 mod marks;
 
-use crate::kit::{Art, Kit, Look, wear_stage};
+use crate::kit::{Kit, Kits, Look, wear_stage};
 use crate::shape::{Dice, Shaper};
 use country::Country;
 use crowd::Crowd;
@@ -195,8 +195,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(world: &mut World, siege: &Siege, art: Option<&Art>) -> Self {
-        let kit = Kit::new(world, art);
+    pub fn new(world: &mut World, siege: &Siege, kits: &Kits) -> Self {
+        let kit = Kit::new(world, kits);
         let country = Country::new(world, kit.plain(), siege.scenario());
         let mut dot = Shaper::new(1.0);
         dot.stone(1.0, 0.0, 0);
@@ -459,7 +459,7 @@ mod tests {
     fn a_new_siege_starts_on_a_clean_stage() {
         let mut world = World::mirrored();
         let mut siege = Siege::new(Scenario::practice());
-        let mut stage = Stage::new(&mut world, &siege, None);
+        let mut stage = Stage::new(&mut world, &siege, &Kits::default());
         let mut motion = Motion::default();
         motion.read(&siege);
         stage.show(&mut world, &siege, &motion, 0.5, (0.0, Vec3::ZERO));

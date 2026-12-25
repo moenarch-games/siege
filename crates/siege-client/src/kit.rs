@@ -1,14 +1,16 @@
 //! What pieces look like, by the names of the castle kit (asset-tooling's `siege-castle`):
 //! `limestone.stretcher`, `timber.door`, `granite.fragment`, `trebuchet.arm`. A piece comes in
-//! variants. What the kit does not have, or all of it when the kit could not be read, is built here
+//! variants. People and what they have are [`folk`]'s, from `siege-garrison`. What a kit does not have, or all of it when the kit could not be read, is built here
 //! in code, so the game never waits for art.
 
 mod art;
+mod figures;
 pub mod folk;
 mod standin;
 
 use crate::shape::Shaper;
 pub use art::Art;
+pub use figures::Figures;
 use folk::Folk;
 use render_engine::glam::Vec3;
 use render_engine::mesh::MeshData;
@@ -32,6 +34,13 @@ pub struct Look {
     pub scale: Vec3,
 }
 
+/// The kits as read; what is missing is drawn with stand-ins.
+#[derive(Default)]
+pub struct Kits {
+    pub castle: Option<Art>,
+    pub garrison: Option<Figures>,
+}
+
 /// See the module.
 pub struct Kit {
     standin: Standin,
@@ -45,13 +54,17 @@ pub struct Kit {
 }
 
 impl Kit {
-    pub fn new(world: &mut World, art: Option<&Art>) -> Self {
+    pub fn new(world: &mut World, kits: &Kits) -> Self {
+        let art = kits.castle.as_ref();
         let mut rope = Shaper::new(0.3);
         rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
         let standin = Standin::new(world);
         Self {
             rope: world.add_mesh(&rope.finish()),
-            folk: Folk::standin(world, standin.palette()),
+            folk: match &kits.garrison {
+                Some(figures) => figures.hang(world),
+                None => Folk::standin(world, standin.palette()),
+            },
             art: art.map(|art| art.hang(world)),
             cloth: art
                 .and_then(Art::cloth)

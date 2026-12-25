@@ -7,7 +7,7 @@ use crate::controls::{self, Controls};
 use crate::effects::Effects;
 use crate::gpu::Gpu;
 use crate::hud::{Button, Hud, Shown};
-use crate::kit::Art;
+use crate::kit::Kits;
 use crate::script::{Script, turns};
 use crate::stage::{Motion, Stage, vec3};
 use render_engine::glam::{Vec2, Vec3};
@@ -92,13 +92,13 @@ impl Game {
     /// Sets the first siege up in `gpu`'s world.
     pub fn new(
         gpu: &mut Gpu,
-        art: Option<&Art>,
+        kits: &Kits,
         sounds: Option<Sounds>,
         script: Script,
         (seed, difficulty): (u32, Difficulty),
     ) -> Self {
         let siege = Siege::new(Scenario::castle(seed, difficulty));
-        let stage = Stage::new(&mut gpu.world, &siege, art);
+        let stage = Stage::new(&mut gpu.world, &siege, kits);
         let effects = Effects::new(gpu);
         gpu.set_grading(grading());
         let mut motion = Motion::default();

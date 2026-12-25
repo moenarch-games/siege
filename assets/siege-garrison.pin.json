@@ -1,0 +1,7 @@
+{
+  "release": "siege-garrison",
+  "tar": "https://github.com/moritzbrantner/asset-tooling/releases/download/siege-garrison/siege-garrison.kit.tar",
+  "sha256": "131efd4ba04ae28f173c594ffb0c9e8aaa61c12a0651df55667d5061b7c9f6ef",
+  "manifestSha256": "7a7476eba8853483590dc6a6ac2a11ed454a27cce2d35953918b23045b85c5bc",
+  "assetTooling": "0000000000000000000000000000000000000000"
+}

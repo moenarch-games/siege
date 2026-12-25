@@ -1,31 +1,41 @@
-//! Gets the pinned castle kit: a file that `scripts/fetch-castle-kit.sh` put there, or on a page
-//! the one beside it. Without it the game plays with its stand-ins.
+//! Gets the pinned kits: files that `scripts/fetch-kits.sh` put there, or on a page those beside
+//! it. Without one the game plays with its stand-ins.
 
-use crate::kit::Art;
+use crate::kit::{Art, Figures, Kits};
 
-fn read(art: Result<Art, String>) -> Option<Art> {
-    art.map_err(|error| crate::log(&format!("no castle kit, drawing stand-ins: {error}")))
+fn said<T>(name: &str, kit: Result<T, String>) -> Option<T> {
+    kit.map_err(|error| crate::log(&format!("no {name} kit, drawing stand-ins: {error}")))
         .ok()
 }
 
-/// Reads the kit from `target/siege-castle/kit.tar`, or `$SIEGE_CASTLE_KIT`, which may be one
-/// that is still being made.
+/// Reads the kits from `target/siege-castle/kit.tar` and `target/siege-garrison/kit.tar`, or from
+/// `$SIEGE_CASTLE_KIT` and `$SIEGE_GARRISON_KIT`, which may still be being made.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn art() -> Option<Art> {
-    let chosen = std::env::var_os("SIEGE_CASTLE_KIT");
-    let read_as = if chosen.is_some() {
-        Art::unpinned
-    } else {
-        Art::read
-    };
-    let path = chosen.unwrap_or_else(|| "target/siege-castle/kit.tar".into());
-    let tar = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()));
-    read(tar.and_then(|tar| read_as(&tar)))
+pub fn kits() -> Kits {
+    fn read<T>(
+        name: &str,
+        pinned: fn(&[u8]) -> Result<T, String>,
+        unpinned: fn(&[u8]) -> Result<T, String>,
+    ) -> Option<T> {
+        let chosen = std::env::var_os(format!("SIEGE_{}_KIT", name.to_uppercase()));
+        let read = if chosen.is_some() { unpinned } else { pinned };
+        let path = chosen.unwrap_or_else(|| format!("target/siege-{name}/kit.tar").into());
+        let tar = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()));
+        said(name, tar.and_then(|tar| read(&tar)))
+    }
+    Kits {
+        castle: read("castle", Art::read, Art::unpinned),
+        garrison: read("garrison", Figures::read, Figures::unpinned),
+    }
 }
 
-/// Fetches the kit from beside the page.
+/// Fetches the kits from beside the page.
 #[cfg(target_arch = "wasm32")]
-pub async fn art() -> Option<Art> {
-    let tar = crate::web::fetch("siege-castle/kit.tar").await;
-    read(tar.and_then(|tar| Art::read(&tar)))
+pub async fn kits() -> Kits {
+    let castle = crate::web::fetch("siege-castle/kit.tar").await;
+    let garrison = crate::web::fetch("siege-garrison/kit.tar").await;
+    Kits {
+        castle: said("castle", castle.and_then(|tar| Art::read(&tar))),
+        garrison: said("garrison", garrison.and_then(|tar| Figures::read(&tar))),
+    }
 }
