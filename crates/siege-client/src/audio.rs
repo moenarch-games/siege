@@ -105,7 +105,11 @@ impl Sounds {
                 Event::Rammed { at, .. } => self.cue("gate.rammed", Some(at), now_ms),
                 Event::Opened { at } => self.cue("gate.opened", Some(at), now_ms),
                 Event::Heaved { at } => self.cue("crew.heaved", Some(at), now_ms),
-                Event::Crushed { .. } => {}
+                Event::Crushed { .. }
+                | Event::Shot { .. }
+                | Event::Hurt { .. }
+                | Event::Mended { .. }
+                | Event::Yielded { .. } => {}
             }
         }
     }

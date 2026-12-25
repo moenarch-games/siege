@@ -3,6 +3,7 @@
 
 use crate::castle::{Castle, Difficulty, Station};
 use crate::engine::{RamSpec, Route, TrebuchetSpec};
+use crate::garrison::GarrisonSpec;
 use crate::math::Vector;
 use crate::structure::Blueprint;
 
@@ -31,6 +32,10 @@ pub struct Scenario {
     /// Where the trebuchet may stand; it starts at the first.
     pub stations: Vec<Station>,
     pub stones: u16,
+    /// How many besiegers wait to take the place of the fallen.
+    pub reserves: u16,
+    /// Who holds the castle.
+    pub garrison: GarrisonSpec,
 }
 
 impl Scenario {
@@ -45,7 +50,6 @@ impl Scenario {
                     camp: CAMP,
                     mound: castle.structure.mound.clone(),
                 },
-                strength: castle.strength,
             })
         });
         let trebuchet = EngineSpec::Trebuchet(TrebuchetSpec::default());
@@ -58,6 +62,8 @@ impl Scenario {
             gate_toughness: castle.gate_toughness,
             stations: castle.stations,
             stones: castle.stones,
+            reserves: castle.reserves,
+            garrison: castle.garrison,
         }
     }
 
@@ -78,6 +84,8 @@ impl Scenario {
                 passage: 0,
             }],
             stones: 8,
+            reserves: 0,
+            garrison: GarrisonSpec::NONE,
         }
     }
 }

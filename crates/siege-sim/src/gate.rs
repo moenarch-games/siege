@@ -19,6 +19,8 @@ pub const GIVE: f32 = 1500.0;
 pub const BAR: f32 = 34_000.0;
 pub const LEAF: f32 = 42_000.0;
 pub const PORTCULLIS: f32 = 24_000.0;
+/// What a timber propped against the doors gives back to each of them.
+pub const PROP: f32 = 7_000.0;
 /// How much of a flying stone's blow counts: it glances off and drops.
 const STONE_SHARE: f32 = 0.3;
 /// How much of a blow at the seam goes on into the leaves, and how much of one at a leaf's middle
@@ -119,6 +121,7 @@ pub struct Gateway {
     portcullis: Option<Timber>,
     landing: Option<Landing>,
     sagging: usize,
+    props: u8,
 }
 
 impl Gateway {
@@ -157,6 +160,7 @@ impl Gateway {
                 .map(|index| Timber::new(blocks[index], PORTCULLIS * toughness)),
             landing: None,
             sagging: 0,
+            props: 0,
         }
     }
 
@@ -189,6 +193,32 @@ impl Gateway {
             (None, Some(bar)) => bar.share().min(self.weakest_leaf()),
             _ => 0.0,
         }
+    }
+
+    /// How worn the doors are, 0 to 1, whatever hangs before them.
+    #[must_use]
+    pub fn worn(&self) -> f32 {
+        1.0 - self
+            .bar
+            .map_or(0.0, |bar| bar.share().min(self.weakest_leaf()))
+    }
+
+    /// The timbers that prop the doors from behind.
+    #[must_use]
+    pub fn props(&self) -> u8 {
+        self.props
+    }
+
+    /// One more timber is wedged against the doors: they bear so much more again.
+    pub(crate) fn prop(&mut self) {
+        let Some(bar) = &mut self.bar else {
+            return;
+        };
+        let leaves = self.leaves.iter_mut().map(|leaf| &mut leaf.timber);
+        for timber in leaves.chain([bar]) {
+            timber.left = (timber.left + PROP).min(timber.whole);
+        }
+        self.props += 1;
     }
 
     fn weakest_leaf(&self) -> f32 {

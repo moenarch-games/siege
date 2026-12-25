@@ -8,26 +8,34 @@
 
 pub mod breach;
 pub mod castle;
+pub mod crew;
 pub mod engine;
 pub mod field;
+pub mod garrison;
 pub mod gate;
 pub mod gunner;
 mod hash;
 pub mod material;
 pub mod math;
+pub mod missile;
 pub mod mound;
 pub mod parts;
+pub mod people;
+pub mod posts;
 pub mod scenario;
 pub mod siege;
 pub mod structure;
 
 pub use castle::{Castle, Difficulty, Station, Style};
+pub use crew::{Besiegers, Muster};
 pub use engine::{Engine, EngineState, Ram, Setting, Timing};
 pub use field::{Event, Field, Form, Piece, PieceId, Pose, Role};
+pub use garrison::{Garrison, GarrisonSpec};
 pub use gate::{Barrier, Blow, Gateway};
 pub use material::Material;
 pub use math::{Quaternion, Vector};
 pub use parts::Part;
+pub use people::{Doing, Health, People, Person, Side, Trade};
 pub use scenario::{EngineSpec, Scenario};
 pub use siege::{Banner, Command, Outcome, Shot, Siege, WonBy};
 pub use structure::{Block, Blueprint, Corner, Passage, PassageKind, Place, Trim};

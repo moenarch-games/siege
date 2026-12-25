@@ -1,20 +1,17 @@
 //! The ram at the gate: what its blows do, what doors bear, and what a breach and the banner are.
 
-use siege_sim::gunner::{Crew, Plan, carry_out};
+use siege_sim::gunner::{Crew, Heeds, Plan, carry_out};
 use siege_sim::{
-    Banner, Barrier, Blow, Command, Difficulty, EngineSpec, EngineState, Outcome, PassageKind,
+    Banner, Barrier, Blow, Command, Difficulty, EngineState, GarrisonSpec, Outcome, PassageKind,
     Role, Scenario, Siege, WonBy,
 };
 
-/// The gate of a castle on level ground whose battlements stay out of the way.
-fn at_the_gate(difficulty: Difficulty, strength: f32) -> Siege {
-    let mut scenario = Scenario::castle(4, difficulty);
-    for engine in &mut scenario.engines {
-        if let EngineSpec::Ram(spec) = engine {
-            spec.strength = strength;
-        }
-    }
-    Siege::new(scenario)
+/// The gate of a castle that nobody holds.
+fn at_the_gate(difficulty: Difficulty) -> Siege {
+    Siege::new(Scenario {
+        garrison: GarrisonSpec::NONE,
+        ..Scenario::castle(4, difficulty)
+    })
 }
 
 /// Works the ram until `enough` says so.
@@ -27,9 +24,9 @@ fn ram(siege: &mut Siege, crew: Crew, enough: impl Fn(&Siege) -> bool) {
 }
 
 fn first_blow(draw: f32, trunk: f32, heave: Option<f32>) -> Blow {
-    let mut siege = at_the_gate(Difficulty::Normal, 20.0);
+    let mut siege = at_the_gate(Difficulty::Normal);
     let crew = Crew {
-        ram: [draw, trunk, 0.0],
+        ram: [draw, trunk, 0.0, 0.0],
         heave,
     };
     ram(&mut siege, crew, |siege| !siege.blows().is_empty());
@@ -59,7 +56,7 @@ fn a_blow_grows_with_draw_mass_and_a_heave_in_time() {
 #[test]
 fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
     let opened = |crew| {
-        let mut siege = at_the_gate(Difficulty::Normal, 200.0);
+        let mut siege = at_the_gate(Difficulty::Normal);
         let open = |siege: &Siege| siege.gate().is_some_and(|gate| gate.barrier().is_none());
         ram(&mut siege, crew, |siege| {
             open(siege) || siege.blows().len() >= 60
@@ -69,7 +66,7 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
     let (good, open) = opened(Crew::GOOD);
     assert!(open && (4..=10).contains(&good), "{good} good blows");
     let (bad, _) = opened(Crew {
-        ram: [0.6, 1.6, 0.0],
+        ram: [0.6, 1.6, 0.0, 0.0],
         heave: None,
     });
     assert!(bad >= 3 * good, "{bad} bad blows, {good} good ones");
@@ -77,8 +74,8 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
 
 #[test]
 fn a_rammed_gate_is_a_breach() {
-    let mut siege = at_the_gate(Difficulty::Easy, 30.0);
-    carry_out(&mut siege, Plan::Ram, Crew::GOOD, |_| [0.0; 4]);
+    let mut siege = at_the_gate(Difficulty::Easy);
+    carry_out(&mut siege, Plan::Ram, Crew::GOOD, Heeds::ALL, |_| [0.0; 4]);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Breach));
     let passages = &siege.scenario().structure.passages;
     let gate = passages
@@ -91,7 +88,7 @@ fn a_rammed_gate_is_a_breach() {
 
 #[test]
 fn a_portcullis_is_met_before_the_doors() {
-    let mut siege = at_the_gate(Difficulty::Hard, 60.0);
+    let mut siege = at_the_gate(Difficulty::Hard);
     let meets = |siege: &Siege| siege.gate().and_then(|gate| gate.barrier()).map(|(b, _)| b);
     assert_eq!(meets(&siege), Some(Barrier::Portcullis));
     ram(&mut siege, Crew::GOOD, |siege| {
@@ -103,13 +100,13 @@ fn a_portcullis_is_met_before_the_doors() {
 #[test]
 fn stones_do_little_to_doors() {
     // Straight at the gate: every blow of a stone counts for less than a middling one of the ram.
-    let mut siege = at_the_gate(Difficulty::Normal, 20.0);
+    let mut siege = at_the_gate(Difficulty::Normal);
     let practice = siege_sim::gunner::Practice::new();
     for _ in 0..3 {
         while siege.engine().state() != EngineState::Ready {
             siege.tick(&[]);
         }
-        let aim = siege_sim::gunner::next_shot(&siege, &practice);
+        let aim = siege_sim::gunner::next_shot(&siege, &practice, Heeds::NONE);
         let mut commands = siege_sim::gunner::turns(&siege, aim);
         commands.push(Command::Act { engine: 0 });
         siege.tick(&commands);
@@ -127,15 +124,13 @@ fn stones_do_little_to_doors() {
 
 #[test]
 fn the_ram_comes_up_strikes_and_goes_back_out_of_reach() {
-    let mut siege = at_the_gate(Difficulty::Normal, 20.0);
+    let mut siege = at_the_gate(Difficulty::Normal);
     let (engine, camp) = siege.ram().map(|(at, ram)| (at, ram.way().1)).expect("one");
     assert_eq!(siege.ram().expect("a ram").1.state(), EngineState::Camped);
     let ready = |siege: &Siege| siege.engines()[engine].state() == EngineState::Ready;
     ram(&mut siege, Crew::GOOD, ready);
     let (_, there) = siege.ram().expect("a ram");
     assert!(there.way().0 < 6.0);
-    let tired = there.strength().0;
-    assert!(tired < there.strength().1, "the way up costs strength");
     siege.tick(&[Command::Withdraw { engine }]);
     for _ in 0..4000 {
         siege.tick(&[]);
@@ -147,7 +142,7 @@ fn the_ram_comes_up_strikes_and_goes_back_out_of_reach() {
 
 #[test]
 fn the_banner_counts_only_once_its_tower_is_down() {
-    let mut siege = at_the_gate(Difficulty::Normal, 20.0);
+    let mut siege = at_the_gate(Difficulty::Normal);
     assert_eq!(siege.banner(), Some(Banner::Flying));
     let standard = siege
         .field()

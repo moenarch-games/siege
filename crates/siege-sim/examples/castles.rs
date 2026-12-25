@@ -3,11 +3,16 @@
 //! seconds; `win FROM TO [DIFFICULTY]` has the gunner besiege each with its own stones and crew: by
 //! stones at the gate and at a wall, by the ram, and by both at once; `watch SEED SIDE` tells every
 //! stone of one siege with what it cost to simulate; `waste FROM TO [DIFFICULTY]` throws them over the
-//! castle while the ram taps at the door. Difficulties are easy, normal and hard.
+//! castle while the ram taps at the door; `table FROM TO DIFFICULTY [WAY..]` adds up how sieges go
+//! by plan, by what of the garrison the gunner ignores and by what the garrison lacks. Difficulties are easy, normal and hard.
 
-use siege_sim::gunner::{Crew, Plan, Practice, carry_out, next_shot, turns};
-use siege_sim::{Castle, Command, Difficulty, EngineState, Outcome, Role, Scenario, Siege, Vector};
-use std::sync::atomic::{AtomicU32, Ordering};
+use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, carry_out, next_shot, turns};
+use siege_sim::{
+    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, Role, Scenario, Side,
+    Siege, Vector, WonBy,
+};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Time spent on a thread; wall time where a platform does not count it.
@@ -109,41 +114,226 @@ fn stand(seed: u32, difficulty: Difficulty) -> (String, bool) {
     (line, good)
 }
 
+/// What a siege came to.
+#[derive(Clone, Debug)]
+struct Result {
+    outcome: Outcome,
+    seconds: u64,
+    stones: usize,
+    left: u16,
+    blows: usize,
+    /// Of the besiegers and of the garrison, how many are out of the fight, and how many there
+    /// were of the garrison.
+    lost: usize,
+    fallen: usize,
+    held: usize,
+    throwers: usize,
+    mended: u16,
+    shots: u32,
+    mean: f64,
+    worst: f64,
+}
+
+fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Practice) -> Result {
+    let timber = scenario.garrison.timber;
+    let mut siege = Siege::new(scenario);
+    let mut captain = Captain::new(plan, crew, heeds);
+    let (mut spent, mut worst) = (0.0f64, 0.0f64);
+    let mut lay = |siege: &Siege| next_shot(siege, practice, heeds);
+    while let Some(commands) = captain.commands(&siege, &mut lay) {
+        let clock = Clock::start();
+        siege.tick(&commands);
+        let took = clock.elapsed().as_secs_f64() * 1000.0;
+        spent += took;
+        worst = worst.max(took);
+    }
+    let people = siege.people().all().iter();
+    let lost = people
+        .filter(|p| p.side == Side::Besiegers && p.health == Health::Down)
+        .count();
+    let (up, held) = siege.garrison().strength(siege.people());
+    Result {
+        outcome: siege.outcome(),
+        seconds: siege.ticks() / 60,
+        stones: siege.shots().len(),
+        left: siege.stones(),
+        blows: siege.blows().iter().filter(|blow| blow.rammed).count(),
+        lost,
+        fallen: held - up,
+        held,
+        throwers: siege
+            .garrison()
+            .throwers()
+            .iter()
+            .filter(|t| t.is_lost())
+            .count(),
+        mended: timber - siege.garrison().timber(),
+        shots: siege.garrison().throwers().iter().map(|t| t.shots).sum(),
+        mean: spent / siege.ticks() as f64,
+        worst,
+    }
+}
+
+const PLANS: [(&str, Plan); 4] = [
+    ("gate", Plan::Stones(0)),
+    ("wall", Plan::Stones(1)),
+    ("ram", Plan::Ram),
+    ("both", Plan::Both),
+];
+
 /// Which plans win with the castle's own stones and crew, and what they use.
 fn win(seed: u32, difficulty: Difficulty, practice: &Practice) -> (String, bool) {
     let castle = Castle::generate(seed, difficulty);
     let mut line = describe(&castle);
     let mut good = false;
-    let plans = [
-        ("gate", Plan::Stones(0)),
-        ("wall", Plan::Stones(1)),
-        ("ram", Plan::Ram),
-        ("both", Plan::Both),
-    ];
-    for (name, plan) in plans {
-        let mut siege = Siege::new(Scenario::castle(seed, difficulty));
-        carry_out(&mut siege, plan, Crew::GOOD, |siege| {
-            next_shot(siege, practice)
-        });
-        let blows = siege.blows().iter().filter(|blow| blow.rammed).count();
-        let how = match siege.outcome() {
+    for (name, plan) in PLANS {
+        let scenario = Scenario::castle(seed, difficulty);
+        let r = play(scenario, plan, Crew::GOOD, Heeds::ALL, practice);
+        let how = match r.outcome {
             Outcome::Won(by) => {
                 good = true;
                 format!("{by:?}")
             }
-            _ => "fails".to_owned(),
+            Outcome::Lost => "loses".to_owned(),
+            Outcome::Playing => "fails".to_owned(),
         };
-        let left = siege.ram().map_or(0.0, |(_, ram)| ram.strength().0);
         line += &format!(
-            " | {name} {how} {} stones {blows} blows, crew {left:.1}, {} s",
-            siege.shots().len(),
-            siege.ticks() / 60
+            " | {name} {how} {} stones {} blows {} s, lost {} of ours {}/{} of theirs {} engines, mended {}, {} bolts, tick {:.2}/{:.1} ms",
+            r.stones,
+            r.blows,
+            r.seconds,
+            r.lost,
+            r.fallen,
+            r.held,
+            r.throwers,
+            r.mended,
+            r.shots,
+            r.mean,
+            r.worst
         );
     }
     (
         format!("{} {line}", if good { "ok  " } else { "FAIL" }),
         good,
     )
+}
+
+/// How a siege can be gone about, for [`table`]: the gunner's plan, what it heeds, and what is taken
+/// from the garrison.
+type Way = (&'static str, Plan, Heeds, fn(&mut GarrisonSpec));
+const WAYS: [Way; 12] = [
+    ("both", Plan::Both, Heeds::ALL, |_| {}),
+    ("wall", Plan::Stones(1), Heeds::ALL, |_| {}),
+    ("ram", Plan::Ram, Heeds::ALL, |_| {}),
+    (
+        "ignores archers",
+        Plan::Both,
+        Heeds {
+            archers: false,
+            ..Heeds::ALL
+        },
+        |_| {},
+    ),
+    (
+        "ignores engines",
+        Plan::Both,
+        Heeds {
+            throwers: false,
+            ..Heeds::ALL
+        },
+        |_| {},
+    ),
+    (
+        "ignores mending",
+        Plan::Both,
+        Heeds {
+            mending: false,
+            ..Heeds::ALL
+        },
+        |_| {},
+    ),
+    ("ignores all", Plan::Both, Heeds::NONE, |_| {}),
+    ("without archers", Plan::Both, Heeds::ALL, |g| g.archers = 0),
+    ("without engines", Plan::Both, Heeds::ALL, |g| {
+        g.throwers = 0;
+    }),
+    ("without timber", Plan::Both, Heeds::ALL, |g| g.timber = 0),
+    ("without stones", Plan::Both, Heeds::ALL, |g| g.rocks = 0),
+    ("without garrison", Plan::Both, Heeds::ALL, |g| {
+        *g = GarrisonSpec::NONE;
+    }),
+];
+
+/// Plays every castle from `from` to `to` in every one of [`WAYS`] whose name begins with one of
+/// `only`, and adds them up.
+fn table(from: u32, to: u32, difficulty: Difficulty, only: &[String], practice: &Practice) {
+    let ways: Vec<_> = WAYS
+        .iter()
+        .filter(|way| only.is_empty() || only.iter().any(|name| way.0.starts_with(name.as_str())))
+        .collect();
+    let jobs: Vec<_> = (from..=to)
+        .flat_map(|seed| (0..ways.len()).map(move |way| (seed, way)))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(vec![Vec::new(); ways.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                while let Some(&(seed, way)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let (_, plan, heeds, change) = ways[way];
+                    let mut scenario = Scenario::castle(seed, difficulty);
+                    change(&mut scenario.garrison);
+                    let result = play(scenario, *plan, Crew::GOOD, *heeds, practice);
+                    results.lock().expect("no panic")[way].push((seed, result));
+                }
+            });
+        }
+    });
+    println!(
+        "| {} {from}-{to} | won | breach | standard | surrender | seconds | stones left | crew lost | theirs down | engines | mended | tick ms, worst | not won |",
+        difficulty.name()
+    );
+    println!("|{}", "---|".repeat(13));
+    for ((name, ..), mut results) in ways.iter().zip(results.into_inner().expect("no panic")) {
+        results.sort_by_key(|(seed, _)| *seed);
+        let count = results.len() as f64;
+        let by = |how: WonBy| {
+            let won = results
+                .iter()
+                .filter(|(_, r)| r.outcome == Outcome::Won(how));
+            won.count()
+        };
+        let won: Vec<_> = results
+            .iter()
+            .filter(|(_, r)| matches!(r.outcome, Outcome::Won(_)))
+            .collect();
+        let of_won = |what: fn(&Result) -> f64| {
+            won.iter().map(|(_, r)| what(r)).sum::<f64>() / won.len().max(1) as f64
+        };
+        let mean =
+            |what: fn(&Result) -> f64| results.iter().map(|(_, r)| what(r)).sum::<f64>() / count;
+        let failed: Vec<String> = results
+            .iter()
+            .filter(|(_, r)| !matches!(r.outcome, Outcome::Won(_)))
+            .map(|(seed, _)| seed.to_string())
+            .collect();
+        println!(
+            "| {name} | {}/{count} | {} | {} | {} | {:.0} | {:.1} | {:.1} | {:.0}% | {:.1} | {:.1} | {:.2}, {:.0} | {} |",
+            won.len(),
+            by(WonBy::Breach),
+            by(WonBy::Standard),
+            by(WonBy::Surrender),
+            of_won(|r| r.seconds as f64),
+            of_won(|r| f64::from(r.left)),
+            mean(|r| r.lost as f64),
+            100.0 * mean(|r| r.fallen as f64 / r.held.max(1) as f64),
+            mean(|r| r.throwers as f64),
+            mean(|r| f64::from(r.mended)),
+            mean(|r| r.mean),
+            results.iter().map(|(_, r)| r.worst).fold(0.0, f64::max),
+            failed.join(" "),
+        );
+    }
 }
 
 /// The first pieces of a woken castle to move faster than a crawl, and when.
@@ -180,7 +370,7 @@ fn watch(seed: u32, side: usize, difficulty: Difficulty) {
     println!("{}", describe(&Castle::generate(seed, difficulty)));
     siege.tick(&[Command::Haul { station: side }]);
     while siege.outcome() == Outcome::Playing {
-        let aim = next_shot(&siege, &practice);
+        let aim = next_shot(&siege, &practice, Heeds::NONE);
         let mut commands = turns(&siege, aim);
         commands.push(Command::Act { engine: 0 });
         siege.tick(&commands);
@@ -214,7 +404,7 @@ fn watch(seed: u32, side: usize, difficulty: Difficulty) {
 /// Whether the stones are lost when they are wasted.
 fn waste(seed: u32, difficulty: Difficulty) -> (String, bool) {
     let mut siege = Siege::new(Scenario::castle(seed, difficulty));
-    carry_out(&mut siege, Plan::Both, Crew::POOR, |_| {
+    carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
         [15.0, 12.0, 6.0, 10.0]
     });
     let good = siege.outcome() == Outcome::Lost;
@@ -230,6 +420,10 @@ fn main() {
     let difficulty = args.get(3).map_or(Difficulty::Normal, |name| {
         Difficulty::named(name).expect("easy, normal or hard")
     });
+    if what == "table" {
+        let only = args.get(4..).unwrap_or_default();
+        return table(from, to, difficulty, only, &Practice::new());
+    }
     if what == "watch" {
         return watch(from, number(2).unwrap_or(0) as usize, difficulty);
     }

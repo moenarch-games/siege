@@ -7,6 +7,7 @@
 //! pairs give a rectangle, anything else an irregular plan. Towers stand on its corners, walls
 //! between them and the gatehouse in the middle of the side that looks along +Z.
 
+use crate::garrison::GarrisonSpec;
 use crate::hash::unit;
 use crate::material::Material;
 use crate::math::{Vector, turn};
@@ -93,8 +94,10 @@ pub struct Castle {
     pub difficulty: Difficulty,
     /// The stones its besieger gets.
     pub stones: u16,
-    /// The strength the crew of their ram has ([`crate::engine::RamSpec::strength`]).
-    pub strength: f32,
+    /// How many besiegers wait to take the place of the fallen.
+    pub reserves: u16,
+    /// Who holds it.
+    pub garrison: GarrisonSpec,
     /// How much the gate bears, beside an ordinary one.
     pub gate_toughness: f32,
 }
@@ -506,20 +509,21 @@ impl Castle {
             });
         }
         let stations = stations(&structure);
-        let (stones, strength, gate_toughness) = match difficulty {
-            Difficulty::Easy => (stones(&plan) + 2, 20.0, 0.85),
-            Difficulty::Normal => (stones(&plan), 18.0, 1.0),
-            Difficulty::Hard => (stones(&plan).saturating_sub(1), 22.0, 1.2),
+        let (stones, reserves, gate_toughness) = match difficulty {
+            Difficulty::Easy => (stones(&plan) + 2, 8, 0.85),
+            Difficulty::Normal => (stones(&plan), 5, 1.0),
+            Difficulty::Hard => (stones(&plan).saturating_sub(1), 4, 1.2),
         };
         Self {
             seed,
             name,
             style: plan.style,
+            garrison: GarrisonSpec::of(difficulty, structure.stands.len()),
             structure,
             stations,
             difficulty,
             stones,
-            strength,
+            reserves,
             gate_toughness,
         }
     }

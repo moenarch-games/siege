@@ -129,12 +129,50 @@ pub struct Section {
     pub blocks: std::ops::Range<usize>,
 }
 
+/// A place on a structure where somebody can stand and look out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    /// The section it is on: an index into the sections.
+    pub section: usize,
+    /// Where the feet are.
+    pub at: Vector,
+    /// Out is along +Z turned by this.
+    pub yaw: f32,
+    pub kind: Footing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Footing {
+    /// On top of a wall, behind its battlements.
+    Walk,
+    /// On a tower's timber deck.
+    Deck,
+    /// Under a tower's roof, which has to be there.
+    Loft,
+}
+
+/// A hollow tower: people go up and down in it, and through it from wall to wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shaft {
+    pub section: usize,
+    /// The middle of its foot.
+    pub foot: Vector,
+    /// From its middle to its outer face, about.
+    pub reach: f32,
+    /// The top of its masonry over its foot.
+    pub top: f32,
+    /// It is part of the curtain, not of what stands in the ward.
+    pub curtain: bool,
+}
+
 /// Everything that stands on the field before the first shot.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Blueprint {
     pub blocks: Vec<Block>,
     pub sections: Vec<Section>,
     pub passages: Vec<Passage>,
+    pub stands: Vec<Stand>,
+    pub shafts: Vec<Shaft>,
     pub gate: Option<Gate>,
     /// Where the defenders' standard stands (its foot).
     pub standard: Option<Vector>,
@@ -251,6 +289,9 @@ pub enum Top {
     Roof(Material),
 }
 
+/// How far under a roof's foot people stand in a loft (metres).
+const UNDER_ROOF: f32 = 1.5;
+
 /// How many merlons an edge `units` long carries.
 fn merlons_on(units: u16) -> u16 {
     (units + 2) / 4
@@ -306,6 +347,17 @@ impl Blueprint {
         self.sections.push(Section {
             name,
             blocks: from..self.blocks.len(),
+        });
+    }
+
+    /// The section stacked last is hollow and has stairs in it.
+    fn shaft(&mut self, frame: Frame, reach: f32, courses: u16, curtain: bool) {
+        self.shafts.push(Shaft {
+            section: self.sections.len() - 1,
+            foot: frame.origin,
+            reach,
+            top: f32::from(courses) * UNIT,
+            curtain,
         });
     }
 
@@ -370,6 +422,33 @@ impl Blueprint {
             );
             it.block(frame, Part::Merlon, material, at, 0.0);
         });
+        // One behind every merlon and one in every gap between them.
+        let section = self.sections.len();
+        let places = (units.saturating_sub(spare(units)) / 2).max(1);
+        for place in 0..places {
+            let from = f32::from(spare(units)) / 2.0 + 1.0 + 2.0 * f32::from(place);
+            self.stands.push(Stand {
+                section,
+                at: frame.at(Vector(start + from * UNIT, courses.top(), -0.3 * UNIT)),
+                yaw: frame.yaw,
+                kind: Footing::Walk,
+            });
+        }
+    }
+
+    /// The stands of a tower's top: `count` around its middle, `out` from it.
+    fn lookouts(&mut self, frame: Frame, (count, out): (u16, f32), up: f32, kind: Footing) {
+        let section = self.sections.len();
+        for place in 0..count {
+            let yaw = std::f32::consts::TAU * (f32::from(place) + 0.5) / f32::from(count);
+            let at = turn(yaw).rotate(Vector(0.0, 0.0, out)) + Vector(0.0, up, 0.0);
+            self.stands.push(Stand {
+                section,
+                at: frame.at(at),
+                yaw: frame.yaw + yaw,
+                kind,
+            });
+        }
     }
 
     /// Calls `place` with where each merlon of an edge `units` long starts: two units long, with
@@ -390,6 +469,7 @@ impl Blueprint {
             it.crown_square(frame, material, blocks, courses, top);
         });
         let half = side(blocks) / 2.0;
+        self.shaft(frame, half, courses, true);
         self.passage(PassageKind::Tower, frame, half, half);
     }
 
@@ -457,6 +537,8 @@ impl Blueprint {
         let (deck, roof) = square_parts(blocks);
         if let (Top::Roof(cover), Some(roof)) = (top, roof) {
             self.block(frame, roof, cover, Vector(0.0, height, 0.0), 0.0);
+            let out = side(blocks) / 2.0 - UNIT - 0.35;
+            self.lookouts(frame, (4, out * 1.2), height - UNDER_ROOF, Footing::Loft);
             return;
         }
         self.deck(frame, deck, height);
@@ -486,6 +568,10 @@ impl Blueprint {
         let thick = deck.single().map_or(0.1, |half| half.1);
         let at = Vector(0.0, height + thick, 0.0);
         self.block(frame, deck, Material::Timber, at, 0.0);
+        let half = deck.single().map_or(1.0, |half| half.0);
+        let around = if half < 1.3 { 4 } else { 8 };
+        let ring = (around, half - 0.4);
+        self.lookouts(frame, ring, height + 2.0 * thick, Footing::Deck);
     }
 
     /// Stacks a round hollow tower.
@@ -519,6 +605,8 @@ impl Blueprint {
             let height = f32::from(courses) * UNIT;
             if let Top::Roof(cover) = top {
                 it.block(frame, roof, cover, Vector(0.0, height, 0.0), 0.0);
+                let ring = (6, ring.inner() - 0.35);
+                it.lookouts(frame, ring, height - UNDER_ROOF, Footing::Loft);
                 return;
             }
             it.deck(frame, deck, height);
@@ -533,6 +621,7 @@ impl Blueprint {
                 it.block(frame, Part::Merlon, material, at, yaw);
             }
         });
+        self.shaft(frame, ring.reach(), courses, true);
         self.passage(PassageKind::Tower, frame, ring.reach(), ring.reach());
     }
 
@@ -612,6 +701,7 @@ impl Blueprint {
             it.keep_ring(frame, material, [blocks; 2], courses);
             it.crown_square(frame, material, blocks, courses, Top::Battlements);
         });
+        self.shaft(frame, side(blocks) / 2.0, courses, false);
         self.raise_standard(frame, square_parts(blocks).0, courses);
     }
 
@@ -637,6 +727,7 @@ impl Blueprint {
             it.keep_ring(turret, material, [TURRET; 2], courses);
             it.crown_square(turret, material, TURRET, courses, Top::Battlements);
         });
+        self.shaft(turret, side(TURRET) / 2.0, courses, false);
         self.raise_standard(turret, square_parts(TURRET).0, courses);
     }
 

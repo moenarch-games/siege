@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use siege_sim::castle::{Castle, Difficulty, MOST_BLOCKS, MOST_IN_A_SECTION};
-use siege_sim::gunner::{Crew, Plan, Practice, besiege, carry_out, next_shot};
-use siege_sim::{Command, EngineState, Outcome, Part, Role, Scenario, Siege, Vector};
+use siege_sim::gunner::{Crew, Heeds, Plan, Practice, besiege, carry_out, next_shot};
+use siege_sim::{Command, EngineState, GarrisonSpec, Outcome, Part, Role, Scenario, Siege, Vector};
 
 #[test]
 fn every_seed_gives_a_whole_castle_and_always_the_same() {
@@ -107,14 +107,14 @@ fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario::castle(3, Difficulty::Normal));
     siege.tick(&[Command::Haul { station: 1 }]);
-    besiege(&mut siege, |siege| next_shot(siege, &practice));
+    besiege(&mut siege, |siege| next_shot(siege, &practice, Heeds::ALL));
     assert!(
         matches!(siege.outcome(), Outcome::Won(_)),
         "{:?}",
         siege.outcome()
     );
     let mut siege = Siege::new(Scenario::castle(3, Difficulty::Normal));
-    carry_out(&mut siege, Plan::Both, Crew::POOR, |_| {
+    carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
         [15.0, 12.0, 6.0, 10.0]
     });
     assert_eq!(siege.outcome(), Outcome::Lost);
@@ -128,9 +128,9 @@ fn castles_of_every_difficulty_can_be_won() {
         for difficulty in Difficulty::ALL {
             let practice = &practice;
             scope.spawn(move || {
-                let mut siege = Siege::new(Scenario::castle(1, difficulty));
-                carry_out(&mut siege, Plan::Both, Crew::GOOD, |siege| {
-                    next_shot(siege, practice)
+                let mut siege = Siege::new(Scenario::castle(101, difficulty));
+                carry_out(&mut siege, Plan::Both, Crew::GOOD, Heeds::ALL, |siege| {
+                    next_shot(siege, practice, Heeds::ALL)
                 });
                 assert!(
                     matches!(siege.outcome(), Outcome::Won(_)),
@@ -163,9 +163,10 @@ fn stones_break_a_gate_in_too_but_not_with_a_castle_s_budget() {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario {
         stones: 60,
+        garrison: GarrisonSpec::NONE,
         ..Scenario::castle(10, Difficulty::Normal)
     });
-    besiege(&mut siege, |siege| next_shot(siege, &practice));
+    besiege(&mut siege, |siege| next_shot(siege, &practice, Heeds::NONE));
     let gate = siege.scenario().stations[0].passage;
     assert!(siege.breaches()[gate].is_open(), "{:?}", siege.breaches());
     let budget = usize::from(Castle::generate(10, Difficulty::Normal).stones);
@@ -184,6 +185,12 @@ fn the_engine_is_hauled_only_while_it_is_loaded_and_shoots_at_the_castle_from_ev
         let target = siege.scenario().structure.passages[station.passage].centre;
         let off = target - station.foot;
         assert!(off.dot(ahead) > 0.99 * libm::hypotf(off.0, off.2));
+    }
+    // It has to be set up where it was hauled to.
+    siege.tick(&[Command::Act { engine: 0 }]);
+    assert_eq!(siege.engine().state(), EngineState::Moving);
+    while siege.engine().state() == EngineState::Moving {
+        siege.tick(&[]);
     }
     siege.tick(&[Command::Act { engine: 0 }]);
     assert_eq!(siege.engine().state(), EngineState::Throwing);

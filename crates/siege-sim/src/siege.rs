@@ -1,15 +1,22 @@
 //! A siege being played: the rules over a [`Field`], its [`Engine`]s and a [`Scenario`].
 
-use crate::breach::Breach;
-use crate::engine::{Engine, EngineState, Ram, Trebuchet};
-use crate::field::{Event, Field, PieceId, Role};
+use crate::TICK;
+use crate::breach::{Breach, Reading};
+use crate::crew::{self, Besiegers, RAM_COVER};
+use crate::engine::{Engine, EngineState, Ram, Shift, Trebuchet};
+use crate::field::{Event, Field, PieceId, RAM_BEAM, Role};
+use crate::garrison::works::{self, Mending};
+use crate::garrison::{Garrison, GateSeen, Sight};
 use crate::gate::{Blow, Gateway};
 use crate::hash::Hasher;
 use crate::material::Material;
 use crate::math::Vector;
+use crate::missile::{Kind, Missiles, Struck};
+use crate::mound::Mound;
 use crate::parts::Part;
+use crate::people::{People, Side};
 use crate::scenario::{EngineSpec, Scenario};
-use crate::structure::{Block, Place};
+use crate::structure::{Block, PassageKind, Place};
 
 /// What a player asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,17 +39,19 @@ pub enum Command {
 /// How a siege was won.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WonBy {
-    /// The wall has a gap to storm through.
+    /// A way in was open for longer than the garrison could hold it.
     Breach,
     /// The defenders' standard fell, and the tower that carried it.
     Standard,
+    /// The garrison gave up.
+    Surrender,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Playing,
     Won(WonBy),
-    /// The stones are spent, the ram can do no more, and the walls stand.
+    /// Every engine has spent what it has or lost its crew, and there is no way in.
     Lost,
 }
 
@@ -60,7 +69,8 @@ pub struct Shot {
     pub broken: u32,
 }
 
-/// The passage is read every so many ticks, and a breach must stay open for so many readings.
+/// The passage is read every so many ticks, and a breach must stay open for so many readings,
+/// if nobody holds it for longer.
 const READING: u64 = 15;
 const READINGS_HELD: u32 = 4;
 /// The standard counts as fallen when it leans past this: its up axis' height.
@@ -118,9 +128,15 @@ pub struct Siege {
     shots: Vec<Shot>,
     last_loosed: u64,
     breaches: Vec<Breach>,
+    /// How high every passage was at first.
+    whole: Vec<f32>,
     held: u32,
     outcome: Outcome,
     events: Vec<Event>,
+    people: People,
+    garrison: Garrison,
+    besiegers: Besiegers,
+    missiles: Missiles,
 }
 
 impl Siege {
@@ -196,7 +212,7 @@ impl Siege {
             }
         }
         let station = scenario.stations.first().copied().unwrap_or_default();
-        let engines = scenario
+        let engines: Vec<Engine> = scenario
             .engines
             .iter()
             .map(|spec| match spec {
@@ -209,7 +225,10 @@ impl Siege {
                 EngineSpec::Ram(spec) => Engine::Ram(Ram::new(&mut field, spec.clone())),
             })
             .collect();
-        let breaches = Breach::read(&field, &structure.passages);
+        let breaches = Reading::of(&field, &structure.passages).breaches();
+        let mut people = People::default();
+        let garrison = Garrison::new(&mut people, structure, &blocks, scenario.garrison);
+        let besiegers = Besiegers::new(&mut people, &engines, scenario.reserves);
         Self {
             stones: scenario.stones.saturating_sub(1),
             scenario,
@@ -225,10 +244,15 @@ impl Siege {
             tick: 0,
             shots: Vec::new(),
             last_loosed: 0,
+            whole: breaches.iter().map(|breach| breach.height).collect(),
             breaches,
             held: 0,
             outcome: Outcome::Playing,
             events: Vec::new(),
+            people,
+            garrison,
+            besiegers,
+            missiles: Missiles::default(),
         }
     }
 
@@ -341,6 +365,49 @@ impl Siege {
         self.breaches.iter().min_by(lower).copied()
     }
 
+    /// Everybody, of both sides.
+    #[must_use]
+    pub fn people(&self) -> &People {
+        &self.people
+    }
+
+    #[must_use]
+    pub fn garrison(&self) -> &Garrison {
+        &self.garrison
+    }
+
+    #[must_use]
+    pub fn besiegers(&self) -> &Besiegers {
+        &self.besiegers
+    }
+
+    /// Arrows and bolts.
+    #[must_use]
+    pub fn missiles(&self) -> &Missiles {
+        &self.missiles
+    }
+
+    /// How long a way in has been open, and for how long it has to be (seconds).
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn hold(&self) -> (f32, f32) {
+        let reading = READING as f32 * TICK;
+        let least = READINGS_HELD as f32 * reading;
+        let needed = self.garrison.holds(&self.people).max(least);
+        ((self.held as f32 * reading).min(needed), needed)
+    }
+
+    /// Whether an engine has nothing left to do or nobody left to do it.
+    #[must_use]
+    pub fn is_out(&self, engine: usize) -> bool {
+        self.besiegers.is_lost(&self.people, engine)
+            || match &self.engines[engine] {
+                Engine::Trebuchet(_) => self.stones() == 0,
+                // An open gate leaves a ram nothing to do.
+                Engine::Ram(ram) => ram.is_spent() || self.barrier().is_none(),
+            }
+    }
+
     /// What happened in the last tick.
     #[must_use]
     pub fn events(&self) -> &[Event] {
@@ -362,15 +429,29 @@ impl Siege {
 
     /// Plays one tick with the player's commands.
     pub fn tick(&mut self, commands: &[Command]) {
+        self.order(commands);
+        self.work();
+        self.tick += 1;
+        self.events = self.field.drain_events();
+        self.follow_shot();
+        self.judge();
+    }
+
+    /// Takes commands while time stands still; the next tick begins with them.
+    pub fn order(&mut self, commands: &[Command]) {
         for &command in commands {
             match command {
                 Command::Adjust {
-                    engine,
+                    engine: number,
                     setting,
                     steps,
                 } => {
-                    if let Some(engine) = self.engines.get_mut(engine) {
+                    if let Some(engine) = self.engines.get_mut(number) {
+                        let before = engine.stand().0;
                         engine.adjust(&mut self.field, setting, steps);
+                        if engine.stand().0 != before {
+                            self.besiegers.follow(&mut self.people, engine, number);
+                        }
                     }
                 }
                 Command::Haul { station } if self.outcome == Outcome::Playing => {
@@ -378,6 +459,7 @@ impl Siege {
                         && self.engines[0].haul(&mut self.field, to.foot, to.towards)
                     {
                         self.station = station;
+                        self.besiegers.follow(&mut self.people, &self.engines[0], 0);
                     }
                 }
                 Command::Act { engine } if self.outcome == Outcome::Playing => {
@@ -401,24 +483,39 @@ impl Siege {
                 Command::Haul { .. } | Command::Act { .. } => {}
             }
         }
-        self.work();
-        self.tick += 1;
-        self.events = self.field.drain_events();
-        self.follow_shot();
-        self.judge();
+    }
+
+    /// How far before the gate's middle the next thing for the ram to strike is.
+    fn barrier(&self) -> Option<f32> {
+        let gate = self.gate.as_ref()?;
+        if let Some((_, face)) = gate.barrier() {
+            return Some(face);
+        }
+        let mut barricades = self.garrison.barricades().iter();
+        let passages = &self.scenario.structure.passages;
+        barricades
+            .any(|barricade| passages[barricade.passage].kind == PassageKind::Gate)
+            .then_some(works::DEEP)
     }
 
     /// The engines and the field move on by a tick, and the gate and the ram take what they got.
     fn work(&mut self) {
         let winding = self.engine().state() == EngineState::Winding;
-        let barrier = self.gate.as_ref().and_then(Gateway::barrier);
-        let barrier = barrier.map(|(_, face)| face);
+        let barrier = self.barrier();
+        let hands: Vec<f32> = (0..self.engines.len())
+            .map(|engine| self.besiegers.hands(&self.people, engine))
+            .collect();
         // The one that steps the field goes last: it takes the others' work with it.
         let mut stepped = false;
         for last in [false, true] {
-            for engine in &mut self.engines {
+            for (engine, &hands) in self.engines.iter_mut().zip(&hands) {
                 if engine.steps_the_field() == last {
-                    engine.tick(&mut self.field, self.stones > 0, barrier);
+                    let shift = Shift {
+                        reload: self.stones > 0,
+                        barrier,
+                        hands,
+                    };
+                    engine.tick(&mut self.field, shift);
                     stepped |= last;
                 }
             }
@@ -444,6 +541,170 @@ impl Siege {
                 self.shake(blow.impulse);
             }
         }
+        self.folk();
+    }
+
+    /// What the people of both sides do in a tick, and what is done to them.
+    fn folk(&mut self) {
+        let tick = self.tick;
+        let spare = self.engines[0].loaded();
+        self.people.meet(&mut self.field, spare, tick);
+        for (at, impulse) in self.field.drain_blows() {
+            self.people.shake(&mut self.field, at, impulse, tick);
+            self.garrison.shake(&mut self.field, at, impulse);
+        }
+        self.break_barricades();
+        let ram = self.ram().map(|(_, ram)| {
+            let (at, _) = ram.stand();
+            (at, ram.way().0, ram.state() != EngineState::Camped)
+        });
+        let stone = self.shots.last().filter(|shot| !shot.landed);
+        let stone = stone.filter(|shot| spare != Some(shot.stone));
+        let stone = stone.and_then(|shot| {
+            Some((
+                self.field.pose(shot.stone)?.position,
+                self.field.velocity(shot.stone)?,
+            ))
+        });
+        let gate = self.gate.as_ref().map(|gate| GateSeen {
+            frame: gate.gate().frame,
+            section: gate.gate().section,
+            closed: gate.barrier().is_some(),
+            worn: gate.worn(),
+            props: gate.props(),
+        });
+        let sight = Sight {
+            tick,
+            engine: self.engines[0].stand().0,
+            ram,
+            stone,
+            passages: &self.scenario.structure.passages,
+            breaches: &self.breaches,
+            whole: &self.whole,
+            gate,
+        };
+        let yielded = self.garrison.has_yielded();
+        let mended = self.garrison.tick(
+            &mut self.field,
+            &mut self.people,
+            &mut self.missiles,
+            &sight,
+        );
+        for work in mended {
+            if work.what == Mending::Prop
+                && let Some(gate) = &mut self.gate
+            {
+                gate.prop();
+            }
+            self.field.report(Event::Mended { at: work.at });
+        }
+        if !yielded && self.garrison.has_yielded() {
+            let at = self
+                .scenario
+                .structure
+                .gate
+                .map_or(Vector::ZERO, |gate| gate.frame.origin);
+            self.field.report(Event::Yielded { at });
+        }
+        let mound = self.scenario.structure.mound.as_ref();
+        let ground = |at: Vector| mound.map_or(0.0, |mound: &Mound| mound.height_at(at.0, at.2));
+        self.besiegers
+            .tick(&mut self.people, &self.engines, ground, tick);
+        let mut covers = Vec::new();
+        for engine in &self.engines {
+            crew::covers(engine, &mut covers);
+        }
+        for (missile, what) in self.missiles.tick(&self.people, &covers, ground, tick) {
+            match what {
+                Struck::Person(who) => {
+                    let garrison = self.people.get(who).side == Side::Garrison;
+                    self.field.report(Event::Hurt {
+                        at: missile.at,
+                        garrison,
+                    });
+                    match missile.kind {
+                        Kind::Arrow => self.people.wound(who, tick),
+                        Kind::Bolt => self.people.fell(who, tick),
+                    }
+                }
+                Struck::Cover(tag) if missile.kind == Kind::Bolt && tag < RAM_COVER => {
+                    if let Engine::Trebuchet(engine) = &mut self.engines[0]
+                        && engine.pierced(tag)
+                    {
+                        let at = missile.at;
+                        let material = Material::Timber;
+                        self.field.report(Event::Broke { at, material });
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.people.tick(&mut self.field, tick);
+    }
+
+    /// Stones and the ram's beam go through what the garrison has put in their way.
+    fn break_barricades(&mut self) {
+        if self.garrison.barricades().is_empty() {
+            return;
+        }
+        // What moves: its middle or its tip, how it moves, its reach and weight.
+        let mut movers: Vec<(Option<PieceId>, Vector, Vector, f32, f32)> = self
+            .field
+            .movers
+            .iter()
+            .map(|m| (Some(m.id), m.at, m.velocity, m.reach, m.mass))
+            .collect();
+        if let (Some(pose), Some(velocity)) =
+            (self.field.pose(RAM_BEAM), self.field.velocity(RAM_BEAM))
+        {
+            let half = Part::RamBeam.single().map_or(3.3, |half| half.2);
+            let tip = pose.position + pose.orientation.rotate(Vector(0.0, 0.0, half));
+            movers.push((None, tip, velocity, 0.1, self.field.weight(RAM_BEAM)));
+        }
+        let mut broken = Vec::new();
+        self.garrison.barricades_mut().retain(|barricade| {
+            let hit = movers.iter().find(|&&(_, at, velocity, reach, mass)| {
+                let push = mass * velocity.length();
+                barricade.meets(at - velocity * TICK, at, reach, push)
+            });
+            if let Some(&(id, _, velocity, ..)) = hit {
+                broken.push((*barricade, id, velocity));
+            }
+            hit.is_none()
+        });
+        for (barricade, id, velocity) in broken {
+            let at = barricade.pose.position;
+            self.field
+                .splinter(at, barricade.yaw, barricade.half(), velocity);
+            if let Some(id) = id {
+                self.field.send(id, velocity * 0.7);
+            }
+        }
+    }
+
+    /// What bars each passage now, with the garrison's timber in it. What has lost its footing
+    /// comes down.
+    fn read(&mut self) {
+        let mut reading = Reading::of(&self.field, &self.scenario.structure.passages);
+        let mut fallen = Vec::new();
+        self.garrison.barricades_mut().retain(|barricade| {
+            let under = reading.height(barricade.passage, barricade.along);
+            let stands = barricade.foot < under + 0.6;
+            if !stands {
+                fallen.push(*barricade);
+            }
+            stands
+        });
+        for barricade in fallen {
+            let at = barricade.pose.position;
+            self.field
+                .splinter(at, barricade.yaw, barricade.half(), Vector::ZERO);
+        }
+        for barricade in self.garrison.barricades() {
+            let span = (barricade.foot, barricade.top);
+            reading.bar(barricade.passage, barricade.along, works::WIDE, span);
+        }
+        self.breaches = reading.breaches();
     }
 
     /// A ram's blow goes through the piers into the wall: what stands loose on it lurches out.
@@ -509,11 +770,16 @@ impl Siege {
     }
 
     fn judge(&mut self) {
-        let passages = &self.scenario.structure.passages;
-        if self.tick.is_multiple_of(READING) && !passages.is_empty() {
-            // Nothing moved: nothing to read.
-            if !self.field.at_rest() {
-                self.breaches = Breach::read(&self.field, passages);
+        let passages = !self.scenario.structure.passages.is_empty();
+        if self.tick.is_multiple_of(READING) && passages {
+            // Nothing moved and nothing was built: nothing to read.
+            let built = self
+                .garrison
+                .barricades()
+                .iter()
+                .any(|b| b.since + READING >= self.tick);
+            if built || !self.field.at_rest() {
+                self.read();
                 self.read_carrier();
             }
             let open = self.breach().is_some_and(Breach::is_open);
@@ -523,16 +789,15 @@ impl Siege {
             return;
         }
         let fallen = self.banner() == Some(Banner::Fallen);
-        let spent = self.stones() == 0
-            && (self.engines.iter().skip(1)).all(|engine| {
-                // An open gate leaves a ram nothing to do.
-                engine.is_spent() || self.gate.as_ref().and_then(Gateway::barrier).is_none()
-            });
+        let spent = (0..self.engines.len()).all(|engine| self.is_out(engine));
+        let (held, needed) = self.hold();
         let waited = self.tick - self.last_loosed;
-        if self.held >= READINGS_HELD {
+        if held >= needed {
             self.outcome = Outcome::Won(WonBy::Breach);
         } else if fallen {
             self.outcome = Outcome::Won(WonBy::Standard);
+        } else if self.garrison.has_yielded() {
+            self.outcome = Outcome::Won(WonBy::Surrender);
         } else if spent
             && self.held == 0
             && waited > LAST_LOOK
@@ -545,7 +810,7 @@ impl Siege {
     /// Whether the wall and the stones have stopped moving.
     fn settled(&self) -> bool {
         self.field.pieces().all(|(id, piece)| {
-            piece.role == Role::Engine
+            matches!(piece.role, Role::Engine | Role::Person)
                 || self
                     .field
                     .velocity(id)
@@ -567,6 +832,7 @@ impl Siege {
             Outcome::Won(WonBy::Breach) => 1,
             Outcome::Won(WonBy::Standard) => 2,
             Outcome::Lost => 3,
+            Outcome::Won(WonBy::Surrender) => 4,
         });
         for engine in &self.engines {
             engine.hash_into(&mut hasher);
@@ -575,6 +841,10 @@ impl Siege {
             gate.hash_into(&mut hasher);
         }
         self.field.hash_into(&mut hasher);
+        self.people.hash_into(&mut hasher);
+        self.garrison.hash_into(&mut hasher);
+        self.besiegers.hash_into(&mut hasher);
+        self.missiles.hash_into(&mut hasher);
         hasher.finish()
     }
 }

@@ -15,7 +15,7 @@ fn main() {
     let difficulty = args.get(1).and_then(|a| Difficulty::named(a));
     let mut siege = Siege::new(Scenario::castle(seed, difficulty.unwrap_or_default()));
     let crew = Crew {
-        ram: [real(2, 1.0), real(3, 1.6), real(5, 0.0)],
+        ram: [real(2, 1.0), real(3, 1.6), real(5, 0.0), real(6, 1.2)],
         heave: args.get(4).map_or(Crew::GOOD.heave, |a| a.parse().ok()),
     };
     let (mut blows, mut idle, mut worst, mut spent) = (0, 0, 0.0f64, 0.0);
@@ -32,11 +32,11 @@ fn main() {
             blows = siege.blows().len();
             let ram = siege.ram().expect("the ram").1;
             println!(
-                "{:6.1} s {:?} {:?} strength {:.1} frame {:.2} holds {:.2} awake {}",
+                "{:6.1} s {:?} {:?} hands {:.2} frame {:.2} holds {:.2} awake {}",
                 siege.ticks() as f32 / 60.0,
                 siege.blows()[blows - 1],
                 ram.rhythm(),
-                ram.strength().0,
+                siege.besiegers().hands(siege.people(), 1),
                 ram.soundness(),
                 siege.gate().map_or(0.0, |gate| gate.holds()),
                 siege.field().awake()
@@ -45,12 +45,12 @@ fn main() {
     }
     let ram = siege.ram().expect("the ram").1;
     println!(
-        "{:?} after {:.1} s, {blows} blows; ram {:?} at {:.2?}, strength {:.1}, frame {:.2}; mean {:.2} ms, worst {worst:.1} ms",
+        "{:?} after {:.1} s, {blows} blows; ram {:?} at {:.2?}, hands {:.2}, frame {:.2}; mean {:.2} ms, worst {worst:.1} ms",
         siege.outcome(),
         siege.ticks() as f32 / 60.0,
         ram.state(),
         ram.way(),
-        ram.strength().0,
+        siege.besiegers().hands(siege.people(), 1),
         ram.soundness(),
         spent / siege.ticks() as f64
     );

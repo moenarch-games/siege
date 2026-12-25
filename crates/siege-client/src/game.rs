@@ -16,7 +16,9 @@ use render_engine::scene::{
     Ambient, Camera as Lens, Fog, FogFalloff, Scene, ShadowFilter, ShadowMapSizes, Sky, Sun,
     SunShadows, Tonemapping,
 };
-use siege_sim::{Command, Difficulty, Engine, EngineState, Outcome, Scenario, Siege, TICK};
+use siege_sim::{
+    Command, Difficulty, Engine, EngineState, GarrisonSpec, Outcome, Scenario, Siege, TICK,
+};
 use winit::keyboard::KeyCode;
 
 /// A slow frame plays at most so many ticks: the siege slows down instead of falling behind.
@@ -85,6 +87,14 @@ pub struct Game {
     particle_steps: u32,
 }
 
+/// A castle without its garrison, which is not drawn yet.
+fn undefended(seed: u32, difficulty: Difficulty) -> Scenario {
+    Scenario {
+        garrison: GarrisonSpec::NONE,
+        ..Scenario::castle(seed, difficulty)
+    }
+}
+
 impl Game {
     /// Sets the first siege up in `gpu`'s world.
     pub fn new(
@@ -94,7 +104,7 @@ impl Game {
         script: Script,
         (seed, difficulty): (u32, Difficulty),
     ) -> Self {
-        let siege = Siege::new(Scenario::castle(seed, difficulty));
+        let siege = Siege::new(undefended(seed, difficulty));
         let stage = Stage::new(&mut gpu.world, &siege, art);
         let effects = Effects::new(gpu);
         gpu.set_grading(grading());
@@ -286,7 +296,7 @@ impl Game {
     fn besiege(&mut self, world: &mut render_engine::world::World, castle: (u32, Difficulty)) {
         self.typed = None;
         self.choose(0);
-        self.siege = Siege::new(Scenario::castle(castle.0, castle.1));
+        self.siege = Siege::new(undefended(castle.0, castle.1));
         self.begin(world);
         self.whole = whole(&self.siege);
         self.look(View::Field);
@@ -595,7 +605,7 @@ impl Game {
             "ram": siege.ram().map(|(_, ram)| serde_json::json!({
                 "state": format!("{:?}", ram.state()),
                 "far": ram.way().0,
-                "strength": ram.strength().0,
+                "strength": self.siege.besiegers().hands(self.siege.people(), 1),
                 "until": ram.until_strike(siege.field()),
             })),
             "blows": siege.blows().len(),
