@@ -5,7 +5,7 @@ its gate; both engines are simulated, the castle is a thousand and more rigid bl
 you hit it. It is held by a garrison that shoots back, mends and falls with its walls. Every seed is
 another castle.
 
-![A limestone castle](docs/pictures/castle-limestone.jpg)
+![A limestone castle and its garrison](docs/pictures/garrison.jpg)
 
 **Play: <https://moenarch-games.github.io/siege/>** (WebGPU, or WebGL 2 where a browser has none)
 
@@ -84,6 +84,12 @@ and works at half speed. A few more wait in reserve. A crew with too few left ru
 | **duck** when a stone comes at them | nobody shoots while they are down: a good moment for the ram |
 
 Taken back out of reach (B), the ram's crew binds up its wounds.
+
+| | |
+| --- | --- |
+| ![The ram under arrows](docs/pictures/ram-under-arrows.jpg) Hides on the ram, and archers over the gate | ![A crew behind its mantlets](docs/pictures/crew-behind-mantlets.jpg) The trebuchet's crew behind mantlets |
+| ![Just before](docs/pictures/tower-engine-before.jpg) A stone comes at the engine on a tower… | ![A moment later](docs/pictures/tower-engine-hit.jpg) …and takes it and its crew off |
+| ![Menders](docs/pictures/mending-a-breach.jpg) Men-at-arms bar a breach | |
 
 More pictures are in [docs/pictures](docs/pictures/README.md).
 

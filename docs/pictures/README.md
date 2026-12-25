@@ -9,6 +9,14 @@ Frames of the native client, drawn offscreen by a software Vulkan driver (`--pan
 | ![The ram at the gate](ram-at-the-gate.jpg) The ram at work | ![Broken doors](doors-broken.jpg) What it leaves of the doors, from inside |
 | ![A breach](breach.jpg) A breach and its rubble | |
 
+With people, from `siege-garrison`; the gunner plays (`--plan`):
+
+| | |
+| --- | --- |
+| ![A garrison](garrison.jpg) Seed 3, Hard: 200 ticks in | ![The ram under arrows](ram-under-arrows.jpg) Seed 101, Normal, `--plan ram`: tick 4095, the first blow |
+| ![Before](tower-engine-before.jpg) Seed 101, Hard, `--plan both`: tick 860 | ![After](tower-engine-hit.jpg) The same place at tick 880 |
+| ![Menders](mending-a-breach.jpg) Seed 101, Normal, `--plan both`: tick 4700 | ![The crew](crew-behind-mantlets.jpg) The same siege at tick 1500 |
+
 The stonework before and after its second pass (sandstone, seed 4):
 
 ![Before on the left, after on the right](stonework-before-after.jpg)
