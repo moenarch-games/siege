@@ -469,7 +469,9 @@ impl Game {
 
     fn tick(&mut self, gpu: &mut Gpu) {
         let mut commands = std::mem::take(&mut self.commands);
-        commands.extend(self.script.next(&self.siege));
+        let played = self.script.next(&self.siege);
+        self.hauled |= played.iter().any(|c| matches!(c, Command::Haul { .. }));
+        commands.extend(played);
         self.siege.tick(&commands);
         self.follow_haul();
         self.motion.read(&self.siege);
