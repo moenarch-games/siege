@@ -52,10 +52,17 @@ pub fn run() {
         }
     };
     #[cfg(target_arch = "wasm32")]
-    let shots = Script::parse(&web::query("shots").unwrap_or_default()).unwrap_or_else(|error| {
-        log(&error);
-        Script::default()
-    });
+    let shots = {
+        let shots = Script::parse(&web::query("shots").unwrap_or_default());
+        let planned = shots.and_then(|mut shots| {
+            web::query("plan").map_or(Ok(()), |plan| shots.plan(&plan))?;
+            Ok(shots)
+        });
+        planned.unwrap_or_else(|error| {
+            log(&error);
+            Script::default()
+        })
+    };
     #[cfg(target_arch = "wasm32")]
     let castle = {
         let seed = web::query("seed").and_then(|seed| seed.parse().ok());

@@ -1,6 +1,7 @@
 // Opens the built page (or --url) in headless Chromium with the castle of --seed, aims with the
 // mouse and the keyboard, looses a stone and waits for the next to be loaded, brings the ram up
-// and strikes the gate with it, asks for a new castle, then saves pictures.
+// and strikes the gate with it, asks for a new castle. Then has the gunner of the checks besiege a
+// defended castle to its end. Saves pictures on the way.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]
 //
@@ -118,6 +119,18 @@ try {
   const another = await until("another castle", (s) => s.seed !== seed && s.ticks > 5);
   console.log("another castle:", JSON.stringify({ ...another, buttons: undefined }));
   await picture("another");
+
+  // A whole siege, played by the gunner of the checks: the garrison shoots, a stone takes some of
+  // its people off the walls, and it comes to an end.
+  await page.goto(url.replace(`seed=${seed}`, "seed=101") + "&plan=both");
+  await until("arrows in the air", (s) => s.seed === 101 && s.garrison.up > 0 && s.arrows > 0, 60);
+  await picture("shot-at");
+  const hit = await until("a stone among the garrison", (s) => s.garrison.up < s.garrison.whole, 120);
+  console.log(`${hit.garrison.up} of ${hit.garrison.whole} left after ${hit.shots} stones`);
+  await picture("hit");
+  const over = await until("the end of the siege", (s) => s.outcome !== "playing", 600);
+  console.log("over:", JSON.stringify({ ...over, buttons: undefined }));
+  await picture("over");
 } catch (error) {
   problems.push(String(error));
   await picture("failed").catch(() => {});

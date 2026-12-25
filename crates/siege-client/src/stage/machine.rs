@@ -51,7 +51,7 @@ impl Machine {
 }
 
 /// Out of sight, for a rope that is not there.
-const GONE: Vec3 = Vec3::new(0.0, -50.0, 0.0);
+pub const GONE: Vec3 = Vec3::new(0.0, -50.0, 0.0);
 
 /// A kit piece's layers, out of sight.
 fn hidden(world: &mut World, kit: &mut Kit, name: &str) -> Vec<Drawn> {

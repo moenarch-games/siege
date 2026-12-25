@@ -14,6 +14,10 @@ const MANIFEST: &str = r#"{
     { "id": "boom", "source": { "tone": { "frequency_hz": 44, "duration_ms": 620, "waveform": "noise", "amplitude": 0.95 } } },
     { "id": "crack", "source": { "tone": { "frequency_hz": 900, "duration_ms": 90, "waveform": "noise", "amplitude": 0.55 } } },
     { "id": "click", "source": { "tone": { "frequency_hz": 420, "duration_ms": 22, "waveform": "square", "amplitude": 0.16 } } },
+    { "id": "twang", "source": { "tone": { "frequency_hz": 330, "duration_ms": 70, "waveform": "saw", "amplitude": 0.2 } } },
+    { "id": "snap", "source": { "tone": { "frequency_hz": 118, "duration_ms": 190, "waveform": "saw", "amplitude": 0.5 } } },
+    { "id": "cry", "source": { "tone": { "frequency_hz": 236, "duration_ms": 130, "waveform": "saw", "amplitude": 0.24 } } },
+    { "id": "mallet", "source": { "tone": { "frequency_hz": 150, "duration_ms": 80, "waveform": "square", "amplitude": 0.3 } } },
     { "id": "horn", "source": { "tone": { "frequency_hz": 294, "duration_ms": 900, "waveform": "saw", "amplitude": 0.3 } } },
     { "id": "drum", "source": { "tone": { "frequency_hz": 73, "duration_ms": 800, "waveform": "sine", "amplitude": 0.7 } } },
     { "id": "knock", "source": { "tone": { "frequency_hz": 96, "duration_ms": 340, "waveform": "square", "amplitude": 0.42 } } },
@@ -29,6 +33,10 @@ const MANIFEST: &str = r#"{
     { "kind": "gate.rammed", "clips": ["knock"], "priority": 80, "max_voices": 2, "gain_db": -3, "pitch_jitter": 0.1, "spatial": true },
     { "kind": "gate.opened", "clips": ["boom"], "priority": 85, "max_voices": 1, "gain_db": 0, "spatial": true },
     { "kind": "crew.heaved", "clips": ["shout"], "max_voices": 1, "gain_db": -5, "pitch_jitter": 0.08, "spatial": true },
+    { "kind": "bow.shot", "clips": ["twang"], "max_voices": 4, "gain_db": -13, "cooldown_ms": 60, "pitch_jitter": 0.15, "spatial": true },
+    { "kind": "tower.shot", "clips": ["snap"], "priority": 60, "max_voices": 2, "gain_db": -4, "pitch_jitter": 0.06, "spatial": true },
+    { "kind": "person.hurt", "clips": ["cry"], "max_voices": 3, "gain_db": -9, "cooldown_ms": 120, "pitch_jitter": 0.25, "spatial": true },
+    { "kind": "garrison.mended", "clips": ["mallet"], "max_voices": 1, "gain_db": -5, "spatial": true },
     { "kind": "siege.won", "clips": ["horn"], "priority": 90, "max_voices": 1, "gain_db": -6 },
     { "kind": "siege.lost", "clips": ["drum"], "priority": 90, "max_voices": 1, "gain_db": -4 }
   ]
@@ -105,11 +113,14 @@ impl Sounds {
                 Event::Rammed { at, .. } => self.cue("gate.rammed", Some(at), now_ms),
                 Event::Opened { at } => self.cue("gate.opened", Some(at), now_ms),
                 Event::Heaved { at } => self.cue("crew.heaved", Some(at), now_ms),
-                Event::Crushed { .. }
-                | Event::Shot { .. }
-                | Event::Hurt { .. }
-                | Event::Mended { .. }
-                | Event::Yielded { .. } => {}
+                Event::Shot { at, bolt } => {
+                    let kind = if bolt { "tower.shot" } else { "bow.shot" };
+                    self.cue(kind, Some(at), now_ms);
+                }
+                Event::Hurt { at, .. } => self.cue("person.hurt", Some(at), now_ms),
+                Event::Mended { at } => self.cue("garrison.mended", Some(at), now_ms),
+                // The end of the siege has its own.
+                Event::Crushed { .. } | Event::Yielded { .. } => {}
             }
         }
     }

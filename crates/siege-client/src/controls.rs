@@ -37,8 +37,10 @@ pub const NEXT_SIDE: &str = "engine.nextSide";
 pub const RESTART: &str = "siege.restart";
 pub const NEW_CASTLE: &str = "siege.newCastle";
 pub const SOUND: &str = "sound.toggle";
+pub const PAUSE: &str = "siege.pause";
+pub const REACH: &str = "siege.reach";
 
-const CATALOG: [(&str, &str, &[&str]); 23] = [
+const CATALOG: [(&str, &str, &[&str]); 25] = [
     (ACT, "Work the engine", &["Space", "Enter"]),
     (NEXT_ENGINE, "The other engine", &["KeyT"]),
     (WITHDRAW, "Take the ram back", &["KeyB"]),
@@ -66,6 +68,8 @@ const CATALOG: [(&str, &str, &[&str]); 23] = [
     (RESTART, "Start over", &["KeyR"]),
     (NEW_CASTLE, "Another castle", &["KeyN"]),
     (SOUND, "Sound on or off", &["KeyM"]),
+    (PAUSE, "Stop time or let it go on", &["KeyP"]),
+    (REACH, "Show how far the bows reach", &["KeyV"]),
 ];
 
 /// Keys resolve at once; nothing in the catalog waits for a second stroke.

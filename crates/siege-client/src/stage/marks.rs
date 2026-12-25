@@ -1,0 +1,115 @@
+//! Marks on the ground that say what cannot be seen: how far the garrison's bows reach, and where
+//! an engine on a tower is about to shoot.
+
+use super::crowd::Things;
+use super::vec3;
+use crate::kit::Kit;
+use render_engine::glam::{Mat4, Quat, Vec3};
+use render_engine::world::World;
+use siege_sim::{Outcome, Siege, Vector};
+use std::f32::consts::TAU;
+
+/// The line is looked for in so many directions, as far as this, and anew after so many ticks.
+const DIRECTIONS: usize = 144;
+const FARTHEST: f32 = 130.0;
+const EVERY: u64 = 30;
+
+/// See the module.
+#[derive(Default)]
+pub struct Marks {
+    things: Things,
+    /// The line around where bows reach, and when it was drawn.
+    line: Vec<Vec3>,
+    drawn: Option<u64>,
+}
+
+impl Marks {
+    pub fn clear(&mut self, world: &mut World) {
+        self.things.begin();
+        self.things.end(world);
+        self.drawn = None;
+    }
+
+    pub fn show(&mut self, world: &mut World, kit: &Kit, siege: &Siege, reach: bool) {
+        self.things.begin();
+        let playing = siege.outcome() == Outcome::Playing;
+        if reach && playing && !siege.garrison().has_yielded() {
+            let turn = siege.ticks() / EVERY;
+            if self.drawn != Some(turn) {
+                (self.line, self.drawn) = (reach_of(siege), Some(turn));
+            }
+            // Every other stretch: a dashed line.
+            for i in (0..self.line.len()).step_by(2) {
+                let (a, b) = (self.line[i], self.line[(i + 1) % self.line.len()]);
+                if a.distance(b) < 14.0 {
+                    self.stroke(world, kit, a, b, 0.09);
+                }
+            }
+        }
+        for target in siege.garrison().throwers().iter().filter_map(|t| t.target) {
+            let at = on_ground(siege, target.0, target.2);
+            let edge = |i: usize| {
+                #[allow(clippy::cast_precision_loss)]
+                let (sin, cos) = (i as f32 / 16.0 * TAU).sin_cos();
+                at + Vec3::new(sin, 0.0, cos) * 1.5
+            };
+            for i in 0..16 {
+                self.stroke(world, kit, edge(i), edge(i + 1), 0.07);
+            }
+        }
+        self.things.end(world);
+    }
+
+    fn stroke(&mut self, world: &mut World, kit: &Kit, a: Vec3, b: Vec3, radius: f32) {
+        let along = b - a;
+        let long = along.length().max(1e-3);
+        let place = Mat4::from_scale_rotation_translation(
+            Vec3::new(radius, long, radius),
+            Quat::from_rotation_arc(Vec3::Y, along / long),
+            a,
+        );
+        let what = (kit.rope(), kit.plain().danger);
+        self.things.mesh(world, what, place, false);
+    }
+}
+
+fn on_ground(siege: &Siege, x: f32, z: f32) -> Vec3 {
+    let mound = siege.scenario().structure.mound.as_ref();
+    let height = mound.map_or(0.0, |mound| mound.height_at(x, z));
+    Vec3::new(x, height + 0.12, z)
+}
+
+/// The farthest place in every direction from the castle's middle that a bow reaches.
+#[allow(clippy::cast_precision_loss)]
+fn reach_of(siege: &Siege) -> Vec<Vec3> {
+    let garrison = siege.garrison();
+    let bears = |angle: f32, far: f32| {
+        let (sin, cos) = angle.sin_cos();
+        garrison.archers_on(siege.people(), Vector(sin * far, 0.0, cos * far)) > 0
+    };
+    let mut line = Vec::new();
+    for i in 0..DIRECTIONS {
+        let angle = i as f32 / DIRECTIONS as f32 * TAU;
+        // From outside in, coarsely and then finely.
+        let mut far = FARTHEST;
+        while far > 0.0 && !bears(angle, far) {
+            far -= 4.0;
+        }
+        if far <= 0.0 {
+            continue;
+        }
+        let (mut inside, mut outside) = (far, far + 4.0);
+        for _ in 0..5 {
+            let middle = f32::midpoint(inside, outside);
+            if bears(angle, middle) {
+                inside = middle;
+            } else {
+                outside = middle;
+            }
+        }
+        let (sin, cos) = angle.sin_cos();
+        let at = vec3(Vector(sin * inside, 0.0, cos * inside));
+        line.push(on_ground(siege, at.x, at.z));
+    }
+    line
+}
