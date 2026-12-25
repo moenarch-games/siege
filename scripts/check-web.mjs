@@ -38,7 +38,7 @@ if (!url) {
   url = `http://127.0.0.1:${server.address().port}/`;
 }
 const seed = Number(option("--seed") ?? 3);
-url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&catchup=90`;
+url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&catchup=240`;
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
