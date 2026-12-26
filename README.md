@@ -64,8 +64,8 @@ engines draw on them.
 Castles differ in plan, size, height and stone: brick and sandstone break soonest, limestone holds
 longer, granite longest. Towers are the strongest places. The gate's doors are oak and barred: stones
 mostly bounce off them, they are the ram's work. Choose **Easy**, **Normal** or **Hard** with the castle: a
-hard one is built higher and of harder stone, its hill is steeper and its doors are heavier, and it leaves
-you less to spend. It is also held by more people, who shoot farther and straighter and have more to mend
+hard one is built higher and of harder stone, its hill is steeper and its doors are heavier, and the day
+is shorter. It is also held by more people, who shoot farther and straighter and have more to mend
 with.
 
 | | |
