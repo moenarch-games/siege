@@ -9,6 +9,7 @@ source.searchParams.set("difficulty", ["easy", "normal", "hard"].includes(diffic
 if (params.get("renderer") === "webgl2") { source.searchParams.set("renderer", "webgl2"); }
 
 splitScreen({
+  maxPlayers: 4,
   title: "Siege · Fastest victory",
   source,
   buttons: [
