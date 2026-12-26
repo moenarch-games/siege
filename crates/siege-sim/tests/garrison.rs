@@ -31,8 +31,7 @@ fn turn(setting: usize, steps: i16) -> Command {
         steps,
     }
 }
-const BACK: usize = 4;
-const MANTLETS: usize = 5;
+const BACK: usize = 3;
 
 #[test]
 fn a_garrison_mans_its_castle_without_waking_a_stone() {
@@ -87,12 +86,10 @@ fn wounds(steps: &[Command]) -> usize {
 }
 
 #[test]
-fn mantlets_and_distance_keep_arrows_off_the_crew() {
-    let bare = wounds(&[turn(MANTLETS, -9)]);
-    let covered = wounds(&[turn(MANTLETS, 9)]);
-    let away = wounds(&[turn(MANTLETS, -9), turn(BACK, 9)]);
-    assert!(bare >= 6, "{bare}");
-    assert!(covered * 2 <= bare, "{covered} of {bare}");
+fn distance_keeps_arrows_off_the_crew() {
+    let near = wounds(&[turn(BACK, -9)]);
+    let away = wounds(&[turn(BACK, 9)]);
+    assert!(near >= 3, "{near}");
     assert_eq!(away, 0);
 }
 
@@ -269,7 +266,7 @@ fn a_siege_is_lost_with_the_last_of_the_crews() {
     let came = up(&siege, Side::Besiegers);
     // The ram and the tower go, the trebuchet's crew stands in the open.
     let acts = [1, 2].map(|engine| Command::Act { engine });
-    siege.tick(&[turn(MANTLETS, -9), acts[0], acts[1]]);
+    siege.tick(&[acts[0], acts[1]]);
     for _ in 0..240 {
         wait(&mut siege, 1);
         if siege.outcome() != Outcome::Playing {

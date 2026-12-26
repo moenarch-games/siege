@@ -322,7 +322,7 @@ impl Siege {
         let stretch = tower.stretch();
         let to = stretch.route.to;
         let back = crate::math::turn(-to.yaw);
-        let place = |at: Vector| back.rotate(at - to.origin) - Vector(tower.aside(), 0.0, 0.0);
+        let place = |at: Vector| back.rotate(at - to.origin);
         // What stands under the bridge: battlements still in their places, or the bare walk.
         let blocks = self.scenario.structure.sections[stretch.section]
             .blocks
@@ -355,10 +355,7 @@ impl Siege {
         match self.engines.get(engine)? {
             Engine::Trebuchet(_) => None,
             Engine::Ram(_) => self.gate.as_ref().map(|gate| gate.gate().frame),
-            Engine::Tower(tower) => {
-                let to = tower.stretch().route.to;
-                Some(to.moved(Vector(tower.aside(), 0.0, 0.0)))
-            }
+            Engine::Tower(tower) => Some(tower.stretch().route.to),
         }
     }
 

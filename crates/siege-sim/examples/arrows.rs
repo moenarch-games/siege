@@ -1,4 +1,4 @@
-//! How arrows do against a crew set up in different ways: `cargo run --release -p siege-sim --example
+//! How arrows do against a crew at different distances: `cargo run --release -p siege-sim --example
 //! arrows -- [easy|normal|hard]` prints the wounds of a minute and how many arrows were shot.
 use siege_sim::{Command, Difficulty, Event, Scenario, Side, Siege};
 
@@ -7,15 +7,13 @@ fn main() {
         .nth(1)
         .and_then(|name| Difficulty::named(&name));
     let difficulty = named.unwrap_or_default();
-    let ways: [(&str, i16, i16); 6] = [
-        ("open", -9, 0),
-        ("two mantlets", 0, 0),
-        ("four mantlets", 9, 0),
-        ("8 m back", -9, 2),
-        ("8 m back, four mantlets", 9, 2),
-        ("20 m back", -9, 9),
+    let ways: [(&str, i16); 4] = [
+        ("12 m nearer", -9),
+        ("in its place", 0),
+        ("8 m back", 2),
+        ("20 m back", 9),
     ];
-    for (name, mantlets, back) in ways {
+    for (name, back) in ways {
         for throwers in [0, 1] {
             let (mut wounds, mut shots, mut bolts, mut down) = (0, 0, 0, 0);
             for seed in 101..109 {
@@ -27,7 +25,7 @@ fn main() {
                     setting,
                     steps,
                 };
-                siege.tick(&[turn(5, mantlets), turn(4, back)]);
+                siege.tick(&[turn(3, back)]);
                 for _ in 0..3600 {
                     siege.tick(&[]);
                     for event in siege.events() {

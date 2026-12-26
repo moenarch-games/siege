@@ -32,8 +32,7 @@ pub struct RamSpec {
 
 const DRAW: usize = 0;
 const TRUNK: usize = 1;
-const STRIKE: usize = 2;
-const HIDES: usize = 3;
+const HIDES: usize = 2;
 
 /// The slings: how high they hang, how long they are, and where along the frame.
 pub const HANG_HEIGHT: f32 = 2.85;
@@ -126,7 +125,7 @@ const OUT_OF_REACH: f32 = 84.0;
 #[derive(Clone, Debug)]
 pub struct Ram {
     spec: RamSpec,
-    settings: [Setting; 4],
+    settings: [Setting; 3],
     stage: Stage,
     /// How far before the gate its middle is.
     far: f32,
@@ -163,7 +162,6 @@ impl Ram {
             settings: [
                 setting("Draw", "m", 1.0, [0.3, 1.2], 0.1),
                 setting("Trunk", "t", 1.6, [1.2, 2.8], 0.2),
-                setting("Strike", "m", 0.0, [-0.9, 0.9], 0.1),
                 setting("Hides", "m", 0.4, [0.0, 1.6], 0.4),
             ],
             stage: Stage::Camp,
@@ -198,6 +196,13 @@ impl Ram {
             Stage::Done => EngineState::Empty,
             Stage::Wrecked => EngineState::Wrecked,
         }
+    }
+
+    /// The steepest of its way (radians).
+    #[must_use]
+    pub fn steepest(&self) -> f32 {
+        let near = AHEAD + trunk().2 + REACH;
+        self.spec.route.steepest(0.0, near, AXLES)
     }
 
     /// How far the hides hang down its sides (metres).
@@ -294,7 +299,7 @@ impl Ram {
     /// Where it stands and its heading.
     #[must_use]
     pub fn stand(&self) -> (Vector, f32) {
-        let foot = self.spec.route.ground(self.aside(), self.far);
+        let foot = self.spec.route.ground(0.0, self.far);
         (foot, -self.spec.route.to.yaw)
     }
 
@@ -314,16 +319,11 @@ impl Ram {
         Some(((strike - phase) / pace).max(0.0))
     }
 
-    /// The half of the ram's offset that the frame takes; the slings take the rest.
-    fn aside(&self) -> f32 {
-        self.settings[STRIKE].value * 0.5
-    }
-
     /// The frame on the ground, leaning with it.
     pub(crate) fn frame_pose(&self) -> Pose {
         let route = &self.spec.route;
         // It faces the gate: its own +Z looks along the route's −Z.
-        let (position, climb) = route.rest(self.aside(), self.far, AXLES);
+        let (position, climb) = route.rest(0.0, self.far, AXLES);
         let facing = turn(route.to.yaw + std::f32::consts::PI);
         let mut orientation = compose(facing, pitch(-climb));
         if self.stage == Stage::Wrecked {
@@ -339,9 +339,7 @@ impl Ram {
     /// Where the beam's middle hangs at rest, and which way it strikes.
     fn rest(&self) -> (Vector, Vector) {
         let frame = self.frame_pose();
-        // Seen from the ram, the castle's right is left.
-        let side = -(self.settings[STRIKE].value - self.aside());
-        let hang = frame.position + frame.orientation.rotate(Vector(side, HANG_HEIGHT, AHEAD));
+        let hang = frame.position + frame.orientation.rotate(Vector(0.0, HANG_HEIGHT, AHEAD));
         (
             hang - Vector(0.0, DROP, 0.0),
             frame.orientation.rotate(Vector::Z),

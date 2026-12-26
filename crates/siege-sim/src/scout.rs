@@ -1,0 +1,207 @@
+//! What can be told of a castle from outside before anything is spent: for each way in, what makes it
+//! hard and about what it would take of what there is. It is worked out from the same numbers the rules
+//! use. The panel shows it to the player, and [`crate::gunner::Plan::Read`] chooses by it, which is how
+//! the checks tell whether it is worth reading.
+
+use crate::engine::EngineState;
+use crate::gate::{BAR, LEAF, PORTCULLIS};
+use crate::material::Material;
+use crate::math::Vector;
+use crate::moat::LAYING;
+use crate::siege::Siege;
+use crate::stretch::{PARAPET_HEIGHT, Stretch};
+use crate::structure::PassageKind;
+
+/// How far an engine on a tower rakes a wall (metres).
+pub const RAKES: f32 = 26.0;
+/// What a blow of a good crew in step does to what it strikes (N·s).
+const BLOW: f32 = 6_000.0;
+
+/// How a way in looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ease {
+    Inviting,
+    Fair,
+    Hard,
+}
+
+impl Ease {
+    /// From how much of the means it takes.
+    fn of(share: f32) -> Self {
+        if share < 0.62 {
+            Self::Inviting
+        } else if share < 0.95 {
+            Self::Fair
+        } else {
+            Self::Hard
+        }
+    }
+}
+
+/// Through a wall, with stones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThroughAWall {
+    pub stone: Material,
+    pub height: f32,
+    /// About how many good stones a breach takes.
+    pub stones: f32,
+    /// How much of the means it takes, 1 for all of them.
+    pub takes: f32,
+}
+
+/// Through the gate, with the ram.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThroughTheGate {
+    pub water: bool,
+    pub portcullis: bool,
+    /// The steepest of the way up (radians).
+    pub steepest: f32,
+    /// About how many good blows it takes.
+    pub blows: f32,
+    /// How much of the means it takes, 1 for all of them.
+    pub takes: f32,
+}
+
+/// Over a wall, with the siege tower: the stretch that looks best for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverAWall {
+    /// Its number among the tower's stretches, and which way it looks.
+    pub stretch: usize,
+    pub name: &'static str,
+    pub water: bool,
+    pub steepest: f32,
+    /// How high the bridge has to be (metres).
+    pub height: f32,
+    /// How many engines on towers rake it.
+    pub engines: usize,
+    /// How much of the means it takes, 1 for all of them.
+    pub takes: f32,
+}
+
+macro_rules! eased {
+    ($($way:ty),+) => {$(
+        impl $way {
+            #[must_use]
+            pub fn ease(&self) -> Ease {
+                Ease::of(self.takes)
+            }
+        }
+    )+};
+}
+eased!(ThroughAWall, ThroughTheGate, OverAWall);
+
+/// See the module.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scout {
+    pub wall: Option<ThroughAWall>,
+    pub gate: Option<ThroughTheGate>,
+    pub over: Option<OverAWall>,
+}
+
+impl Scout {
+    /// Rides around the castle.
+    #[must_use]
+    pub fn of(siege: &Siege) -> Self {
+        Self {
+            wall: wall(siege),
+            gate: gate(siege),
+            over: over(siege),
+        }
+    }
+}
+
+fn wet(siege: &Siege, at: Vector) -> bool {
+    let moat = siege.scenario().structure.moat.as_ref();
+    moat.is_some_and(|moat| moat.guards(at))
+}
+
+fn wall(siege: &Siege) -> Option<ThroughAWall> {
+    let structure = &siege.scenario().structure;
+    let passages = structure.passages.iter().zip(siege.breaches());
+    let (passage, breach) = passages
+        .filter(|(passage, _)| passage.kind == PassageKind::Wall)
+        .min_by(|a, b| a.1.height.total_cmp(&b.1.height))?;
+    let near = |block: &&crate::Block| {
+        let off = block.position - passage.centre;
+        off.0.abs() + off.2.abs() < 3.0
+    };
+    let stone = structure.blocks.iter().find(near)?.material;
+    let height = breach.height;
+    let stones = stones_for(stone, height);
+    Some(ThroughAWall {
+        stone,
+        height,
+        stones,
+        takes: stones / f32::from(siege.scenario().stones.max(1)),
+    })
+}
+
+/// About how many good stones open a wall.
+fn stones_for(stone: Material, height: f32) -> f32 {
+    1.5 + 0.8 * height * stone.properties().toughness / Material::Limestone.properties().toughness
+}
+
+fn gate(siege: &Siege) -> Option<ThroughTheGate> {
+    let (_, ram) = siege.ram()?;
+    let gate = siege.scenario().structure.gate.as_ref()?;
+    let toughness = siege.scenario().gate_toughness;
+    let portcullis = gate.portcullis.is_some();
+    let harm = toughness * (BAR.max(LEAF) + if portcullis { PORTCULLIS } else { 0.0 });
+    let blows = (harm / BLOW).ceil();
+    let water = wet(siege, gate.frame.origin);
+    let steepest = ram.steepest();
+    // A blow every six seconds, the water, and what a way up costs a crew.
+    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest;
+    Some(ThroughTheGate {
+        water,
+        portcullis,
+        steepest,
+        blows,
+        takes: seconds / 110.0,
+    })
+}
+
+/// How much is against a stretch, 0 to about 1: water, a way up, engines that rake it.
+fn against(siege: &Siege, stretch: &Stretch, steepest: f32) -> f32 {
+    let to = stretch.route.to.origin;
+    let water = if wet(siege, to) { 0.35 } else { 0.0 };
+    #[allow(clippy::cast_precision_loss)]
+    let engines = 0.35 * raking(siege, to) as f32;
+    water + engines + steepest
+}
+
+/// The engines on towers that can turn on whoever comes to a wall.
+#[must_use]
+pub fn raking(siege: &Siege, foot: Vector) -> usize {
+    let throwers = siege.garrison().throwers().iter();
+    throwers
+        .filter(|thrower| !thrower.is_lost() && (thrower.at - foot).length() < RAKES)
+        .count()
+}
+
+fn over(siege: &Siege) -> Option<OverAWall> {
+    let (_, tower) = siege.tower()?;
+    if tower.state() != EngineState::Camped {
+        return None;
+    }
+    let ways = tower
+        .stretches()
+        .iter()
+        .enumerate()
+        .map(|(index, stretch)| {
+            let steepest = crate::Tower::steepest(stretch);
+            let to = stretch.route.to.origin;
+            let share = 0.4 + against(siege, stretch, steepest);
+            let way = OverAWall {
+                stretch: index,
+                name: stretch.name,
+                water: wet(siege, to),
+                steepest,
+                height: stretch.walk + PARAPET_HEIGHT,
+                engines: raking(siege, to),
+                takes: share,
+            };
+            (share, way)
+        });
+    ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
+}

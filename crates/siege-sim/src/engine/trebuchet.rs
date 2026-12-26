@@ -43,10 +43,13 @@ impl Default for TrebuchetSpec {
 
 const HEADING: usize = 0;
 const WEIGHT: usize = 1;
-const SLING: usize = 2;
-const RELEASE: usize = 3;
-const BACK: usize = 4;
-const MANTLETS: usize = 5;
+const RELEASE: usize = 2;
+const BACK: usize = 3;
+
+/// The sling's length (metres).
+const SLING: f32 = 6.0;
+/// The mantlets its crew brings along.
+const MANTLETS: u8 = 4;
 
 /// How far the beam may swing over (radians; level is 0, the long end up is −π/2).
 const OVERSWING: f32 = -2.7;
@@ -62,9 +65,8 @@ const WINDING_TORQUE: f32 = 600_000.0;
 const SWING_OUT: u16 = 90;
 /// Ticks after which it is wound or loaded even if it is not quite there.
 const PATIENCE: u16 = 600;
-/// Seconds it takes to set the engine up where it was moved to, and more for each mantlet.
-const SETTING_UP: f32 = 5.0;
-const EACH_MANTLET: f32 = 1.5;
+/// Seconds it takes to set the engine and its mantlets up where it was moved to.
+const SETTING_UP: f32 = 11.0;
 /// How many bolts a mantlet takes.
 const BOLTS: u8 = 2;
 
@@ -96,7 +98,7 @@ pub struct Trebuchet {
     foot: Vector,
     /// The heading, in radians, that the player's heading of 0° means.
     towards: f32,
-    settings: [Setting; 6],
+    settings: [Setting; 4],
     stage: Stage,
     axle: JointId,
     sling: Option<Sling>,
@@ -104,7 +106,8 @@ pub struct Trebuchet {
     setting_up: f32,
     /// The hands the windlass was last set for.
     winding: f32,
-    /// The bolts in each mantlet.
+    /// The mantlets that still stand, and the bolts in each.
+    mantlets: u8,
     bolts: [u8; 4],
 }
 
@@ -123,11 +126,9 @@ impl Trebuchet {
         let settings = [
             setting("Heading", "°", 0.0, [-20.0, 20.0], 0.5),
             setting("Counterweight", "t", 7.0, [4.0, 12.0], 0.25),
-            setting("Sling", "m", 6.0, [4.0, 8.0], 0.1),
             // How far past the beam's line the sling's end lets go: more is later and flatter.
             setting("Release", "°", 30.0, [-40.0, 40.0], 1.0),
             setting("Stand back", "m", 0.0, [-12.0, 20.0], 4.0),
-            setting("Mantlets", "", 2.0, [0.0, 4.0], 1.0),
         ];
         let axle = build(field, &spec, foot, towards, &settings);
         let mut engine = Self {
@@ -140,6 +141,7 @@ impl Trebuchet {
             sling: None,
             setting_up: 0.0,
             winding: 0.0,
+            mantlets: MANTLETS,
             bolts: [0; 4],
         };
         engine.load(field);
@@ -163,9 +165,8 @@ impl Trebuchet {
 
     /// How many mantlets stand before it.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn mantlets(&self) -> usize {
-        self.settings[MANTLETS].value as usize
+        usize::from(self.mantlets)
     }
 
     /// How many bolts have struck the mantlet numbered so.
@@ -186,9 +187,7 @@ impl Trebuchet {
         // Those that are left close up.
         self.bolts[mantlet..].rotate_left(1);
         self.bolts[3] = 0;
-        let setting = &mut self.settings[MANTLETS];
-        setting.max = (setting.max - 1.0).max(0.0);
-        setting.value = (setting.value - 1.0).max(0.0);
+        self.mantlets = self.mantlets.saturating_sub(1);
         true
     }
 
@@ -200,7 +199,7 @@ impl Trebuchet {
 
     /// Everything has to be put up anew.
     fn moved(&mut self) {
-        self.setting_up = SETTING_UP + EACH_MANTLET * self.settings[MANTLETS].value;
+        self.setting_up = SETTING_UP;
     }
 
     /// The heading of the throw in radians.
@@ -226,17 +225,15 @@ impl Trebuchet {
     }
 
     pub(super) fn adjust(&mut self, field: &mut Field, index: usize, steps: i16) {
-        // It is moved, and its mantlets are, only when it is not at work.
-        if matches!(index, BACK | MANTLETS) && self.stage != Stage::Ready {
+        // It is moved only when it is not at work.
+        if index == BACK && self.stage != Stage::Ready {
             return;
         }
         let changed = self
             .settings
             .get_mut(index)
             .is_some_and(|setting| setting.turn(steps));
-        if changed && index == MANTLETS {
-            self.setting_up += EACH_MANTLET;
-        } else if changed && self.stage == Stage::Ready {
+        if changed && self.stage == Stage::Ready {
             if index == BACK {
                 self.moved();
             }
@@ -405,7 +402,7 @@ impl Trebuchet {
         let foot = self.foot();
         self.axle = build(field, &self.spec, foot, self.towards, &self.settings);
         let ahead = forward(self.heading());
-        let length = self.settings[SLING].value;
+        let length = SLING;
         let radius = boulder_radius(self.spec.stone_mass);
         let tip = self.tip(field).unwrap_or(foot);
         let drop = tip.1 - foot.1 - radius;
@@ -473,7 +470,7 @@ fn build(
     spec: &TrebuchetSpec,
     foot: Vector,
     towards: f32,
-    settings: &[Setting; 6],
+    settings: &[Setting; 4],
 ) -> JointId {
     let facing = facing(towards + settings[HEADING].value.to_radians());
     let hinge = foot + Vector(0.0, spec.axle, 0.0);

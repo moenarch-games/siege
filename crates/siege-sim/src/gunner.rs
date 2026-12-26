@@ -10,8 +10,8 @@ use crate::siege::{Command, Outcome, Siege};
 use crate::stretch::{Lands, Stance};
 use crate::structure::{Blueprint, PassageKind};
 
-/// The settings of a shot: heading, counterweight, sling and release, in their units.
-pub type Aim = [f32; 4];
+/// The settings of a shot: heading, counterweight and release, in their units.
+pub type Aim = [f32; 3];
 
 /// The commands that turn `siege`'s engine to `aim`.
 #[must_use]
@@ -49,7 +49,7 @@ impl Practice {
         let mut flights = Vec::new();
         for weight in [6.0, 7.0, 8.0, 9.0, 10.0, 12.0] {
             for release in 0..36u8 {
-                let aim = [0.0, weight, 6.0, f32::from(release)];
+                let aim = [0.0, weight, f32::from(release)];
                 let mut siege = Siege::new(empty.clone());
                 let commands = turns(&siege, aim);
                 siege.tick(&commands);
@@ -80,7 +80,7 @@ impl Practice {
         self.flights
             .iter()
             .filter_map(|flight| Some((miss(flight)?, flight.0)))
-            .fold((f32::INFINITY, [0.0, 7.0, 6.0, 20.0]), |best, tried| {
+            .fold((f32::INFINITY, [0.0, 7.0, 20.0]), |best, tried| {
                 if tried.0 < best.0 { tried } else { best }
             })
             .1
@@ -99,7 +99,7 @@ const WALK: [(f32, f32); 4] = [(0.0, 0.0), (0.5, 0.3), (-0.5, -0.3), (0.0, 0.6)]
 /// What of the garrison the gunner takes heed of. Leaving one out shows what it is worth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heeds {
-    /// Puts up all mantlets, hangs hides on the ram and takes it back before its crew is spent.
+    /// Stands back from many bows, hangs hides on the ram and takes it back before its crew is spent.
     pub archers: bool,
     /// Brings down the engines on the towers first.
     pub throwers: bool,
@@ -262,9 +262,8 @@ fn throw(
 /// A crew that works the ram.
 #[derive(Clone, Copy, Debug)]
 pub struct Crew {
-    /// How far it draws back (m), how heavy a trunk it hangs (t), where it strikes (m) and how far
-    /// its hides hang down (m).
-    pub ram: [f32; 4],
+    /// How far it draws back (m), how heavy a trunk it hangs (t) and how far its hides hang down (m).
+    pub ram: [f32; 3],
     /// How long before the strike it heaves (s); never if none.
     pub heave: Option<f32>,
 }
@@ -272,12 +271,12 @@ pub struct Crew {
 impl Crew {
     /// Knows its work.
     pub const GOOD: Self = Self {
-        ram: [1.0, 1.6, 0.0, 1.2],
+        ram: [1.0, 1.6, 1.2],
         heave: Some(0.3),
     };
     /// Taps at the door.
     pub const POOR: Self = Self {
-        ram: [0.3, 1.2, 0.6, 0.0],
+        ram: [0.3, 1.2, 0.0],
         heave: None,
     };
 
@@ -312,12 +311,11 @@ impl Crew {
     }
 }
 
-/// How a siege tower is set up: the stretch's number and how far aside of its middle, and then
+/// How a siege tower is set up: the stretch's number, and then
 /// how high its bridge is, how many go over it and how many layers of hides it wears.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Approach {
     pub stretch: usize,
-    pub aside: f32,
     pub bridge: f32,
     pub party: f32,
     pub hides: f32,
@@ -332,7 +330,7 @@ impl Approach {
         };
         #[allow(clippy::cast_precision_loss)]
         let stretch = self.stretch as f32 + 1.0;
-        let values = [stretch, self.aside, self.bridge, self.party, self.hides];
+        let values = [stretch, self.bridge, self.party, self.hides];
         let settings = values.into_iter().zip(tower.settings()).enumerate();
         settings
             .map(|(setting, (value, known))| Command::Adjust {
@@ -361,7 +359,6 @@ pub fn approach(siege: &Siege, heeds: Heeds) -> Option<Approach> {
         for step in 0..9u8 {
             let way = Approach {
                 stretch: index,
-                aside: 0.0,
                 bridge: 3.6 + 0.6 * f32::from(step),
                 party: 8.0,
                 hides: if heeds.fire { 2.0 } else { 0.0 },
@@ -531,7 +528,7 @@ fn on_the_stretch(siege: &Siege) -> Vec<(Vector, f32)> {
             let there = off.0.abs() < stretch.half_length
                 && (off.1 - stretch.walk).abs() < 0.8
                 && off.2.abs() < 1.2;
-            there.then_some((person.at, off.0 - tower.aside()))
+            there.then_some((person.at, off.0))
         })
         .collect()
 }
@@ -560,7 +557,7 @@ impl Captain {
     pub fn new(plan: Plan, crew: Crew, heeds: Heeds) -> Self {
         let mut crew = crew;
         if !heeds.archers {
-            crew.ram[3] = 0.0;
+            crew.ram[2] = 0.0;
         }
         Self {
             plan,
@@ -753,7 +750,7 @@ impl Captain {
             || siege.shots().len() >= AT_A_THROWER * throwers.len()
     }
 
-    /// The engine hauled to where the plan wants it, and what shelters its crew.
+    /// The engine hauled to where the plan wants it, and out of most bows' reach.
     fn set_up(&self, siege: &Siege) -> Vec<Command> {
         let station = match self.plan {
             Plan::Stones(station) => station,
@@ -761,11 +758,7 @@ impl Captain {
             Plan::Both | Plan::InTurn => side(siege, self.heeds),
             Plan::All | Plan::Sweep | Plan::Cover => self.before_the_stretch(siege),
         };
-        let mut commands = vec![Command::Adjust {
-            engine: 0,
-            setting: 5,
-            steps: if self.heeds.archers { 4 } else { -4 },
-        }];
+        let mut commands = Vec::new();
         if let Some(approach) = self.approach.filter(|_| self.plan != Plan::Sweep) {
             commands.extend(approach.commands(siege));
         }
@@ -791,7 +784,7 @@ impl Captain {
         {
             commands.push(Command::Adjust {
                 engine: 0,
-                setting: 4,
+                setting: 3,
                 steps: 2,
             });
         }

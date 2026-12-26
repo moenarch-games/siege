@@ -1,5 +1,5 @@
 //! Brings a ram up to a gate and strikes: `cargo run --release -p siege-sim --example ramming --
-//! [SEED] [easy|normal|hard] [DRAW] [TRUNK] [HEAVE SECONDS BEFORE THE STRIKE, or -] [STRIKE]` prints every blow.
+//! [SEED] [easy|normal|hard] [DRAW] [TRUNK] [HEAVE SECONDS BEFORE THE STRIKE, or -]` prints every blow.
 
 use siege_sim::gunner::Crew;
 use siege_sim::{Difficulty, Outcome, Scenario, Siege};
@@ -15,7 +15,7 @@ fn main() {
     let difficulty = args.get(1).and_then(|a| Difficulty::named(a));
     let mut siege = Siege::new(Scenario::castle(seed, difficulty.unwrap_or_default()));
     let crew = Crew {
-        ram: [real(2, 1.0), real(3, 1.6), real(5, 0.0), real(6, 1.2)],
+        ram: [real(2, 1.0), real(3, 1.6), real(5, 1.2)],
         heave: args.get(4).map_or(Crew::GOOD.heave, |a| a.parse().ok()),
     };
     let (mut blows, mut idle, mut worst, mut spent) = (0, 0, 0.0f64, 0.0);

@@ -93,7 +93,7 @@ impl GarrisonSpec {
                 rocks: 6,
                 pitch: 10,
                 hold: 5.0,
-                breaks: 0.52,
+                breaks: 0.46,
             },
             Difficulty::Normal => Self {
                 archers: some(13.0),
@@ -107,7 +107,7 @@ impl GarrisonSpec {
                 rocks: 14,
                 pitch: 26,
                 hold: 8.0,
-                breaks: 0.46,
+                breaks: 0.40,
             },
             Difficulty::Hard => Self {
                 archers: some(16.0),
@@ -121,7 +121,7 @@ impl GarrisonSpec {
                 rocks: 22,
                 pitch: 40,
                 hold: 9.0,
-                breaks: 0.42,
+                breaks: 0.34,
             },
         }
     }

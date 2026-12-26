@@ -96,6 +96,8 @@ pub struct Castle {
     pub structure: Blueprint,
     pub stations: Vec<Station>,
     pub difficulty: Difficulty,
+    /// What is hard to take of it.
+    pub strong: Strong,
     /// The stones its besieger gets.
     pub stones: u16,
     /// How many besiegers there are, for all engines together.
@@ -134,6 +136,49 @@ impl Draw {
         #[allow(clippy::cast_possible_truncation)]
         let index = self.between(0, from.len() as u16 - 1);
         from[usize::from(index)]
+    }
+}
+
+/// What a castle's builders spent on. It never was enough for everything: every castle has a way in
+/// that is easier than the others, and whoever finds it needs less.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strong {
+    /// Hard stone: a breach takes more stones than there are.
+    pub walls: bool,
+    /// A portcullis before heavier doors, and mostly water before both.
+    pub gate: bool,
+    /// Water before every wall, or a hill that falls away right under them: no way for a siege tower.
+    pub ground: bool,
+}
+
+impl Strong {
+    /// Two of the three.
+    fn draw(draw: &mut Draw) -> Self {
+        let weak = draw.between(0, 2);
+        Self {
+            walls: weak != 0,
+            gate: weak != 1,
+            ground: weak != 2,
+        }
+    }
+
+    /// The builders of easy castles could afford only one of their two.
+    fn at(self, difficulty: Difficulty) -> Self {
+        match (difficulty, self.walls, self.gate) {
+            (Difficulty::Easy, true, true) => Self {
+                walls: false,
+                ..self
+            },
+            (Difficulty::Easy, true, false) => Self {
+                ground: false,
+                ..self
+            },
+            (Difficulty::Easy, ..) => Self {
+                gate: false,
+                ..self
+            },
+            _ => self,
+        }
     }
 }
 
@@ -186,9 +231,7 @@ struct Plan {
     inner: Inner,
     inner_courses: u16,
     mound: f32,
-    /// Drawn, and whether that is few enough for one: 0 to 1 against the difficulty's share.
-    portcullis: f32,
-    grated: bool,
+    strong: Strong,
 }
 
 impl Plan {
@@ -258,8 +301,7 @@ impl Plan {
             },
             inner_courses: height + draw.between(2, 3),
             mound: draw.pick(&[0.0, 0.0, 1.2, 2.0, 3.0]),
-            portcullis: draw.next(),
-            grated: false,
+            strong: Strong::draw(draw),
         }
     }
 
@@ -279,21 +321,19 @@ impl Plan {
                 *courses = by(*courses);
             }
         };
-        self.grated = self.portcullis
-            < match difficulty {
-                Difficulty::Easy => 0.0,
-                Difficulty::Normal => 0.35,
-                Difficulty::Hard => 0.65,
-            };
+        self.strong = self.strong.at(difficulty);
+        self.style.walls = match (self.strong.walls, self.style.walls, difficulty) {
+            (true, _, Difficulty::Easy) => Limestone,
+            (true, Granite | Limestone, _) | (true, _, Difficulty::Hard) => Granite,
+            (true, ..) => Limestone,
+            (false, Brick, _) => Brick,
+            (false, ..) => Sandstone,
+        };
+        if self.strong.walls {
+            self.style.towers = self.style.walls;
+        }
         match difficulty {
             Difficulty::Easy => {
-                for stone in [&mut self.style.walls, &mut self.style.towers] {
-                    *stone = match *stone {
-                        Granite => Sandstone,
-                        Limestone => Brick,
-                        soft => soft,
-                    };
-                }
                 if self.wall_courses > 7 {
                     courses(&mut self, |courses| courses - 2);
                 }
@@ -301,13 +341,6 @@ impl Plan {
             }
             Difficulty::Normal => {}
             Difficulty::Hard => {
-                for stone in [&mut self.style.walls, &mut self.style.towers] {
-                    *stone = match *stone {
-                        Brick => Limestone,
-                        Sandstone => Granite,
-                        hard => hard,
-                    };
-                }
                 if self.wall_courses < 10 {
                     courses(&mut self, |courses| courses + 1);
                 }
@@ -422,7 +455,12 @@ impl Plan {
         let bay = f32::from(GATE_UNITS) * UNIT / 2.0;
         let flank = side(FLANK) / 2.0;
         let wing = f32::from(self.wings) * UNIT / 2.0;
-        it.gate_bay(frame, self.style.towers, self.wall_courses, self.grated);
+        it.gate_bay(
+            frame,
+            self.style.towers,
+            self.wall_courses,
+            self.strong.gate,
+        );
         for side in [-1.0, 1.0] {
             // The towers stand forward, so the gate lies back between them.
             let tower = Vector(side * (bay + GAP + flank), 0.0, UNIT);
@@ -513,19 +551,18 @@ impl Castle {
             }
             (structure, corners) = plan.stack();
         }
+        let sides = corners.len();
         if plan.mound > 0.0 {
             // Room for the corner towers; before the gate, for a ram and those who work it.
             let margin = plan.corner.reach() + 1.2;
             let mut margins = vec![margin; corners.len()];
             margins[0] = margin.max(FORECOURT);
-            // Which sides have a terrace is drawn apart, so that the rest of a seed stays as it is.
-            let share = match difficulty {
-                Difficulty::Easy => 0.75,
-                Difficulty::Normal => 0.55,
-                Difficulty::Hard => 0.4,
-            };
-            for (side, margin) in margins.iter_mut().enumerate().skip(1) {
-                if unit(u64::from(seed) ^ 0x7e44_ace0, side as u64) < share {
+            for (margin, open) in margins
+                .iter_mut()
+                .zip(open(seed, sides, plan.strong))
+                .skip(1)
+            {
+                if open {
                     *margin = TERRACE;
                 }
             }
@@ -535,15 +572,8 @@ impl Castle {
                 outline: widened(&corners, &margins),
             });
         } else {
-            // What has no hill has water, before some of its sides.
-            let share = match difficulty {
-                Difficulty::Easy => 0.35,
-                Difficulty::Normal => 0.55,
-                Difficulty::Hard => 0.7,
-            };
-            let sides: Vec<bool> = (0..corners.len())
-                .map(|side| unit(u64::from(seed) ^ 0x3a7e_4d17, side as u64) < share)
-                .collect();
+            // What has no hill has water.
+            let sides: Vec<bool> = open(seed, sides, plan.strong).map(|open| !open).collect();
             if sides.contains(&true) {
                 structure.moat = Some(Moat {
                     outline: corners.clone(),
@@ -553,11 +583,12 @@ impl Castle {
         }
         let stations = stations(&structure);
         // What is brought along is the same whatever stands there: the castle decides what it does.
-        let (stones, company, daylight, gate_toughness) = match difficulty {
-            Difficulty::Easy => (9, 26, 600, 0.85),
-            Difficulty::Normal => (8, 22, 420, 1.0),
-            Difficulty::Hard => (8, 20, 360, 1.2),
+        let (stones, company, daylight, doors) = match difficulty {
+            Difficulty::Easy => (9, 22, 480, 0.85),
+            Difficulty::Normal => (8, 18, 300, 1.0),
+            Difficulty::Hard => (8, 18, 240, 1.15),
         };
+        let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.8 };
         Self {
             seed,
             name,
@@ -566,12 +597,26 @@ impl Castle {
             structure,
             stations,
             difficulty,
+            strong: plan.strong,
             stones,
             company,
             daylight,
             gate_toughness,
         }
     }
+}
+
+/// Which sides an engine can be rolled up to: the gate's where the gate is not strong, or now and
+/// then all the same, and of the others some, or none where the ground is strong. Drawn apart from
+/// the rest of a seed.
+fn open(seed: u32, sides: usize, strong: Strong) -> impl Iterator<Item = bool> {
+    let drawn = move |side: usize| unit(u64::from(seed) ^ 0x3a7e_4d17, side as u64);
+    // One is always, if any are.
+    let sure = 1 + seed as usize % (sides - 1);
+    (0..sides).map(move |side| match side {
+        0 => !strong.gate || drawn(side) < 0.3,
+        _ => !strong.ground && (side == sure || drawn(side) < 0.5),
+    })
 }
 
 /// A convex outline with every side moved out by its margin.

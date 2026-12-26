@@ -179,23 +179,19 @@ impl Game {
         self.hauled = true;
     }
 
-    /// Sets how many mantlets stand before the trebuchet and how far it stands back, for pictures.
+    /// Sets how far the trebuchet stands back (metres), for pictures.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn shelter(&mut self, [mantlets, back]: [Option<f32>; 2]) {
+    pub fn stand_back(&mut self, back: f32) {
         let settings = self.siege.engine().settings();
-        for (name, value) in [("Mantlets", mantlets), ("Stand back", back)] {
-            if let (Some(setting), Some(value)) =
-                (settings.iter().position(|s| s.name == name), value)
-            {
-                let known = settings[setting];
-                #[allow(clippy::cast_possible_truncation)]
-                let steps = ((value - known.value) / known.step).round() as i16;
-                self.commands.push(Command::Adjust {
-                    engine: 0,
-                    setting,
-                    steps,
-                });
-            }
+        if let Some(setting) = settings.iter().position(|s| s.name == "Stand back") {
+            let known = settings[setting];
+            #[allow(clippy::cast_possible_truncation)]
+            let steps = ((back - known.value) / known.step).round() as i16;
+            self.commands.push(Command::Adjust {
+                engine: 0,
+                setting,
+                steps,
+            });
         }
     }
 

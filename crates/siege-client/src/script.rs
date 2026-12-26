@@ -1,5 +1,5 @@
 //! Shots given in advance (`--shots`, `?shots=`), for captures and checks: each is
-//! `HEADING:WEIGHT:SLING:RELEASE` in the settings' units, loosed as soon as the engine is ready.
+//! `HEADING:WEIGHT:RELEASE` in the settings' units, loosed as soon as the engine is ready.
 
 use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, shot_at};
 use siege_sim::{Command, EngineState, Outcome, Setting, Siege};
@@ -36,30 +36,30 @@ impl Script {
         })
     }
 
-    /// Gives the ram a crew that works by itself: `DRAW:TRUNK:STRIKE`, and after another colon how
+    /// Gives the ram a crew that works by itself: `DRAW:TRUNK`, and after another colon how
     /// many seconds before the strike it heaves.
     ///
     /// # Errors
     ///
-    /// If it is not three or four numbers.
+    /// If it is not two or three numbers.
     pub fn man_the_ram(&mut self, text: &str) -> Result<(), String> {
         let numbers: Vec<f32> = text
             .split(':')
             .map(str::parse)
             .collect::<Result<_, _>>()
             .map_err(|_| format!("not numbers for the ram: {text}"))?;
-        let (&[draw, trunk, strike], heave) = numbers
+        let (&[draw, trunk], heave) = numbers
             .split_first_chunk()
-            .ok_or("the ram wants DRAW:TRUNK:STRIKE")?;
+            .ok_or("the ram wants DRAW:TRUNK")?;
         self.crew = Some(Crew {
-            ram: [draw, trunk, strike, Crew::GOOD.ram[3]],
+            ram: [draw, trunk, Crew::GOOD.ram[2]],
             heave: heave.first().copied(),
         });
         Ok(())
     }
 
     /// Sends the siege tower at once, its settings in order, and lets its bridge down when it is
-    /// there: `STRETCH:ASIDE:BRIDGE:PARTY:HIDES`.
+    /// there: `STRETCH:BRIDGE:PARTY:HIDES`.
     ///
     /// # Errors
     ///

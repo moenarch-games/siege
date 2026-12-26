@@ -1,5 +1,5 @@
 //! Fires scripted shots and prints what they did: `cargo run --release --example range`.
-//! Arguments are shots, `HEADING:WEIGHT:SLING:RELEASE` in settings' units (default: a sweep).
+//! Arguments are shots, `HEADING:WEIGHT:RELEASE` in settings' units (default: a sweep).
 
 use std::time::Instant;
 
@@ -53,11 +53,11 @@ fn elevation(siege: &Siege) -> String {
 }
 
 fn main() {
-    let shots: Vec<[f32; 4]> = std::env::args()
+    let shots: Vec<[f32; 3]> = std::env::args()
         .skip(1)
         .map(|shot| {
             let mut parts = shot.split(':').map(|part| part.parse().expect("a number"));
-            std::array::from_fn(|_| parts.next().expect("four settings"))
+            std::array::from_fn(|_| parts.next().expect("three settings"))
         })
         .collect();
     if shots.is_empty() {
@@ -65,37 +65,34 @@ fn main() {
         let mut scenario = Scenario::practice();
         scenario.structure = siege_sim::Blueprint::default();
         for weight in [7.0, 8.0, 9.0, 10.0, 12.0] {
-            for sling in [5.0, 6.0, 7.0] {
-                print!("{weight:4} t {sling} m:");
-                for release in [40.0, 35.0, 30.0, 25.0, 20.0, 15.0, 0.0] {
-                    let mut siege = Siege::new(scenario.clone());
-                    set(&mut siege, 1, weight);
-                    set(&mut siege, 2, sling);
-                    set(&mut siege, 3, release);
-                    siege.tick(&[Command::Act { engine: 0 }]);
-                    while siege.shots()[0].path.len() < 900 && !siege.shots()[0].landed {
-                        siege.tick(&[]);
-                        if siege.ticks() > 2000 {
-                            break;
-                        }
-                    }
-                    let end = siege.shots()[0]
-                        .path
-                        .last()
-                        .copied()
-                        .unwrap_or(Vector::ZERO);
-                    let top = siege.shots()[0]
-                        .path
-                        .iter()
-                        .map(|p| p.1)
-                        .fold(0.0, f32::max);
-                    print!("  {release}° {:6.1} m (top {top:4.1})", 70.0 - end.2);
-                    if let Some(p) = siege.shots()[0].path.iter().find(|p| p.2 < 0.6) {
-                        print!(" [{:.1}]", p.1);
+            print!("{weight:4} t:");
+            for release in [40.0, 35.0, 30.0, 25.0, 20.0, 15.0, 0.0] {
+                let mut siege = Siege::new(scenario.clone());
+                set(&mut siege, 1, weight);
+                set(&mut siege, 2, release);
+                siege.tick(&[Command::Act { engine: 0 }]);
+                while siege.shots()[0].path.len() < 900 && !siege.shots()[0].landed {
+                    siege.tick(&[]);
+                    if siege.ticks() > 2000 {
+                        break;
                     }
                 }
-                println!();
+                let end = siege.shots()[0]
+                    .path
+                    .last()
+                    .copied()
+                    .unwrap_or(Vector::ZERO);
+                let top = siege.shots()[0]
+                    .path
+                    .iter()
+                    .map(|p| p.1)
+                    .fold(0.0, f32::max);
+                print!("  {release}° {:6.1} m (top {top:4.1})", 70.0 - end.2);
+                if let Some(p) = siege.shots()[0].path.iter().find(|p| p.2 < 0.6) {
+                    print!(" [{:.1}]", p.1);
+                }
             }
+            println!();
         }
         return;
     }

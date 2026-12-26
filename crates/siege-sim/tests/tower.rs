@@ -10,7 +10,6 @@ use siege_sim::{
 /// Up the southern stretch of castle 3, over its battlements.
 const WELL: Approach = Approach {
     stretch: 0,
-    aside: 0.0,
     bridge: 6.0,
     party: 8.0,
     hides: 1.0,
@@ -107,7 +106,6 @@ fn a_top_heavy_tower_falls_over_where_it_was_foretold() {
     let mut siege = castle(109, Difficulty::Hard, false);
     let way = Approach {
         stretch: 1,
-        aside: 0.0,
         bridge: 8.4,
         party: 12.0,
         hides: 3.0,

@@ -26,7 +26,7 @@ fn ram(siege: &mut Siege, crew: Crew, enough: impl Fn(&Siege) -> bool) {
 fn first_blow(draw: f32, trunk: f32, heave: Option<f32>) -> Blow {
     let mut siege = at_the_gate(Difficulty::Normal);
     let crew = Crew {
-        ram: [draw, trunk, 0.0, 0.0],
+        ram: [draw, trunk, 0.0],
         heave,
     };
     ram(&mut siege, crew, |siege| !siege.blows().is_empty());

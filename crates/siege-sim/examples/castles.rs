@@ -521,7 +521,7 @@ fn watch(seed: u32, side: usize, difficulty: Difficulty) {
 fn waste(seed: u32, difficulty: Difficulty) -> (String, bool) {
     let mut siege = Siege::new(Scenario::castle(seed, difficulty));
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
-        [15.0, 12.0, 6.0, 10.0]
+        [15.0, 12.0, 10.0]
     });
     let good = !matches!(siege.outcome(), Outcome::Won(_));
     (format!("{seed}: {:?}", siege.outcome()), good)

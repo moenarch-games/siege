@@ -110,9 +110,8 @@ impl Marks {
         let mut far = tower.way().0;
         while far > DOCK + 1.0 {
             for side in [-HALF.0, HALF.0] {
-                let ends = [far, far - 1.6].map(|far| {
-                    vec3(stretch.route.ground(tower.aside() + side, far)) + Vec3::Y * 0.12
-                });
+                let ends = [far, far - 1.6]
+                    .map(|far| vec3(stretch.route.ground(side, far)) + Vec3::Y * 0.12);
                 self.line(world, kit, material, ends, 0.07);
             }
             far -= 3.0;
@@ -120,7 +119,7 @@ impl Marks {
         // Over the battlements, on the walk.
         let place = |x: f32, z: f32| {
             let up = stretch.walk + if z > 0.3 { PARAPET_HEIGHT } else { 0.0 };
-            vec3(stretch.route.to.at(Vector(tower.aside() + x, up + 0.08, z)))
+            vec3(stretch.route.to.at(Vector(x, up + 0.08, z)))
         };
         let (wide, corners) = (
             PLANK.0,

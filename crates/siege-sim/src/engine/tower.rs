@@ -28,10 +28,9 @@ pub struct TowerSpec {
 }
 
 pub const STRETCH: usize = 0;
-pub const ASIDE: usize = 1;
-pub const HEIGHT: usize = 2;
-pub const PARTY: usize = 3;
-pub const HIDES: usize = 4;
+pub const HEIGHT: usize = 1;
+pub const PARTY: usize = 2;
+pub const HIDES: usize = 3;
 /// How fast it goes at most (m/s).
 const PACE: f32 = 1.1;
 
@@ -127,7 +126,7 @@ pub enum Loss {
 #[derive(Clone, Debug)]
 pub struct Tower {
     spec: TowerSpec,
-    settings: [Setting; 5],
+    settings: [Setting; 4],
     stage: Stage,
     /// Where it stands: the frame's foot in the middle.
     pose: Pose,
@@ -163,7 +162,6 @@ impl Tower {
         let mut tower = Self {
             settings: [
                 setting("Stretch", "", 1.0, [1.0, last], 1.0),
-                setting("Aside", "m", 0.0, [-1.2, 1.2], 1.2),
                 setting("Bridge", "m", 5.4, [3.6, 8.4], 0.6),
                 setting("Party", "", 8.0, [4.0, 12.0], 1.0),
                 setting("Hides", "", 1.0, [0.0, 3.0], 1.0),
@@ -218,12 +216,6 @@ impl Tower {
     #[must_use]
     pub fn stretches(&self) -> &[Stretch] {
         &self.spec.stretches
-    }
-
-    /// How far to the right of the stretch's middle it goes, seen from the castle.
-    #[must_use]
-    pub fn aside(&self) -> f32 {
-        self.settings[ASIDE].value
     }
 
     /// How high its bridge is hinged over its foot.
@@ -499,7 +491,7 @@ impl Tower {
         let stretch = self.stretch();
         let route = &stretch.route;
         let foot = route.to.origin.1;
-        let (rest, lean) = route.rest(self.aside(), DOCK, AXLES);
+        let (rest, lean) = route.rest(0.0, DOCK, AXLES);
         // Seen from the side: how far before the wall's middle the hinge is and how high.
         let (sin, cos) = libm::sincosf(lean);
         let up = self.height();
@@ -520,13 +512,7 @@ impl Tower {
         } else {
             Lands::Well
         };
-        let mut steepest = 0.0f32;
-        let mut far = DOCK;
-        while far < route.camp {
-            let (_, climb) = route.rest(self.aside(), far, AXLES);
-            steepest = steepest.max(climb);
-            far += 0.5;
-        }
+        let steepest = route.steepest(0.0, DOCK, AXLES);
         // How far behind the middle the weight comes to be, beside what the wheels span.
         let (_, high, ahead) = self.weight();
         let spare = AXLES + ahead - high * libm::tanf(steepest);
@@ -545,8 +531,14 @@ impl Tower {
             hinge,
             steepest,
             lean,
-            climb: foot - route.ground(self.aside(), route.camp).1,
+            climb: foot - route.ground(0.0, route.camp).1,
         }
+    }
+
+    /// The steepest of the way to a stretch (radians).
+    #[must_use]
+    pub fn steepest(stretch: &Stretch) -> f32 {
+        stretch.route.steepest(0.0, DOCK, AXLES)
     }
 
     /// The same tower set up another way, to ask it for its [`Self::prospect`].
@@ -555,7 +547,7 @@ impl Tower {
         let mut tried = self.clone();
         #[allow(clippy::cast_precision_loss)]
         let stretch = way.stretch as f32 + 1.0;
-        let values = [stretch, way.aside, way.bridge, way.party, way.hides];
+        let values = [stretch, way.bridge, way.party, way.hides];
         for (setting, value) in tried.settings.iter_mut().zip(values) {
             setting.value = value.clamp(setting.min, setting.max);
         }
@@ -564,14 +556,8 @@ impl Tower {
 
     /// Stands it in its camp, asleep.
     fn pitch_camp(&mut self, field: &mut Field) {
-        let stretch = self.stretch();
-        let (route, room) = (stretch.route.clone(), stretch.half_length);
-        // Its whole width has to fit between the towers.
-        let steps = ((room - HALF.0 - 0.4) / 1.2).floor().max(0.0);
-        let aside = &mut self.settings[ASIDE];
-        (aside.min, aside.max) = (-1.2 * steps, 1.2 * steps);
-        aside.value = aside.value.clamp(aside.min, aside.max);
-        let (position, climb) = route.rest(self.aside(), route.camp, AXLES);
+        let route = self.stretch().route.clone();
+        let (position, climb) = route.rest(0.0, route.camp, AXLES);
         self.far = route.camp;
         self.pose = Pose {
             position,
@@ -775,7 +761,7 @@ impl Tower {
                 let moves = velocity + spin.cross(at - centre);
                 // Steered back onto the line it is meant to take.
                 let axle = self.at(Vector(0.0, 0.0, z));
-                let off = (axle - route.to.origin).dot(castle) - self.aside();
+                let off = (axle - route.to.origin).dot(castle);
                 let steer = if speed.abs() > 0.01 {
                     (off * castle.dot(side) * -0.8).clamp(-0.25, 0.25)
                 } else {
