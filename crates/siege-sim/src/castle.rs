@@ -329,6 +329,15 @@ impl Plan {
                 }
             }
         }
+        // Height is half of what makes a wall strong, and a hill all of what makes the ground so.
+        if self.strong.walls {
+            courses(&mut self, |courses| courses + 2);
+        } else if self.wall_courses > 8 {
+            courses(&mut self, |courses| courses - 2);
+        }
+        if !self.strong.ground {
+            self.mound = 0.0;
+        }
         self
     }
 
@@ -564,11 +573,11 @@ impl Castle {
         let stations = stations(&structure);
         // What is brought along is the same whatever stands there: the castle decides what it does.
         let (stones, company, daylight, doors) = match difficulty {
-            Difficulty::Easy => (9, 22, 480, 0.85),
-            Difficulty::Normal => (8, 18, 300, 1.0),
-            Difficulty::Hard => (8, 18, 240, 1.15),
+            Difficulty::Easy => (8, 22, 480, 0.85),
+            Difficulty::Normal => (7, 18, 300, 1.0),
+            Difficulty::Hard => (7, 18, 240, 1.15),
         };
-        let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.8 };
+        let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.65 };
         Self {
             seed,
             name,

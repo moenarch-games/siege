@@ -125,8 +125,8 @@ fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
         [15.0, 12.0, 10.0]
     });
-    // Its tower has not been used, so it is not over.
-    assert_eq!(siege.outcome(), Outcome::Playing);
+    // Its tower has not been used, but night falls all the same.
+    assert_eq!(siege.outcome(), Outcome::Lost);
 }
 
 /// On each difficulty a castle falls to stones and ram together, with what it gives the besiegers.
@@ -172,6 +172,7 @@ fn stones_break_a_gate_in_too_but_not_with_a_castle_s_budget() {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario {
         stones: 60,
+        daylight: None,
         garrison: GarrisonSpec::NONE,
         ..Scenario::castle(10, Difficulty::Normal)
     });

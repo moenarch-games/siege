@@ -126,7 +126,7 @@ fn stand(seed: u32, difficulty: Difficulty) -> (String, bool) {
 #[derive(Clone, Debug)]
 struct Result {
     outcome: Outcome,
-    /// What the lowest way in leads through, and whether it is open.
+    /// What the way in leads through, if one is open.
     through: Option<PassageKind>,
     seconds: u64,
     stones: usize,
@@ -198,7 +198,13 @@ fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Pra
     let open = siege.breach().filter(|breach| breach.is_open());
     Result {
         outcome: siege.outcome(),
-        through: open.map(|breach| siege.scenario().structure.passages[breach.passage].kind),
+        // A garrison that gives up with its gate lost gives up because of that.
+        through: open
+            .map(|breach| siege.scenario().structure.passages[breach.passage].kind)
+            .or(siege
+                .gate()
+                .filter(|gate| gate.barrier().is_none())
+                .map(|_| PassageKind::Gate)),
         seconds: siege.ticks() / 60,
         stones: siege.shots().len(),
         left: siege.stones(),
