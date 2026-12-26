@@ -30,7 +30,7 @@ cargo build -p siege-client --lib --target wasm32-unknown-unknown --release --lo
 rm -rf web/dist
 "$bindgen" "${flags[@]}" --target web --no-typescript --out-dir web/dist \
   target/wasm32-unknown-unknown/release/siege_client.wasm
-cp web/index.html web/dist/
+cp web/index.html web/icon.svg web/dist/
 scripts/fetch-webgl.sh
 mkdir -p web/dist/fonts
 cp crates/siege-client/assets/fonts/* web/dist/fonts/
