@@ -70,6 +70,7 @@ pub struct Shown<'a> {
 
 #[derive(Default)]
 pub struct Hud {
+    split: bool,
     items: Vec<Item>,
     regions: Vec<Region>,
     scale: f32,
@@ -95,6 +96,17 @@ enum Side {
 }
 
 impl Hud {
+    pub fn for_display() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let split = crate::web::query("seat").is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let split = false;
+        Self {
+            split,
+            ..Self::default()
+        }
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.items
     }
@@ -160,10 +172,14 @@ impl Hud {
         // stands beside it.
         let above = self.engine_height(shown) + CASTLE.y * self.scale + 40.0 * self.scale;
         self.beside = above > size.y;
-        self.castle_panel(shown);
+        if !self.split {
+            self.castle_panel(shown);
+        }
         self.engine_panel(shown, size);
         self.siege_panel(shown, size);
-        self.view_buttons(shown, size);
+        if !self.split {
+            self.view_buttons(shown, size);
+        }
         self.last_shot(shown, size);
         if shown.siege.outcome() != Outcome::Playing {
             self.ending(shown, size);
@@ -192,6 +208,11 @@ impl Hud {
         self.tabs(shown, at, width);
         let at = at + Vec2::Y * 34.0 * s;
         let (doing, label, ready) = work(shown.siege, shown.engine);
+        let label = if self.split {
+            label.replace(" ·  SPACE", " ·  ACT")
+        } else {
+            label
+        };
         let title = at.y + 24.0 * s;
         let color = if ready { GOLD } else { FADED };
         self.text(&doing, Vec2::new(left, title), 14.0, color, Side::Left);
@@ -765,6 +786,7 @@ impl Hud {
                     n => format!("{n} blocks broken"),
                 },
             ],
+            None if self.split => return,
             None => [
                 "Open a way in and keep it open, or break the garrison.".to_owned(),
                 "T for ram and tower, P to stop time. Drag turns, right-drag moves, wheel zooms"
@@ -836,6 +858,9 @@ impl Hud {
             INK,
             Side::Middle,
         );
+        if self.split {
+            return;
+        }
         let button = Vec2::new(188.0 * s, 44.0 * s);
         for (label, what, side) in [
             ("AGAIN  ·  R", Button::Restart, -1.0),

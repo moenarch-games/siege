@@ -25,7 +25,7 @@ if (!out) {
 await mkdir(out, { recursive: true });
 
 const root = path.resolve(import.meta.dirname, "../web/dist");
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const types = { ".css": "text/css", ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 const server = createServer(async (request, response) => {
   const name = new URL(request.url, "http://localhost").pathname;
   const file = path.join(root, name === "/" ? "index.html" : name);
@@ -146,6 +146,25 @@ try {
   await picture("bridge");
   await until("somebody on the wall", (s) => s.tower.onTheWall > 0, 60);
   await picture("over-the-wall");
+
+  // Two real clients on the same display. Pairing is covered against the real service upstream.
+  await page.goto(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);
+  const startBoth = page.getByRole("button", { name: "Start together" });
+  await startBoth.click({ timeout: STILL });
+  const views = () => page.evaluate(() => Array.from(document.querySelectorAll("iframe"),
+    frame => JSON.parse(frame.contentWindow.siege)));
+  const both = await views();
+  if (both.length !== 2 || both[0].seed !== both[1].seed) throw new Error("split scenarios differ");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("KeyK");
+  await page.waitForFunction(() => {
+    const [one, two] = Array.from(document.querySelectorAll("iframe"), frame => JSON.parse(frame.contentWindow.siege));
+    return one.shots === 1 && two.chosen === 1;
+  }, undefined, { timeout: STILL });
+  const [one, two] = await views();
+  if (two.shots !== 0 || one.chosen !== 0) throw new Error("split input crossed seats");
+  await page.getByRole("button", { name: "Pause both" }).click({ timeout: STILL });
+  await picture("split");
 } catch (error) {
   problems.push(String(error));
   await picture("failed").catch(() => {});

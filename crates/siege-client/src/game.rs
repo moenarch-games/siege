@@ -121,7 +121,7 @@ impl Game {
             bare: false,
             paused: false,
             reach: true,
-            hud: Hud::default(),
+            hud: Hud::for_display(),
             engine: 0,
             selected: 0,
             turning: None,
@@ -420,8 +420,12 @@ impl Game {
                 controls::PREVIOUS_SETTING => {
                     self.selected = (self.selected + settings - 1) % settings;
                 }
-                controls::MORE => self.push(world, Button::Turn(self.selected, 1)),
-                controls::LESS => self.push(world, Button::Turn(self.selected, -1)),
+                controls::MORE | controls::LESS => {
+                    let step = if action == controls::MORE { 1 } else { -1 };
+                    self.push(world, Button::Turn(self.selected, step));
+                    // A phone tap can press and release between two frames.
+                    self.key_released();
+                }
                 other => {
                     if let Some(index) = controls::VIEWS.iter().position(|view| *view == other) {
                         self.look(View::ALL[index]);
