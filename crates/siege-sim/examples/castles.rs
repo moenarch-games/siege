@@ -1,10 +1,11 @@
 //! Generates many castles and checks what players rely on:
 //! `cargo run --release --example castles -- stand FROM TO` wakes each and lets it stand for ten
-//! seconds; `win FROM TO [DIFFICULTY]` has the gunner besiege each with its own stones and crew: by
-//! stones at the gate and at a wall, by the ram, and by both at once; `watch SEED SIDE` tells every
-//! stone of one siege with what it cost to simulate; `waste FROM TO [DIFFICULTY]` throws them over the
-//! castle while the ram taps at the door; `table FROM TO DIFFICULTY [WAY..]` adds up how sieges go
-//! by plan, by what of the garrison the gunner ignores and by what the garrison lacks. Difficulties are easy, normal and hard.
+//! seconds; `win FROM TO [DIFFICULTY]` has the gunner besiege each with its own stones and people,
+//! by one plan after the other; `watch SEED SIDE` tells every stone of one siege with what it cost to
+//! simulate; `waste FROM TO [DIFFICULTY]` throws them over the castle while the ram taps at the door;
+//! `table FROM TO DIFFICULTY [WAY..]` tells what the scouts say of each castle and how every way goes, and adds
+//! up which are won. Difficulties are easy, normal and hard. `SET=0.3=5,1.0=1.2` forces settings, as
+//! ENGINE.SETTING=VALUE; `THREADS` is how many sieges are played at once.
 
 use siege_sim::gunner::{
     Captain, Crew, Heeds, Plan, Practice, carry_out, next_shot, shot_at, turns,
@@ -44,6 +45,24 @@ impl Clock {
 fn threads() -> usize {
     let asked = std::env::var("THREADS").ok();
     asked.and_then(|n| n.parse().ok()).unwrap_or(3)
+}
+
+/// The settings `SET` forces: engine, setting and value.
+fn forced() -> Vec<(usize, usize, f32)> {
+    let asked = std::env::var("SET").unwrap_or_default();
+    let parse = |s: &str| {
+        let (at, value) = s.split_once('=')?;
+        let (engine, setting) = at.split_once('.')?;
+        Some((
+            engine.parse().ok()?,
+            setting.parse().ok()?,
+            value.parse().ok()?,
+        ))
+    };
+    let parts = asked.split(',').filter(|s| !s.is_empty());
+    parts
+        .map(|s| parse(s).expect("SET is ENGINE.SETTING=VALUE,.."))
+        .collect()
 }
 
 fn describe(castle: &Castle) -> String {
@@ -147,20 +166,7 @@ struct Result {
 fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Practice) -> Result {
     let timber = scenario.garrison.timber;
     let mut siege = Siege::new(scenario);
-    let forced: Vec<(usize, usize, f32)> = std::env::var("SET")
-        .unwrap_or_default()
-        .split(',')
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            let (at, value) = s.split_once('=').expect("E.S=V");
-            let (engine, setting) = at.split_once('.').expect("E.S");
-            (
-                engine.parse().unwrap(),
-                setting.parse().unwrap(),
-                value.parse().unwrap(),
-            )
-        })
-        .collect();
+    let forced = forced();
     let mut crew = crew;
     for &(engine, setting, value) in &forced {
         if engine == 1 {
