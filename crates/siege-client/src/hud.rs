@@ -882,7 +882,7 @@ impl Hud {
             ],
             None if self.split => return,
             None => [
-                "Open a way in and keep it open, or break the garrison.".to_owned(),
+                "Open a way in and keep it open, or hold a stretch of wall.".to_owned(),
                 "T for ram and tower, P to stop time. Drag turns, right-drag moves, wheel zooms"
                     .to_owned(),
             ],

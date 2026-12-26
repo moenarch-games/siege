@@ -151,6 +151,16 @@ try {
   await until("somebody on the wall", (s) => s.tower.onTheWall > 0, 60);
   await picture("over-the-wall");
 
+  // Water before a gate: the ram's crew lays a way across.
+  await navigate(url.replace(`seed=${seed}`, "seed=308"));
+  await until("a gate behind water", (s) => s.crossing?.length > 1);
+  await press("Engine(1)");
+  await until("the ram's panel again", (s) => s.chosen === 1);
+  await press("Act");
+  await press("Look(Engine)");
+  await until("half a way across", (s) => s.crossing[1] > 0.4 && s.crossing[1] < 1, 120);
+  await picture("water");
+
   // Two real clients on the same display. Pairing is covered against the real service upstream.
   await navigate(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);
   const startBoth = page.getByRole("button", { name: "Start together" });
