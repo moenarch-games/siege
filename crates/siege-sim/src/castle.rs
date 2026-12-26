@@ -29,9 +29,6 @@ const RANGE: f32 = 66.0;
 const YARD: f32 = 1.6;
 /// Level ground before the gate of a castle on a mound: a ram's length and a little.
 const FORECOURT: f32 = 7.2;
-/// A terrace before a wall of a castle on a mound: level ground for a siege tower and those who
-/// push it. A side without one slopes away right under its wall.
-const TERRACE: f32 = 7.4;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -544,21 +541,11 @@ impl Castle {
             }
             (structure, corners) = plan.stack();
         }
-        let sides = corners.len();
         if plan.mound > 0.0 {
             // Room for the corner towers; before the gate, for a ram and those who work it.
             let margin = plan.corner.reach() + 1.2;
             let mut margins = vec![margin; corners.len()];
             margins[0] = margin.max(FORECOURT);
-            for (margin, open) in margins
-                .iter_mut()
-                .zip(open(seed, sides, plan.strong))
-                .skip(1)
-            {
-                if open {
-                    *margin = TERRACE;
-                }
-            }
             structure.mound = Some(Mound {
                 height: plan.mound,
                 run: plan.mound * 2.4,
@@ -566,7 +553,10 @@ impl Castle {
             });
         } else {
             // What has no hill has water.
-            let sides: Vec<bool> = open(seed, sides, plan.strong).map(|open| !open).collect();
+            let engines = GarrisonSpec::of(difficulty, structure.stands.len()).throwers;
+            let sure = quietest(seed, &structure, &corners, usize::from(engines));
+            let open = open(seed, corners.len(), sure, plan.strong);
+            let sides: Vec<bool> = open.map(|open| !open).collect();
             if sides.contains(&true) {
                 structure.moat = Some(Moat {
                     outline: corners.clone(),
@@ -599,17 +589,32 @@ impl Castle {
     }
 }
 
-/// Which sides an engine can be rolled up to: the gate's where the gate is not strong, or now and
-/// then all the same, and of the others some, or none where the ground is strong. Drawn apart from
-/// the rest of a seed.
-fn open(seed: u32, sides: usize, strong: Strong) -> impl Iterator<Item = bool> {
+/// Which sides of a castle without a hill are dry: the gate's where the gate is not strong, or now and
+/// then all the same, and of the others `sure` and some more, or none where the ground is strong.
+/// Drawn apart from the rest of a seed.
+fn open(seed: u32, sides: usize, sure: usize, strong: Strong) -> impl Iterator<Item = bool> {
     let drawn = move |side: usize| unit(u64::from(seed) ^ 0x3a7e_4d17, side as u64);
-    // One is always, if any are.
-    let sure = 1 + seed as usize % (sides - 1);
     (0..sides).map(move |side| match side {
         0 => !strong.gate || drawn(side) < 0.3,
         _ => !strong.ground && (side == sure || drawn(side) < 0.5),
     })
+}
+
+/// The side, but for the gate's, that is farthest from the engines on the towers.
+fn quietest(seed: u32, structure: &Blueprint, corners: &[Vector], engines: usize) -> usize {
+    let engines = crate::garrison::thrower::sites(structure, engines);
+    let quiet = |side: usize| {
+        let middle = (corners[side] + corners[(side + 1) % corners.len()]) * 0.5;
+        let far = engines.iter().map(|engine| (engine.at - middle).length());
+        far.fold(f32::INFINITY, f32::min)
+    };
+    // Where nothing is up there, any.
+    let others = corners.len() - 1;
+    let from = seed as usize % others;
+    (0..others)
+        .map(|side| 1 + (from + side) % others)
+        .max_by(|&a, &b| quiet(a).total_cmp(&quiet(b)))
+        .unwrap_or(1)
 }
 
 /// A convex outline with every side moved out by its margin.
