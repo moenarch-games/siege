@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Fetches the pinned kits, asset-tooling's releases `siege-castle` and `siege-garrison`, as their
-# pins assets/KIT.pin.json say, into target/KIT/kit.tar. The releases are rolling: one that was
-# published anew fails here until its pin is moved, and scripts/gen-parts.py run after the castle's.
+# Fetches the pinned kits, asset-tooling's releases `siege-castle`, `siege-garrison` and
+# `siege-tower`, as their pins assets/KIT.pin.json say, into target/KIT/kit.tar. The releases are
+# rolling: one that was published anew fails here until its pin is moved, and scripts/gen-parts.py
+# run after the castle's.
 #
 #   scripts/fetch-kits.sh [KIT --from TAR]
 set -euo pipefail
@@ -22,7 +23,7 @@ fetch() {
   if [[ -n "$from" ]]; then
     cp "$from" "$out.new"
   else
-    # The castle is about 10 MB, its people 2.
+    # The castle is about 10 MB, its people 2, the siege tower 1.
     curl --fail --location --silent --show-error --retry 3 --max-time 120 \
       --max-filesize 33554432 --output "$out.new" "$(field tar)"
   fi
@@ -40,4 +41,5 @@ if [[ "${2:-}" == --from ]]; then
 else
   fetch siege-castle
   fetch siege-garrison
+  fetch siege-tower
 fi

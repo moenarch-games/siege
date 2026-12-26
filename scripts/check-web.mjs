@@ -136,7 +136,11 @@ try {
 
   // The siege tower alone against an Easy castle: it comes up to the wall and its party goes over.
   await page.goto(`${url}&plan=tower`);
-  await until("the tower on its way", (s) => s.tower?.state === "Rolling" && s.tower.far < 30, 60);
+  await until("the tower", (s) => s.tower);
+  await press("Engine(2)");
+  await until("the tower's panel", (s) => s.chosen === 2);
+  await press("Look(Engine)");
+  await until("the tower on its way", (s) => s.tower.state === "Rolling" && s.tower.far < 30, 60);
   await picture("tower");
   await until("its bridge on the wall", (s) => s.tower.lands === "Well", 90);
   await picture("bridge");

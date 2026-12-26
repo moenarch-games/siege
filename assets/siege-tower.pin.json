@@ -1,0 +1,7 @@
+{
+  "release": "siege-tower",
+  "tar": "https://github.com/moritzbrantner/asset-tooling/releases/download/siege-tower/siege-tower.kit.tar",
+  "sha256": "88cb6198d4340df11075349c1930da1e7ac8a58950c9812ae3ff425680cabb9a",
+  "manifestSha256": "65aa4d69fdcf8b2e8eea937279dca93356fca1ff041526817fb7e5dec10e9f24",
+  "assetTooling": "f4d9a3d564e6d50146982e9e0e5ac1bff32d3d22"
+}

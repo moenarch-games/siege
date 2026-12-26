@@ -35,7 +35,7 @@ scripts/fetch-webgl.sh
 mkdir -p web/dist/fonts
 cp crates/siege-client/assets/fonts/* web/dist/fonts/
 scripts/fetch-kits.sh
-for kit in siege-castle siege-garrison; do
+for kit in siege-castle siege-garrison siege-tower; do
   mkdir -p "web/dist/$kit"
   cp "target/$kit/kit.tar" "web/dist/$kit/kit.tar"
 done
