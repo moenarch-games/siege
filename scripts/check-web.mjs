@@ -60,6 +60,9 @@ const state = () => page.evaluate(() => JSON.parse(window.siege ?? "null"));
 // Waits for `test` for as long as the siege goes on: `played` is how many seconds of the game the step
 // may take, and STILL how long the game may stand still.
 const STILL = 180_000;
+// Wait for the new document, then let each scene's own readiness check cover loading.
+// The split host's load event also waits for both game frames on the software renderer.
+const navigate = (to) => page.goto(to, { waitUntil: "domcontentloaded", timeout: STILL });
 const until = async (what, test, played = 30) => {
   let [from, last, moved] = [null, -1, Date.now()];
   for (;;) {
@@ -82,7 +85,7 @@ const picture = (name) => page.screenshot({ path: path.join(out, `${name}.png`),
 
 try {
   const start = Date.now();
-  await page.goto(url);
+  await navigate(url);
   const loaded = await until("the first frames", (s) => s.ticks > 5);
   console.log(`loaded in ${Date.now() - start} ms:`, JSON.stringify(loaded));
   await picture("loaded");
@@ -124,7 +127,7 @@ try {
 
   // A whole siege, played by the gunner of the checks: the garrison shoots, a stone takes some of
   // its people off the walls, and it comes to an end.
-  await page.goto(url.replace(`seed=${seed}`, "seed=101").replace("easy", "normal") + "&plan=both");
+  await navigate(url.replace(`seed=${seed}`, "seed=101").replace("easy", "normal") + "&plan=both");
   await until("arrows in the air", (s) => s.seed === 101 && s.garrison.up > 0 && s.arrows > 0, 60);
   await picture("shot-at");
   const hit = await until("a stone among the garrison", (s) => s.garrison.up < s.garrison.whole, 120);
@@ -135,7 +138,7 @@ try {
   await picture("over");
 
   // The siege tower alone against an Easy castle: it comes up to the wall and its party goes over.
-  await page.goto(`${url}&plan=tower`);
+  await navigate(`${url}&plan=tower`);
   await until("the tower", (s) => s.tower);
   await press("Engine(2)");
   await until("the tower's panel", (s) => s.chosen === 2);
@@ -148,7 +151,7 @@ try {
   await picture("over-the-wall");
 
   // Two real clients on the same display. Pairing is covered against the real service upstream.
-  await page.goto(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);
+  await navigate(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);
   const startBoth = page.getByRole("button", { name: "Start together" });
   await startBoth.click({ timeout: STILL });
   const views = () => page.evaluate(() => Array.from(document.querySelectorAll("iframe"),
