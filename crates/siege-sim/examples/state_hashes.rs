@@ -61,7 +61,7 @@ fn main() {
         // 2° right and 10° earlier than the default: into the wall.
         _ => play(
             Siege::new(Scenario::practice()),
-            &[(0, 4), (3, -10)],
+            &[(0, 4), (2, -10)],
             u64::from(number(1, 1800)),
         ),
     }
