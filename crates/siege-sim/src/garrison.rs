@@ -24,7 +24,7 @@ use crate::posts::{Kind as Place, Posts};
 use crate::structure::{Blueprint, Footing, Frame, Passage};
 use crate::{TICK, TICK_HZ};
 use mind::Order;
-use thrower::Thrower;
+use thrower::{Shot, Thrower};
 use works::{Barricade, Task, Work};
 
 /// Who and what a castle is held with.
@@ -45,6 +45,8 @@ pub struct GarrisonSpec {
     pub mending: f32,
     /// Stones to drop on whoever is at the gate.
     pub rocks: u16,
+    /// Fire to set a siege tower alight with: one for an arrow, three for a pot of pitch.
+    pub pitch: u16,
     /// How long they hold an open way in while they have men-at-arms (seconds).
     pub hold: f32,
     /// They give up when their spirit falls to this ([`Garrison::spirit`]).
@@ -63,6 +65,7 @@ impl GarrisonSpec {
         timber: 0,
         mending: 1.0,
         rocks: 0,
+        pitch: 0,
         hold: 0.0,
         breaks: 0.0,
     };
@@ -88,6 +91,7 @@ impl GarrisonSpec {
                 timber: 2,
                 mending: 0.7,
                 rocks: 6,
+                pitch: 10,
                 hold: 5.0,
                 breaks: 0.52,
             },
@@ -101,6 +105,7 @@ impl GarrisonSpec {
                 timber: 4,
                 mending: 1.0,
                 rocks: 14,
+                pitch: 26,
                 hold: 8.0,
                 breaks: 0.46,
             },
@@ -114,6 +119,7 @@ impl GarrisonSpec {
                 timber: 6,
                 mending: 1.25,
                 rocks: 22,
+                pitch: 40,
                 hold: 9.0,
                 breaks: 0.42,
             },
@@ -134,6 +140,9 @@ pub struct Sight<'a> {
     pub engine: Vector,
     /// Where the ram is, how far from the gate, and whether it has left its camp.
     pub ram: Option<(Vector, f32, bool)>,
+    pub tower: Option<TowerSeen>,
+    /// Besiegers on the wall or at the end of a bridge to it.
+    pub over: &'a [Vector],
     /// A stone in the air: where it is and how it flies.
     pub stone: Option<(Vector, Vector)>,
     pub passages: &'a [Passage],
@@ -141,6 +150,20 @@ pub struct Sight<'a> {
     /// How high each passage was whole.
     pub whole: &'a [f32],
     pub gate: Option<GateSeen>,
+}
+
+/// A siege tower that has left its camp. Where it is bound for is not said: that shows in where it
+/// stands and which way it looks.
+#[derive(Clone, Copy, Debug)]
+pub struct TowerSeen {
+    /// The middle of its foot, and the way it looks (level, of length 1).
+    pub at: Vector,
+    pub ahead: Vector,
+    /// How fast it comes.
+    pub velocity: Vector,
+    pub height: f32,
+    /// Its bridge is coming down or lies on the wall.
+    pub bridged: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -191,6 +214,7 @@ pub struct Garrison {
     built: u32,
     timber: u16,
     rocks: u16,
+    pitch: u16,
     dropped: VecDeque<PieceId>,
     gate_open: bool,
     yielded: bool,
@@ -227,6 +251,7 @@ impl Garrison {
             built: 0,
             timber: spec.timber,
             rocks: spec.rocks,
+            pitch: spec.pitch,
             dropped: VecDeque::new(),
             gate_open: false,
             yielded: false,
@@ -347,6 +372,12 @@ impl Garrison {
         self.rocks
     }
 
+    /// Fire left to throw at a siege tower.
+    #[must_use]
+    pub fn pitch(&self) -> u16 {
+        self.pitch
+    }
+
     /// Whether they have given up.
     #[must_use]
     pub fn has_yielded(&self) -> bool {
@@ -429,9 +460,10 @@ impl Garrison {
         if sight.tick.is_multiple_of(6) {
             self.look_out(people, sight);
         }
-        self.go(people, sight.tick);
+        self.go(people, sight);
         self.shoot(field, people, missiles, sight);
         self.drop_rocks(field, people, sight);
+        self.throw_pots(people, missiles, sight);
         self.drop_pointless(sight);
         let done = self.mend(people, sight.tick);
         for thrower in &mut self.throwers {
@@ -439,7 +471,17 @@ impl Garrison {
                 matches!(s.task, Task::Serve(number) if number == thrower.number) && s.is_there()
             });
             let hands = served.map(|s| people.get(s.who).hands()).sum::<f32>() / 3.0;
-            if thrower.tick(people, missiles, hands, sight) {
+            let shot = thrower.tick(people, missiles, hands, sight);
+            if let Some(Shot::Stone(from, velocity)) = shot {
+                let stone = field.dropped(thrower::STONE, from, velocity);
+                self.dropped.push_back(stone);
+                if self.dropped.len() > MOST_DROPPED
+                    && let Some(oldest) = self.dropped.pop_front()
+                {
+                    field.remove(oldest);
+                }
+            }
+            if shot.is_some() {
                 field.report(Event::Shot {
                     at: thrower.at,
                     bolt: true,
@@ -517,13 +559,23 @@ impl Garrison {
     }
 
     /// Walks everybody on, and has those who are there do what they are there for.
-    fn go(&mut self, people: &mut People, tick: u64) {
+    fn go(&mut self, people: &mut People, sight: &Sight) {
+        let tick = sight.tick;
+        let holders: Vec<(usize, Vector)> = (self.soldiers.iter())
+            .filter(|one| one.task == Task::Defend && people.get(one.who).is_able())
+            .map(|one| (one.who, people.get(one.who).at))
+            .collect();
         for soldier in &mut self.soldiers {
             if !people.get(soldier.who).is_able() {
                 continue;
             }
             soldier.ducks = soldier.ducks.saturating_sub(1);
             let Some(&next) = soldier.way.front() else {
+                if soldier.task == Task::Defend
+                    && meet(&self.posts, people, soldier, sight, &holders)
+                {
+                    continue;
+                }
                 let working = match soldier.task {
                     Task::Mend(number) => {
                         let work = self.works.iter().find(|work| work.number == number);
@@ -543,8 +595,8 @@ impl Garrison {
                     let person = people.get(soldier.who);
                     (person.doing, person.since)
                 };
-                let busy =
-                    matches!(doing, Doing::Draw) || doing == Doing::Loose && tick < since + 30;
+                let busy = matches!(doing, Doing::Draw | Doing::Fight)
+                    || doing == Doing::Loose && tick < since + 30;
                 if soldier.ducks > 0 && !working {
                     people.begin(soldier.who, Doing::Duck, tick);
                 } else if working {
@@ -616,7 +668,13 @@ impl Garrison {
             }
             let seed = soldier.who as u64;
             let from = person.at + Vector(0.0, 1.45, 0.0);
-            let target = self.target(people, soldier, sight);
+            let burns = self.kindles(person.at, soldier, sight);
+            let target = burns.or_else(|| self.target(people, soldier, sight));
+            let kind = if burns.is_some() {
+                Kind::Fire
+            } else {
+                Kind::Arrow
+            };
             let who = soldier.who;
             let Some((at, speed)) = target else {
                 people.begin(who, Doing::Watch, sight.tick);
@@ -643,13 +701,16 @@ impl Garrison {
                 self.soldiers[index].ready = (rest * f32::from(TICK_HZ)) as u16;
             }
             // Led by how far they walk while it flies.
-            let at = at + speed * (off.length() / Kind::Arrow.speed());
-            let Some(way) = lay(from, at, Kind::Arrow.speed()) else {
+            let at = at + speed * (off.length() / kind.speed());
+            let Some(way) = lay(from, at, kind.speed()) else {
                 continue;
             };
             let velocity = astray(way, self.spec.spread, seed, stream);
+            if kind == Kind::Fire {
+                self.pitch -= 1;
+            }
             missiles.add(Missile {
-                kind: Kind::Arrow,
+                kind,
                 from: Side::Garrison,
                 at: from,
                 velocity,
@@ -663,6 +724,20 @@ impl Garrison {
         }
     }
 
+    /// Every other arrow at a siege tower that is near burns: where it goes, and how fast that
+    /// moves.
+    fn kindles(&self, from: Vector, soldier: &Soldier, sight: &Sight) -> Option<(Vector, Vector)> {
+        /// From so near on (metres).
+        const NEAR: f32 = 30.0;
+        let tower = sight.tower?;
+        let far = (tower.at - from).length();
+        let turn = soldier.shots.is_multiple_of(2);
+        (self.pitch > 0 && turn && far < NEAR && self.bears(soldier, from, tower.at)).then(|| {
+            let middle = tower.at + Vector(0.0, 0.55 * tower.height, 0.0);
+            (middle, tower.velocity)
+        })
+    }
+
     /// Whom an archer shoots at, and how fast they walk: the ram's crew before the trebuchet's,
     /// the near before the far, and not all at the same one.
     fn target(
@@ -673,7 +748,10 @@ impl Garrison {
     ) -> Option<(Vector, Vector)> {
         let from = people.get(soldier.who).at;
         let ram = sight.ram.filter(|&(_, _, coming)| coming);
-        let at_ram = |person: &Person| ram.is_some_and(|(at, ..)| (person.at - at).length() < 4.5);
+        let at_ram = |person: &Person| {
+            ram.is_some_and(|(at, ..)| (person.at - at).length() < 4.5)
+                || (sight.tower).is_some_and(|tower| (person.at - tower.at).length() < 5.5)
+        };
         let besiegers = people.all().iter().enumerate();
         let (_, person) = besiegers
             .filter(|(_, person)| person.side == Side::Besiegers && person.health != Health::Down)
@@ -737,6 +815,43 @@ impl Garrison {
                 && let Some(oldest) = self.dropped.pop_front()
             {
                 field.remove(oldest);
+            }
+        }
+    }
+
+    /// Those who hold a stretch throw burning pitch at a tower that has come up to it.
+    fn throw_pots(&mut self, people: &mut People, missiles: &mut Missiles, sight: &Sight) {
+        /// What a pot takes, how near it has to be (metres) and how long the next one takes (ticks).
+        const POT: u16 = 3;
+        const NEAR: f32 = 8.5;
+        const NEXT: u16 = 480;
+        let Some(tower) = sight.tower else {
+            return;
+        };
+        for soldier in &mut self.soldiers {
+            let person = people.get(soldier.who);
+            let up = soldier.task == Task::Defend && soldier.is_there() && person.is_able();
+            if !up || person.doing == Doing::Fight {
+                continue;
+            }
+            soldier.ready = soldier.ready.saturating_sub(1);
+            let from = person.at + Vector(0.0, 1.9, 0.0);
+            let to = tower.at + tower.ahead * 1.6 + Vector(0.0, 0.7 * tower.height, 0.0);
+            let near = libm::hypotf(to.0 - from.0, to.2 - from.2) < NEAR;
+            if !near || soldier.ready > 0 || soldier.ducks > 0 || self.pitch < POT {
+                continue;
+            }
+            self.pitch -= POT;
+            soldier.ready = NEXT;
+            if let Some(velocity) = lay(from, to, Kind::Pot.speed()) {
+                missiles.add(Missile {
+                    kind: Kind::Pot,
+                    from: Side::Garrison,
+                    at: from,
+                    velocity,
+                    since: sight.tick,
+                });
+                people.begin(soldier.who, Doing::Loose, sight.tick);
             }
         }
     }
@@ -832,7 +947,9 @@ impl Garrison {
     }
 
     pub(crate) fn hash_into(&self, hasher: &mut Hasher) {
-        hasher.word(u64::from(self.timber) | u64::from(self.rocks) << 16);
+        hasher.word(
+            u64::from(self.timber) | u64::from(self.rocks) << 16 | u64::from(self.pitch) << 32,
+        );
         hasher.word(u64::from(self.yielded) | (self.barricades.len() as u64) << 8);
         for soldier in &self.soldiers {
             hasher.word(soldier.post as u64 | (soldier.last as u64) << 32);
@@ -845,6 +962,69 @@ impl Garrison {
             hasher.real(work.done);
         }
     }
+}
+
+/// One who holds a stretch goes for whoever has come over onto it; whether somebody has.
+fn meet(
+    posts: &Posts,
+    people: &mut People,
+    soldier: &mut Soldier,
+    sight: &Sight,
+    holders: &[(usize, Vector)],
+) -> bool {
+    /// How far along the wall they go for somebody, how near, and how far behind one another they
+    /// stand (metres).
+    const FAR: f32 = 14.0;
+    const NEAR: f32 = 0.95;
+    const BEHIND: f32 = 0.42;
+    let person = people.get(soldier.who);
+    let at = person.at;
+    let far = |foe: &Vector| libm::hypotf(foe.0 - at.0, foe.2 - at.2);
+    let foes = sight.over.iter().filter(|foe| (foe.1 - at.1).abs() < 1.6);
+    let Some(foe) = foes.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+        return false;
+    };
+    let near = far(foe);
+    if near > FAR {
+        return false;
+    }
+    // Along the wall, behind one another where it is narrow.
+    let node = posts.nodes()[soldier.last];
+    let along = turn(node.yaw).rotate(Vector::X);
+    let off = (*foe - at).dot(along);
+    let mine = (off.abs(), soldier.who);
+    let before = holders.iter().filter(|&&(who, other)| {
+        let theirs = (*foe - other).dot(along);
+        theirs * off > 0.0 && (theirs.abs(), who) < mine && (other.1 - at.1).abs() < 1.6
+    });
+    #[allow(clippy::cast_precision_loss)]
+    let behind = NEAR + BEHIND * before.count() as f32;
+    if off.abs() > behind {
+        let to = at + along * (off - off.signum() * behind);
+        let ahead = at + along * (off.signum() * 0.6);
+        // Not over a gap.
+        let stands = posts.stands().filter(|&post| {
+            let other = posts.nodes()[post];
+            other.section == node.section && !other.lost
+        });
+        let next = stands.min_by(|&a, &b| {
+            let far = |post: usize| (posts.nodes()[post].at - ahead).length();
+            far(a).total_cmp(&far(b))
+        });
+        if let Some(next) = next
+            && (posts.nodes()[next].at - ahead).dot(along).abs() < 0.95
+        {
+            soldier.last = next;
+            soldier.post = next;
+            people.step(soldier.who, to, RUN * 0.6);
+            if people.get(soldier.who).doing != Doing::Fight {
+                people.begin(soldier.who, Doing::Run, sight.tick);
+            }
+        }
+    } else if people.get(soldier.who).doing != Doing::Fight {
+        people.begin(soldier.who, Doing::Watch, sight.tick);
+    }
+    true
 }
 
 /// The height of the ward's ground.

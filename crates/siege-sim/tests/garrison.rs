@@ -265,7 +265,10 @@ fn a_siege_is_lost_with_the_last_of_the_crews() {
     scenario.garrison.reach = 200.0;
     scenario.garrison.spread = 1.0;
     let mut siege = Siege::new(scenario);
-    siege.tick(&[turn(MANTLETS, -9), Command::Act { engine: 1 }]);
+    let came = up(&siege, Side::Besiegers);
+    // The ram and the tower go, the trebuchet's crew stands in the open.
+    let acts = [1, 2].map(|engine| Command::Act { engine });
+    siege.tick(&[turn(MANTLETS, -9), acts[0], acts[1]]);
     for _ in 0..240 {
         wait(&mut siege, 1);
         if siege.outcome() != Outcome::Playing {
@@ -273,7 +276,9 @@ fn a_siege_is_lost_with_the_last_of_the_crews() {
         }
     }
     assert_eq!(siege.outcome(), Outcome::Lost);
-    assert!(up(&siege, Side::Besiegers) < 5);
+    // The tower burns under its party: who got out of it still stands, without an engine to work.
+    let left = up(&siege, Side::Besiegers);
+    assert!(left * 2 < came, "{left} of {came}");
 }
 
 #[test]

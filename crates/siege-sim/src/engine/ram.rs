@@ -10,42 +10,18 @@
 //! What it costs to use: people. The defenders shoot at its crew all the way up and drop stones on
 //! its roof at the gate, and every blow shakes the battlements loose over it. The roof keeps off
 //! what comes from above; [`Setting`] "Hides" is how far wet hides hang down its sides, which keep
-//! off the rest and make it slower. A siege tower would come up the same [`Route`] and be exposed
-//! in the same way.
+//! off the rest and make it slower. The siege tower comes up a
+//! [`Route`] like it.
 
 use physics_engine::approximate::JointId;
 
+use super::route::{Route, in_the_way};
 use super::{EngineState, Setting, Shift};
 use crate::TICK;
-use crate::field::{Event, Field, Hit, PieceId, Pose, RAM_BEAM, RAM_FRAME, Role};
+use crate::field::{Event, Field, Hit, Pose, RAM_BEAM, RAM_FRAME, Role};
 use crate::hash::Hasher;
-use crate::math::{Vector, compose, pitch, turn, undone};
-use crate::mound::Mound;
+use crate::math::{Vector, compose, pitch, turn};
 use crate::parts::Part;
-use crate::structure::Frame;
-
-/// The way an engine comes up to a castle: straight at a gate, from out in the field.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Route {
-    /// The middle of the gate's sill, its outer side towards +Z.
-    pub gate: Frame,
-    /// How far out the engine is made ready (metres from the gate).
-    pub camp: f32,
-    /// What it has to climb.
-    pub mound: Option<Mound>,
-}
-
-impl Route {
-    /// The ground `far` before the gate and `aside` to the right of it, as seen from the castle.
-    fn ground(&self, aside: f32, far: f32) -> Vector {
-        let at = self.gate.at(Vector(aside, 0.0, far));
-        let height = self
-            .mound
-            .as_ref()
-            .map_or(0.0, |mound| mound.height_at(at.0, at.2));
-        Vector(at.0, height, at.2)
-    }
-}
 
 /// A ram's build. What the player turns is in its [`Setting`]s.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,9 +63,6 @@ pub const MOST_STEP: u8 = 3;
 
 /// Metres a second on level ground with a 1.6 t trunk.
 const PACE: f32 = 1.25;
-/// Ticks it takes to clear one piece out of the way, and more for every tonne of it.
-const CLEARING_TICKS: u16 = 40;
-const CLEARING_TONNE: f32 = 60.0;
 /// How much a metre of hides holds the ram up.
 const DRAG: f32 = 0.28;
 /// How fast the crew draws the beam back (m/s), and the longest a swing may last (ticks).
@@ -310,7 +283,7 @@ impl Ram {
     #[must_use]
     pub fn stand(&self) -> (Vector, f32) {
         let foot = self.spec.route.ground(self.aside(), self.far);
-        (foot, -self.spec.route.gate.yaw)
+        (foot, -self.spec.route.to.yaw)
     }
 
     /// How far through its swing the beam is, for whoever has to time the heave: seconds until
@@ -338,17 +311,15 @@ impl Ram {
     pub(crate) fn frame_pose(&self) -> Pose {
         let route = &self.spec.route;
         // It faces the gate: its own +Z looks along the route's −Z.
-        let front = route.ground(self.aside(), self.far - AXLES);
-        let rear = route.ground(self.aside(), self.far + AXLES);
-        let climb = libm::atan2f(front.1 - rear.1, 2.0 * AXLES);
-        let facing = turn(route.gate.yaw + std::f32::consts::PI);
+        let (position, climb) = route.rest(self.aside(), self.far, AXLES);
+        let facing = turn(route.to.yaw + std::f32::consts::PI);
         let mut orientation = compose(facing, pitch(-climb));
         if self.stage == Stage::Wrecked {
             // An axle gone.
             orientation = compose(orientation, crate::math::roll(0.13));
         }
         Pose {
-            position: (front + rear) * 0.5,
+            position,
             orientation,
         }
     }
@@ -611,24 +582,10 @@ impl Ram {
         } else {
             post.unwrap_or(self.far)
         };
-        if let Some(id) = self.in_the_way(field, back) {
-            let mass = field.weight(id);
+        if let Some(id) = in_the_way(field, self.frame_pose(), (1.45, 2.8), back) {
             self.cleared += 1;
-            // Dragged off to the side of the way it came.
-            let side = if self.cleared.is_multiple_of(2) {
-                1.0
-            } else {
-                -1.0
-            };
-            let row = f32::from(self.cleared % 7);
-            let beside = Vector(side * (4.0 + 0.2 * row), 0.0, self.far + 1.0 + 1.1 * row);
-            let ground = self.spec.route.ground(beside.0, beside.2);
-            field.carry(id, ground + Vector(0.0, 0.7, 0.0));
-            self.stage = Stage::Clearing {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                ticks: CLEARING_TICKS + (CLEARING_TONNE * (mass / 1000.0).min(4.0)) as u16,
-                back,
-            };
+            let ticks = self.spec.route.clear(field, id, self.far, self.cleared);
+            self.stage = Stage::Clearing { ticks, back };
             return;
         }
         let trunk = self.settings[TRUNK].value / 1.6;
@@ -653,30 +610,6 @@ impl Ram {
                 self.draw();
             }
         }
-    }
-
-    /// Something loose that lies before the wheels.
-    fn in_the_way(&self, field: &Field, back: bool) -> Option<PieceId> {
-        let frame = self.frame_pose();
-        let to_local = undone(frame.orientation);
-        let half = 2.8;
-        field
-            .pieces()
-            .filter(|(_, piece)| {
-                matches!(
-                    piece.role,
-                    Role::Rubble | Role::Boulder | Role::Dropped | Role::Block | Role::Wreck
-                ) && !piece.is_fixed()
-                    && piece.part != Some(Part::Door)
-            })
-            .map(|(id, _)| id)
-            .find(|&id| {
-                field.pose(id).is_some_and(|pose| {
-                    let at = to_local.rotate(pose.position - frame.position);
-                    let ahead = if back { -at.2 } else { at.2 };
-                    at.0.abs() < 1.45 && at.1 < 2.0 && (half - 0.6..half + 0.7).contains(&ahead)
-                })
-            })
     }
 
     /// The crew's hands on the beam: moves it with the frame towards `offset` at up to `pace`;

@@ -2,9 +2,10 @@
 //! much they have to spend.
 
 use crate::castle::{Castle, Difficulty, Station};
-use crate::engine::{RamSpec, Route, TrebuchetSpec};
+use crate::engine::{RamSpec, Route, TowerSpec, TrebuchetSpec};
 use crate::garrison::GarrisonSpec;
 use crate::math::Vector;
+use crate::stretch::stretches;
 use crate::structure::Blueprint;
 
 /// An engine a scenario gives the player.
@@ -12,6 +13,7 @@ use crate::structure::Blueprint;
 pub enum EngineSpec {
     Trebuchet(TrebuchetSpec),
     Ram(RamSpec),
+    Tower(TowerSpec),
 }
 
 /// How far out a ram is made ready (metres from the gate).
@@ -39,26 +41,29 @@ pub struct Scenario {
 }
 
 impl Scenario {
-    /// The castle of `seed`, a trebuchet before its gate and a ram in its camp beside the road.
+    /// The castle of `seed`, a trebuchet before its gate, and a ram and a siege tower in their
+    /// camps.
     #[must_use]
     pub fn castle(seed: u32, difficulty: Difficulty) -> Self {
         let castle = Castle::generate(seed, difficulty);
         let ram = castle.structure.gate.as_ref().map(|gate| {
             EngineSpec::Ram(RamSpec {
                 route: Route {
-                    gate: gate.frame,
+                    to: gate.frame,
                     camp: CAMP,
                     mound: castle.structure.mound.clone(),
                 },
             })
         });
+        let stretches = stretches(&castle.structure);
+        let tower = (!stretches.is_empty()).then_some(EngineSpec::Tower(TowerSpec { stretches }));
         let trebuchet = EngineSpec::Trebuchet(TrebuchetSpec::default());
         Self {
             name: castle.name,
             seed: Some(seed),
             difficulty,
             structure: castle.structure,
-            engines: std::iter::once(trebuchet).chain(ram).collect(),
+            engines: std::iter::once(trebuchet).chain(ram).chain(tower).collect(),
             gate_toughness: castle.gate_toughness,
             stations: castle.stations,
             stones: castle.stones,

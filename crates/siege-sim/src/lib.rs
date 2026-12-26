@@ -24,11 +24,13 @@ pub mod people;
 pub mod posts;
 pub mod scenario;
 pub mod siege;
+pub mod storm;
+pub mod stretch;
 pub mod structure;
 
 pub use castle::{Castle, Difficulty, Station, Style};
 pub use crew::{Besiegers, Muster};
-pub use engine::{Engine, EngineState, Ram, Setting, Timing};
+pub use engine::{Engine, EngineState, Loss, Ram, Setting, Timing, Tower};
 pub use field::{Event, Field, Form, Piece, PieceId, Pose, Role};
 pub use garrison::{Garrison, GarrisonSpec};
 pub use gate::{Barrier, Blow, Gateway};
@@ -38,6 +40,8 @@ pub use parts::Part;
 pub use people::{Doing, Health, People, Person, Side, Trade};
 pub use scenario::{EngineSpec, Scenario};
 pub use siege::{Banner, Command, Outcome, Shot, Siege, WonBy};
+pub use storm::Storm;
+pub use stretch::{Lands, Prospect, Stance, Stretch};
 pub use structure::{Block, Blueprint, Corner, Passage, PassageKind, Place, Trim};
 
 /// Simulation ticks per second.

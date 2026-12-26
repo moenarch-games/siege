@@ -45,13 +45,34 @@ const LEAST: f32 = 2.7;
 pub fn decide(garrison: &Garrison, people: &People, sight: &Sight) -> Vec<Order> {
     let mut orders = Vec::new();
     let mut hands = free_hands(garrison, people);
+    // Whoever comes over the wall is more urgent than what comes through it.
+    let threatened = threatened(garrison, sight);
+    let bridged = sight.tower.is_some_and(|tower| tower.bridged) || !sight.over.is_empty();
+    if bridged {
+        defend(
+            garrison,
+            people,
+            (threatened, bridged),
+            &mut hands,
+            &mut orders,
+        );
+    }
     mend(garrison, sight, &mut hands, &mut orders);
     drop_stones(garrison, people, sight, &mut hands, &mut orders);
+    if !bridged {
+        defend(
+            garrison,
+            people,
+            (threatened, bridged),
+            &mut hands,
+            &mut orders,
+        );
+    }
     // Whoever is left over goes back to a post.
     let mut free = garrison.free_posts();
     for soldier in hands {
         let one = &garrison.soldiers()[soldier];
-        let idle = matches!(one.task, Task::Idle | Task::Rocks);
+        let idle = matches!(one.task, Task::Idle | Task::Rocks | Task::Defend);
         if idle && let Some(post) = nearest(garrison, people, soldier, &free) {
             free.retain(|&other| other != post);
             orders.push(Order::Man {
@@ -63,6 +84,102 @@ pub fn decide(garrison: &Garrison, people: &People, sight: &Sight) -> Vec<Order>
     }
     gather(garrison, people, sight, &mut free, &mut orders);
     orders
+}
+
+/// How near a siege tower has to be to show which stretch of wall it is bound for (metres), and
+/// how far along the wall from there they gather.
+const SHOWS: f32 = 32.0;
+const AROUND: f32 = 7.0;
+
+/// The place on the walls a siege tower is bound for: straight ahead of it. The section and the
+/// place.
+fn threatened(garrison: &Garrison, sight: &Sight) -> Option<(usize, Vector)> {
+    let tower = sight.tower?;
+    let nodes = garrison.posts().nodes();
+    let off = |post: usize| {
+        let to = nodes[post].at - tower.at;
+        let ahead = to.dot(tower.ahead);
+        let aside = libm::hypotf(to.0 - tower.ahead.0 * ahead, to.2 - tower.ahead.2 * ahead);
+        (ahead, aside)
+    };
+    let walks = garrison.posts().stands().filter(|&post| {
+        let walk = nodes[post].kind == crate::posts::Kind::Post(crate::structure::Footing::Walk);
+        let (ahead, aside) = off(post);
+        // The near side of the castle, not the far one.
+        let out = crate::math::turn(nodes[post].yaw).rotate(Vector::Z);
+        walk && ahead > 0.0 && ahead < SHOWS && aside < 3.0 && out.dot(tower.ahead) < -0.5
+    });
+    let post = walks.min_by(|&a, &b| off(a).1.total_cmp(&off(b).1))?;
+    Some((nodes[post].section?, nodes[post].at))
+}
+
+/// Half the width a bridge comes down on, and what it may throw about beside it: whoever gets over
+/// first has a moment before they close in.
+const UNDER: f32 = 2.4;
+
+/// Men-at-arms gather on the stretch a siege tower is bound for, clear of where its bridge comes
+/// down until that has.
+fn defend(
+    garrison: &Garrison,
+    people: &People,
+    (place, bridged): (Option<(usize, Vector)>, bool),
+    hands: &mut Vec<usize>,
+    orders: &mut Vec<Order>,
+) {
+    let Some((section, at)) = place else {
+        return;
+    };
+    let nodes = garrison.posts().nodes();
+    // Whoever is there or on the way stays.
+    hands.retain(|&index| {
+        let one = &garrison.soldiers()[index];
+        one.task != Task::Defend || nodes[one.post].section != Some(section)
+    });
+    let taken = |post: usize| {
+        let mut soldiers = garrison.soldiers().iter();
+        soldiers.any(|one| {
+            one.post == post && one.task == Task::Defend && people.get(one.who).is_able()
+        })
+    };
+    let mut posts: Vec<usize> = garrison
+        .posts()
+        .stands()
+        .filter(|&post| {
+            let node = nodes[post];
+            let near = (node.at - at).length() < AROUND;
+            let clear = bridged || (node.at - at).length() > UNDER;
+            node.section == Some(section) && !node.lost && near && clear && !taken(post)
+        })
+        .collect();
+    posts.sort_by(|&a, &b| {
+        let far = |post: usize| (nodes[post].at - at).length();
+        far(b).total_cmp(&far(a))
+    });
+    while !hands.is_empty() {
+        let Some(post) = posts.pop() else {
+            return;
+        };
+        let Some(soldier) = nearest_of(garrison, people, hands, nodes[post].at) else {
+            return;
+        };
+        orders.push(Order::Man {
+            soldier,
+            post,
+            task: Task::Defend,
+        });
+    }
+}
+
+/// Takes the nearest of `hands` to a place.
+fn nearest_of(
+    garrison: &Garrison,
+    people: &People,
+    hands: &mut Vec<usize>,
+    at: Vector,
+) -> Option<usize> {
+    let far = |index: usize| (people.get(garrison.soldiers()[index].who).at - at).length();
+    let near = (0..hands.len()).min_by(|&a, &b| far(hands[a]).total_cmp(&far(hands[b])))?;
+    Some(hands.swap_remove(near))
 }
 
 /// The men-at-arms who are not mending.
@@ -183,12 +300,9 @@ fn drop_stones(
             return;
         };
         let at = nodes[post].at;
-        let far = |index: usize| (people.get(garrison.soldiers()[index].who).at - at).length();
-        let Some(near) = (0..hands.len()).min_by(|&a, &b| far(hands[a]).total_cmp(&far(hands[b])))
-        else {
+        let Some(soldier) = nearest_of(garrison, people, hands, at) else {
             return;
         };
-        let soldier = hands.swap_remove(near);
         orders.push(Order::Man {
             soldier,
             post,
@@ -198,8 +312,8 @@ fn drop_stones(
     }
 }
 
-/// What a post is worth to an archer now: over the way of the ram, then in reach of the
-/// trebuchet.
+/// What a post is worth to an archer now: over the way of the ram or the siege tower, then in
+/// reach of the trebuchet.
 fn worth(garrison: &Garrison, sight: &Sight, post: usize) -> f32 {
     let node = garrison.posts().nodes()[post];
     let mut worth = 0.0f32;
@@ -211,6 +325,14 @@ fn worth(garrison: &Garrison, sight: &Sight, post: usize) -> f32 {
         let looks = (ram - node.at).unit().dot(out) > 0.1;
         if far < COMING + 4.0 && off < 16.0 && looks {
             worth = 8.0 - 0.3 * off;
+        }
+    }
+    if let Some(tower) = sight.tower {
+        let off = tower.at - node.at;
+        let far = libm::hypotf(off.0, off.2);
+        let out = crate::math::turn(node.yaw).rotate(Vector::Z);
+        if far < COMING + 8.0 && off.dot(out) > 0.35 * far {
+            worth = worth.max(8.5 - 0.08 * far);
         }
     }
     let off = sight.engine - node.at;

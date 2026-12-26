@@ -3,6 +3,7 @@
 //! the reserve while there is one, and a band that is too small runs from its engine.
 
 use crate::TICK_HZ;
+use crate::engine::tower::{BAND, PUSHERS};
 use crate::engine::{Engine, EngineState};
 use crate::field::Pose;
 use crate::hash::Hasher;
@@ -12,11 +13,14 @@ use crate::people::{Doing, Health, People, RUN, Side, Trade, WALK};
 
 /// A mantlet's half extents, and how many bolts it takes.
 pub const MANTLET: Vector = Vector(1.15, 0.95, 0.07);
-/// The tags of covers: mantlets by their number, the ram's roof and hides.
+/// The tags of covers: mantlets by their number, the ram's roof and hides, a siege tower.
 pub(crate) const RAM_COVER: usize = 100;
+pub(crate) const TOWER_COVER: usize = 200;
 /// Seconds between two of the reserve, and out of reach until a wound is bound up.
 const NEXT: u64 = 4;
 const BINDING: u16 = 14 * TICK_HZ;
+/// Up and down a tower's ladders (m/s).
+const CLIMB: f32 = 1.3;
 
 /// See the module.
 #[derive(Clone, Debug)]
@@ -24,8 +28,12 @@ pub struct Band {
     /// The number of its engine.
     pub engine: usize,
     members: Vec<Member>,
+    /// How many of the first go over a tower's bridge before the others.
+    party: usize,
     /// Too few are left: they have run.
     pub driven_off: bool,
+    /// Where they wait.
+    camp: Vector,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +42,8 @@ struct Member {
     at_work: bool,
     /// Ticks they have been looked after.
     bound: u16,
+    /// Over the wall: [`crate::storm`] leads them.
+    over: bool,
 }
 
 /// How a band is.
@@ -59,6 +69,7 @@ fn sizes(engine: &Engine) -> (usize, usize) {
     match engine {
         Engine::Trebuchet(_) => (6, 2),
         Engine::Ram(_) => (8, 3),
+        Engine::Tower(_) => (BAND, 4),
     }
 }
 
@@ -112,6 +123,40 @@ fn places(engine: &Engine) -> Vec<(Vector, f32, Doing)> {
             }
             places
         }
+        Engine::Tower(tower) => {
+            let ahead = std::f32::consts::PI - heading;
+            let doing = match state {
+                EngineState::Rolling if tower.is_clearing() => Doing::Work,
+                EngineState::Rolling => Doing::Push,
+                EngineState::Winding => Doing::Heave,
+                _ if tower.fire() > 0.0 => Doing::Work,
+                _ => Doing::Watch,
+            };
+            let places = tower.places().into_iter().enumerate();
+            places
+                .map(|(index, at)| {
+                    let doing = if index < tower.party() {
+                        Doing::Watch
+                    } else {
+                        doing
+                    };
+                    (tower.at(at), ahead, doing)
+                })
+                .collect()
+        }
+    }
+}
+
+/// How many of an engine's people are there to fight and not to work it.
+fn party(engine: &Engine) -> usize {
+    engine.as_tower().map_or(0, crate::Tower::party)
+}
+
+fn trade(index: usize, party: usize) -> Trade {
+    if index < party {
+        Trade::Stormer
+    } else {
+        Trade::Crew
     }
 }
 
@@ -123,6 +168,7 @@ fn camp(engine: &Engine) -> Vector {
             foot + facing(heading).rotate(Vector(7.0, 0.0, 24.0))
         }
         Engine::Ram(ram) => ram.camp(),
+        Engine::Tower(tower) => tower.camp(),
     }
 }
 
@@ -167,6 +213,15 @@ pub(crate) fn covers(engine: &Engine, covers: &mut Vec<Cover>) {
             });
         });
     }
+    if let Engine::Tower(tower) = engine {
+        tower.shelter(|pose, half| {
+            covers.push(Cover {
+                pose,
+                half,
+                tag: TOWER_COVER,
+            });
+        });
+    }
 }
 
 impl Besiegers {
@@ -186,16 +241,20 @@ impl Besiegers {
                         } else {
                             (at, doing)
                         };
-                        let who = people.add(Side::Besiegers, Trade::Crew, at, facing);
+                        let trade = trade(index, party(kind));
+                        let who = people.add(Side::Besiegers, trade, at, facing);
                         people.begin(who, doing, 0);
                         Member {
                             who,
                             at_work: !waits,
                             bound: 0,
+                            over: false,
                         }
                     })
                     .collect(),
+                party: party(kind),
                 driven_off: false,
+                camp: camp(kind),
             })
             .collect();
         Self {
@@ -222,10 +281,10 @@ impl Besiegers {
         let Some(band) = self.bands.get(engine) else {
             return muster;
         };
-        (muster.whole, muster.least) = if band.members.len() > 6 {
-            (8, 3)
-        } else {
-            (6, 2)
+        (muster.whole, muster.least) = match band.members.len() {
+            BAND => (BAND, 4),
+            8 => (8, 3),
+            _ => (6, 2),
         };
         for member in &band.members {
             match people.get(member.who).health {
@@ -244,27 +303,60 @@ impl Besiegers {
         muster.fit + muster.wounded + usize::from(self.reserves) < muster.least
     }
 
-    /// The share of its hands an engine has at work, 0 to 1.
+    /// The share of its hands an engine has at work, 0 to 1; a tower with a small party has more
+    /// to push it.
     #[must_use]
     pub fn hands(&self, people: &People, engine: usize) -> f32 {
         let Some(band) = self.bands.get(engine).filter(|band| !band.driven_off) else {
             return 0.0;
         };
-        let at_work = band.members.iter().filter(|member| member.at_work);
+        let at_work = band.members.iter().skip(band.party);
+        let at_work = at_work.filter(|member| member.at_work);
         let hands: f32 = at_work.map(|member| people.get(member.who).hands()).sum();
         #[allow(clippy::cast_precision_loss)]
-        let whole = band.members.len() as f32;
+        let whole = if band.party > 0 {
+            PUSHERS
+        } else {
+            band.members.len() as f32
+        };
         hands / whole
     }
 
     /// The engine has gone somewhere else, and its band with it.
-    pub(crate) fn follow(&self, people: &mut People, engine: &Engine, number: usize) {
+    pub(crate) fn follow(&mut self, people: &mut People, engine: &Engine, number: usize) {
+        let band = &mut self.bands[number];
+        band.party = party(engine);
+        for (index, member) in band.members.iter().enumerate() {
+            people.get_mut(member.who).trade = trade(index, band.party);
+        }
         for (member, (at, facing, _)) in self.bands[number].members.iter().zip(places(engine)) {
             let person = people.get_mut(member.who);
             if member.at_work && person.is_able() {
                 (person.at, person.facing) = (at, facing);
             }
         }
+    }
+
+    /// The next of the band of `engine` to go over the bridge, whose foot is at `from`: from now on
+    /// somebody else leads them.
+    pub(crate) fn send_over(
+        &mut self,
+        people: &People,
+        engine: usize,
+        from: Vector,
+    ) -> Option<usize> {
+        let members = self.bands.get_mut(engine)?.members.iter_mut();
+        let next = members
+            .filter(|m| !m.over && m.at_work && people.get(m.who).is_able())
+            .find(|m| (people.get(m.who).at - from).length() < 1.9)?;
+        next.over = true;
+        Some(next.who)
+    }
+
+    /// Everybody of `engine` who is still with it.
+    pub(crate) fn with(&self, engine: usize) -> impl Iterator<Item = usize> {
+        let members = self.bands[engine].members.iter();
+        members.filter(|m| !m.over && m.at_work).map(|m| m.who)
     }
 
     pub(crate) fn tick(
@@ -294,26 +386,51 @@ impl Besiegers {
                 && let Some(gone) = band
                     .members
                     .iter_mut()
-                    .find(|m| people.get(m.who).health == Health::Down)
+                    .enumerate()
+                    .find(|(_, m)| people.get(m.who).health == Health::Down)
             {
+                let (index, gone) = gone;
                 self.reserves -= 1;
                 self.sent = tick;
                 let at = Vector(camp.0, ground(camp), camp.2);
                 *gone = Member {
-                    who: people.add(Side::Besiegers, Trade::Crew, at, 0.0),
+                    who: people.add(Side::Besiegers, trade(index, band.party), at, 0.0),
                     at_work: false,
                     bound: 0,
+                    over: false,
                 };
             }
             if band.driven_off && able(band, people) > least {
                 band.driven_off = false;
             }
+            // A tower's people have always waited where it is chosen to go from: nobody on the walls
+            // is to see them change places because the player has thought better of it.
+            if engine.as_tower().is_some() && engine.state() == EngineState::Camped {
+                let old = std::mem::replace(&mut band.camp, camp);
+                if (camp - old).length() > 0.1 {
+                    for (index, member) in band.members.iter().enumerate() {
+                        let person = people.get_mut(member.who);
+                        if person.is_able() && (person.at - old - gathered(index)).length() < 6.0 {
+                            let to = camp + gathered(index);
+                            person.at = Vector(to.0, ground(to), to.2);
+                        }
+                    }
+                }
+            }
             // The ram's people come up to it only when it is to go.
             let waits = engine.state() == EngineState::Camped;
-            let sheltered = waits || band.driven_off;
-            for (index, (member, (place, facing, doing))) in
-                band.members.iter_mut().zip(places(engine)).enumerate()
-            {
+            let wrecked = engine.as_tower().is_some_and(crate::Tower::is_spent);
+            let sheltered = waits || band.driven_off || wrecked;
+            let places = places(engine);
+            // Once its bridge is down whoever is left moves up to it.
+            let moves_up = engine.state() == EngineState::Bridged;
+            let mut rank = 0;
+            for (index, member) in band.members.iter_mut().enumerate() {
+                if member.over {
+                    continue;
+                }
+                let (place, facing, doing) = places[if moves_up { rank } else { index }];
+                rank += usize::from(people.get(member.who).is_able());
                 if !people.get(member.who).is_able() {
                     member.at_work = false;
                     continue;
@@ -325,14 +442,29 @@ impl Besiegers {
                 };
                 let far = people.get(member.who).at - to;
                 let far = libm::hypotf(far.0, far.2);
-                let pace = if sheltered || !member.at_work {
+                let at = people.get(member.who).at;
+                let up = to.1 - at.1;
+                // On a tower's ladders and floors, or down them again before anything else.
+                let inside = engine.as_tower().is_some_and(|tower| tower.holds(at));
+                let above = inside && at.1 - ground(at) > 0.4;
+                let leaves = above && sheltered;
+                let climbs = leaves || !sheltered && (above || far <= 0.6 && up.abs() > 0.5);
+                let to = if leaves {
+                    Vector(at.0, ground(at), at.2)
+                } else {
+                    to
+                };
+                let pace = if climbs {
+                    CLIMB
+                } else if sheltered || !member.at_work {
                     RUN
                 } else {
                     // With their engine, however it is moved.
                     2.0 * RUN
                 };
-                let to = Vector(to.0, if far > 0.6 { ground(to) } else { to.1 }, to.2);
-                if people.step(member.who, to, pace) {
+                let level = far > 0.6 && !climbs;
+                let to = Vector(to.0, if level { ground(to) } else { to.1 }, to.2);
+                if people.step(member.who, to, pace) && !leaves {
                     member.at_work = !sheltered;
                     let doing = if sheltered {
                         Doing::Watch
@@ -341,6 +473,13 @@ impl Besiegers {
                         doing
                     };
                     people.begin(member.who, doing, tick);
+                } else if climbs {
+                    // One who only moves up along a floor stays at hand.
+                    let level = up.abs() < 0.5 && !leaves;
+                    let doing = if level { Doing::Walk } else { Doing::Climb };
+                    people.get_mut(member.who).facing = facing;
+                    people.begin(member.who, doing, tick);
+                    member.at_work &= level;
                 } else if far > 0.6 {
                     let at = people.get(member.who).at;
                     people.get_mut(member.who).at.1 = ground(at);
@@ -369,7 +508,8 @@ impl Besiegers {
                 hasher.word(
                     member.who as u64
                         | u64::from(member.bound) << 32
-                        | u64::from(member.at_work) << 60,
+                        | u64::from(member.at_work) << 60
+                        | u64::from(member.over) << 61,
                 );
             }
         }

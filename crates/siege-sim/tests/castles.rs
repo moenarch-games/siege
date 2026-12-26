@@ -117,7 +117,8 @@ fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
         [15.0, 12.0, 6.0, 10.0]
     });
-    assert_eq!(siege.outcome(), Outcome::Lost);
+    // Its tower has not been used, so it is not over.
+    assert_eq!(siege.outcome(), Outcome::Playing);
 }
 
 /// On each difficulty a castle falls to stones and ram together, with what it gives the besiegers.
