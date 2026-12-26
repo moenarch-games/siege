@@ -724,6 +724,7 @@ impl Blueprint {
                     from: ARCH,
                     to: courses.max(ARCH + 1),
                 },
+                false,
             );
         });
         self.gate = Some(Gate {
