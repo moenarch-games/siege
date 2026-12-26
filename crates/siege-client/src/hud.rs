@@ -795,29 +795,25 @@ impl Hud {
         let (title, line, color) = match siege.outcome() {
             Outcome::Won(WonBy::Breach) => (
                 "THE CASTLE IS BREACHED",
-                format!("The way in is open after {used}."),
+                format!("The way in is open {used}."),
                 GOLD,
             ),
             Outcome::Won(WonBy::Standard) => (
                 "THE BANNER IS DOWN",
-                format!("Its tower is rubble after {used}."),
+                format!("Its tower is rubble {used}."),
                 GOLD,
             ),
             Outcome::Won(WonBy::Surrender) => {
                 let (up, whole) = siege.garrison().strength(siege.people());
                 (
                     "THE GARRISON GIVES UP",
-                    format!("{up} of {whole} are left after {used}."),
+                    format!("{up} of {whole} are left {used}."),
                     GOLD,
                 )
             }
             Outcome::Won(WonBy::Wall) => {
                 let there = siege.storm().on_the_wall(siege.people());
-                (
-                    "OVER THE WALL",
-                    format!("{there} hold it after {used}."),
-                    GOLD,
-                )
+                ("OVER THE WALL", format!("{there} hold it {used}."), GOLD)
             }
             _ => ("THE CASTLE HOLDS", why_lost(siege).to_owned(), INK),
         };
@@ -856,7 +852,7 @@ impl Hud {
     }
 }
 
-/// What it took, in words: "3 stones and 7 blows".
+/// What it took, in words: "after 3 stones and 7 blows".
 fn spent(siege: &Siege) -> String {
     let some = |count: usize, one: &str| match count {
         0 => None,
@@ -867,9 +863,9 @@ fn spent(siege: &Siege) -> String {
     let parts = [some(siege.shots().len(), "stone"), some(blows, "blow")];
     let parts: Vec<_> = parts.into_iter().flatten().collect();
     if parts.is_empty() {
-        "nothing at all".to_owned()
+        "without a stone thrown".to_owned()
     } else {
-        parts.join(" and ")
+        format!("after {}", parts.join(" and "))
     }
 }
 

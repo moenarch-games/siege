@@ -174,7 +174,11 @@ What works today is described in the [README](../../README.md).
 - **Q34.i17** What does difficulty change about the tower (Q24.i12)? Interim: fire for 10, 26 and 40 arrows (a pot of pitch is three),
   besides what it changes anyway: more archers and men-at-arms, engines, higher walls on steeper hills. On Easy a
   tower without hides arrives; on Hard one alone is thrown back, and needs stones before and beside it.
-  Recommended to keep.
+  Recommended to keep for now. Measured with a gunner who heeds everything: with all three engines 24 of 24
+  castles are won on Easy, 24 of 24 on Normal and 31 of 32 on Hard, against 24, 23 and 24 with stones and
+  the ram; the tower alone wins 19, 12 and 4. On Hard which plan costs least differs from castle to castle; on
+  Normal it is nearly always the one with the tower. If that is felt when playing, recommended to give Normal
+  more fire before touching the tower itself.
 - **Q35.i17** How is harm shown in the fight on the wall (Q26.i12)? Interim: as everywhere: a bandage, then
   lying down, or falling with the bridge, the tower or the wall. Blows are swings of an axe with nothing
   that shows a hit but the bandage. Recommended to keep.

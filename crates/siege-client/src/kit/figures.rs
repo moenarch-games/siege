@@ -1,4 +1,5 @@
-//! The pinned garrison kit (asset-tooling's release `siege-garrison`), read into the parts and
+//! The pinned kits of people and what they have (asset-tooling's releases `siege-garrison` and
+//! `siege-tower`), read into the parts and
 //! movements of [`Folk`]. One opaque material for all of it.
 
 use super::Layer;
@@ -11,7 +12,10 @@ use render_engine::world::World;
 use serde_json::Value;
 use std::collections::HashMap;
 
-const PIN: &str = include_str!("../../../../assets/siege-garrison.pin.json");
+const PINS: [&str; 2] = [
+    include_str!("../../../../assets/siege-garrison.pin.json"),
+    include_str!("../../../../assets/siege-tower.pin.json"),
+];
 /// A clip is kept as so many poses, and one that loops ends as it begins.
 const POSES: u8 = 24;
 
@@ -34,13 +38,23 @@ pub struct Figures {
 }
 
 impl Figures {
-    /// Reads the kit's tar.
+    /// Reads the garrison kit's tar.
     ///
     /// # Errors
     ///
     /// If it is not the pinned one, or not what a kit is.
     pub fn read(tar: &[u8]) -> Result<Self, String> {
-        pinned(tar, PIN)?;
+        pinned(tar, PINS[0])?;
+        Self::unpinned(tar)
+    }
+
+    /// Reads the siege tower kit's tar.
+    ///
+    /// # Errors
+    ///
+    /// If it is not the pinned one, or not what a kit is.
+    pub fn tower(tar: &[u8]) -> Result<Self, String> {
+        pinned(tar, PINS[1])?;
         Self::unpinned(tar)
     }
 
@@ -251,18 +265,38 @@ fn images_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kit::folk::{PIECES, clip_of};
+    use crate::kit::folk::{PIECES, TOWER_CLIPS, TOWER_PIECES, clip_of};
     use siege_sim::Doing;
 
     /// Needs `scripts/fetch-kits.sh`, which CI runs first.
+    fn fetched(kit: &str) -> Option<Vec<u8>> {
+        let path = format!("{}/../../target/{kit}/kit.tar", env!("CARGO_MANIFEST_DIR"));
+        let tar = std::fs::read(&path).ok();
+        assert!(
+            tar.is_some() || std::env::var_os("CI").is_none(),
+            "no {path}"
+        );
+        tar
+    }
+
+    #[test]
+    fn the_pinned_tower_has_every_piece_and_movement() {
+        let Some(tar) = fetched("siege-tower") else {
+            return;
+        };
+        let figures = Figures::tower(&tar).unwrap();
+        for name in TOWER_PIECES {
+            assert!(figures.pieces.contains_key(name), "no {name}");
+        }
+        for (name, _) in TOWER_CLIPS {
+            let clip = &figures.clips[name];
+            assert!(clip.poses.iter().any(|pose| *pose != clip.poses[0]));
+        }
+    }
+
     #[test]
     fn the_pinned_kit_has_every_figure_and_movement() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/siege-garrison/kit.tar"
-        );
-        let Ok(tar) = std::fs::read(path) else {
-            assert!(std::env::var_os("CI").is_none(), "no {path}");
+        let Some(tar) = fetched("siege-garrison") else {
             return;
         };
         let figures = Figures::read(&tar).unwrap();

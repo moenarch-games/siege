@@ -8,8 +8,8 @@ fn said<T>(name: &str, kit: Result<T, String>) -> Option<T> {
         .ok()
 }
 
-/// Reads the kits from `target/siege-castle/kit.tar` and `target/siege-garrison/kit.tar`, or from
-/// `$SIEGE_CASTLE_KIT` and `$SIEGE_GARRISON_KIT`, which may still be being made.
+/// Reads the kits from `target/siege-NAME/kit.tar`, or from `$SIEGE_CASTLE_KIT`,
+/// `$SIEGE_GARRISON_KIT` and `$SIEGE_TOWER_KIT`, which may still be being made.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn kits() -> Kits {
     fn read<T>(
@@ -26,9 +26,7 @@ pub fn kits() -> Kits {
     Kits {
         castle: read("castle", Art::read, Art::unpinned),
         garrison: read("garrison", Figures::read, Figures::unpinned),
-        // Not pinned yet: shown only when it is asked for.
-        tower: std::env::var_os("SIEGE_TOWER_KIT")
-            .and_then(|_| read("tower", Figures::unpinned, Figures::unpinned)),
+        tower: read("tower", Figures::tower, Figures::unpinned),
     }
 }
 
@@ -37,9 +35,10 @@ pub fn kits() -> Kits {
 pub async fn kits() -> Kits {
     let castle = crate::web::fetch("siege-castle/kit.tar").await;
     let garrison = crate::web::fetch("siege-garrison/kit.tar").await;
+    let tower = crate::web::fetch("siege-tower/kit.tar").await;
     Kits {
         castle: said("castle", castle.and_then(|tar| Art::read(&tar))),
         garrison: said("garrison", garrison.and_then(|tar| Figures::read(&tar))),
-        tower: None,
+        tower: said("tower", tower.and_then(|tar| Figures::tower(&tar))),
     }
 }
