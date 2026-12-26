@@ -32,23 +32,46 @@ that carries the defenders' banner. You win when
   for as long as a breach has to be held;
 - the tower with the **banner** is down. (The banner alone does not count while its tower stands.)
 
-You lose when there is nothing left to do it with: no stones, or nobody to work the trebuchet, nobody to
-push the ram, and a siege tower lost or without people. All engines can work at the same time. The dotted
-trace of the last stone (orange) and the one before (grey) helps to correct the aim.
+You lose when the day is over, or when there is nothing left to do it with: no stones, or too few people
+for any engine. The dotted trace of the last stone (orange) and the one before (grey) helps to correct the
+aim.
+
+### Read the castle, then plan
+
+Nobody ever had the means to make everything strong. Every castle is hard to take in two of these ways and
+easier in the third, and before you spend anything the panel says what a scout has seen of each:
+
+| Way in | What makes it hard | What helps |
+| --- | --- | --- |
+| **through a wall**, with stones | granite or limestone, and height: a breach may take more stones than you have | aim at one place; stones that fall into the water fill it |
+| **through the gate**, with the ram | a portcullis before heavier doors, often water before both | a way laid over the water, archers taken off the wall first |
+| **over a wall**, with the siege tower | water before every wall, or a hill that falls away right under them; an engine on a tower near it | the side that is dry and level; stones on whoever waits there |
+
+What you have is the same at every castle of a difficulty: stones, people and daylight, and all three
+engines draw on them.
+
+- **People.** You have one company. The trebuchet takes 6 of them, the ram 8 and the tower 16, which is more
+  than there are. Whoever is at no engine rests in camp, and is called when an engine is put to work or
+  somebody there falls. So a second engine gets fewer hands and works slower, and one that finds too few in
+  camp does not go. **B** sends an engine's people to rest and takes the ram or the tower back.
+- **Wounds** are bound up in camp, which takes a while. A crew sent back in time returns whole.
+- **Water** stops wheels. The people of a ram or a tower lay a way across where they stand, under the bows of
+  the wall. Masonry that has fallen in there does part of their work.
+- **Daylight** runs down in the panel at the top. One engine after the other spares people and costs time.
 
 Castles differ in plan, size, height and stone: brick and sandstone break soonest, limestone holds
 longer, granite longest. Towers are the strongest places. The gate's doors are oak and barred: stones
 mostly bounce off them, they are the ram's work. Choose **Easy**, **Normal** or **Hard** with the castle: a
-hard one is built higher and of harder stone, stands on a hill, has a portcullis before its doors and
-leaves you less to spend. It is also held by more people, who shoot farther and straighter and have more to
-mend with.
+hard one is built higher and of harder stone, its hill is steeper and its doors are heavier, and it leaves
+you less to spend. It is also held by more people, who shoot farther and straighter and have more to mend
+with.
 
 | | |
 | --- | --- |
 | Turn a setting | click − and + (hold to repeat), or ↑ ↓ to choose and ← → to turn |
 | Choose trebuchet, ram or tower | T, or their names |
 | Work the engine | Space, or the button: loose the stone; or roll the ram up, let its beam go, and heave; or send the tower, and let its bridge down |
-| Take the ram or the tower back out of reach | B |
+| Send an engine's people to rest; the ram or the tower goes back out of reach | B |
 | Haul the trebuchet to the next side of the castle | G or Tab, or ‹ and › (only while it is loaded) |
 | Stop time, to look and to set things up | P |
 | Show how far their arrows reach | V |
@@ -65,10 +88,9 @@ The trebuchet:
 
 - **Heading** turns the engine.
 - **Counterweight**: heavier throws faster and farther.
-- **Sling**: a longer one throws faster and lets go later.
 - **Release**: higher lets go later, for a lower and flatter flight.
-- **Stand back**: farther from the walls fewer arrows arrive, and a stone is harder to place.
-- **Mantlets**: shields before the crew. Setting them up takes time, and a bolt goes through one.
+- **Stand back**: farther from the walls fewer arrows arrive, and a stone is harder to place. Its four
+  mantlets go with it; a bolt from an engine on a tower breaks one.
 
 The ram strikes by its own weight and speed. Let the beam go, and press again just before it strikes, when
 the mark is in the gold: the crew throws itself behind it. Three good ones in a row and they are in step,
@@ -76,7 +98,6 @@ and push harder. Every blow shakes stones loose above the gate, which fall on th
 
 - **Draw**: farther back strikes harder and takes longer.
 - **Trunk**: heavier strikes harder and is slower to bring up; it is changed only in camp.
-- **Strike**: at the seam the blow goes into the bar, beside it into one leaf.
 - **Hides**: hung lower they keep more arrows off the crew and make the ram heavier.
 
 ![The ram at a brick castle's gate](docs/pictures/ram-at-the-gate.jpg)
@@ -85,8 +106,7 @@ The siege tower goes up to a wall, and its party over it. It is slow and high, s
 bound for, and once it has gone its settings stay as they are. The panel says before that how it would go,
 and the ground shows its way and where the bridge would lie: orange is good, red is not.
 
-- **Stretch** and **Aside**: which wall, and whether to its middle. Look for one that no engine on a tower
-  can shoot along, with a gentle way up.
+- **Stretch**: which wall. Look for a dry one that no engine on a tower can shoot along, with a gentle way up.
 - **Bridge**: how high it is hinged. A little over the battlements is best: too low and it leans against
   them, too high and it hangs down on the walk too steep to run. A higher tower is heavier and tips sooner.
 - **Party**: how many of the sixteen go over. The others push, and few push slowly.
@@ -104,20 +124,18 @@ leaves the walk to stand on. A stone into the wall under the bridge takes your o
 
 ### Against the garrison
 
-Each engine is worked by its crew, and each crew shows as dots in the panel: white is fit, orange is hurt
-and works at half speed. A few more wait in reserve. A crew with too few left runs.
+The crew of the chosen engine shows as dots in its panel: white is fit, orange is hurt and works at half
+speed, and beside them how many rest in camp. A crew with too few left runs.
 
 | They | You |
 | --- | --- |
-| **shoot** at every crew inside the red line, at the ram first | put up mantlets, stand farther back, hang hides on the ram; or throw a stone on the wall walk they stand on |
+| **shoot** at every crew inside the red line, at the ram first | stand farther back, hang hides on the ram; or throw a stone on the wall walk they stand on |
 | **drop stones** on the ram at the gate | bring it up once the wall over the gate is thinned out; hides help |
 | **answer the trebuchet** from a tower, closer with every bolt; the ring on the ground shows where it aims | hit the engine or bring down its tower; or move, and it has to find you again |
 | **prop the gate** from behind | strike on without a pause, until their timber is gone |
 | **bar a low breach** with timber | throw at them while they work, or through the timber |
 | **gather** where the tower is bound for, **burn** it with fire arrows and pitch, and turn their engine on it | wet hides; stones on the engine first and on the stretch while it rolls; the ram at the gate draws some of them away |
 | **duck** when a stone comes at them | nobody shoots while they are down: a good moment for the ram |
-
-Taken back out of reach (B), the ram's crew binds up its wounds.
 
 | | |
 | --- | --- |
@@ -139,10 +157,10 @@ python3 -m http.server -d web/dist
 Without the models the game draws plain stand-ins.
 
 The page keeps the castle's seed and difficulty in its address (`?seed=1066&difficulty=hard`), so a link
-shows the same castle; `--seed 1066 --difficulty hard` does it natively. `?renderer=webgl2` on the page's address forces the WebGL 2 path. `--shots 2:12:5:30` (or `?shots=` on
-the page) fires shots given as heading, counterweight, sling and release; `--plan both` (or `?plan=both`)
-has a gunner play the whole siege, `--plan tower` with the siege tower alone and `--plan all` with everything.
-`--tower 1:0:6.6:8:2` sends the tower with its settings in order.
+shows the same castle; `--seed 1066 --difficulty hard` does it natively. `?renderer=webgl2` on the page's address forces the WebGL 2 path. `--shots 2:12:30` (or `?shots=` on
+the page) fires shots given as heading, counterweight and release; `--plan both` (or `?plan=both`)
+has a gunner play the whole siege, `--plan tower` with the siege tower alone, `cover` with stones and the tower, `press` with ram and tower, `--plan all` with
+everything and `--plan read` as the scout advises. `--tower 1:6.6:8:2` sends the tower with its settings in order.
 
 Contributors start at [AGENTS.md](AGENTS.md); what is decided and what is open is in the
 [Decision Atlas](docs/decisions/atlas.md).

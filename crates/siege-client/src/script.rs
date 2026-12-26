@@ -71,7 +71,7 @@ impl Script {
     }
 
     /// Leaves the siege to the gunner of the checks: `both`, `ram`, `stones`, `tower`, `cover`,
-    /// `press` or `all`.
+    /// `press`, `all` or, as the scout advises, `read`.
     ///
     /// # Errors
     ///
@@ -84,6 +84,7 @@ impl Script {
             "tower" => Plan::Tower,
             "cover" => Plan::Cover,
             "press" => Plan::Press,
+            "read" => Plan::Read,
             "all" => Plan::All,
             _ => return Err(format!("no such plan: {name}")),
         };

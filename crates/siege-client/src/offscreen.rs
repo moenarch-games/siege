@@ -43,7 +43,7 @@ pub struct Args {
 
 const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
     [--shots HEADING:WEIGHT:RELEASE,...] [--ram DRAW:TRUNK[:HEAVE]] \
-    [--tower STRETCH:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|cover|press|all] [--back METRES] [--side N] [--engine N] \
+    [--tower STRETCH:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|cover|press|all|read] [--back METRES] [--side N] [--engine N] \
     [--look YAW:PITCH:DISTANCE:X:Y:Z] \
     [--panels on|off] [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
