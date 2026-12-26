@@ -202,7 +202,7 @@ What works today is described in the [README](../../README.md).
   strong in two of three things and weak in the third. Its walls are half as thick again and of hard stone, or thin, low
   and soft; its gate has a portcullis, tough doors and mostly water before it, or thin doors and an open way; the
   ground before its walls is water or a steep hill, or level and dry on some sides. What the
-  besiegers bring no longer grows with the walls. Recommended to keep two of three: with one
+  besiegers bring no longer grows with the walls: eight stones, wherever they go (Q2). Recommended to keep two of three: with one
   strength every plan wins, with three none does.
 - **Q40.i23** What does water before a wall do (an interim answer to Q33.i17, which stays open)? Interim: ram and tower
   cannot cross it. Whoever pushes them fills a lane first, by hand and within bowshot: three quarters
@@ -212,14 +212,17 @@ What works today is described in the [README](../../README.md).
 - **Q41.i23** What is the player told about a castle before anything is spent? Interim: how hard the way through a wall,
   through the gate and over a wall is (inviting, fair, hard), each with the reasons that count: height, thickness and
   stone of the lowest wall, portcullis, water, slope, engines on the towers. The judgement is worked
-  out from the same numbers the rules use and does not say which side to choose or how to set an engine; after a lost siege
+  out from the same numbers the rules use. It names the stretch that looks best for the tower, but not how to
+  set an engine; after a lost siege
   the page says which way would have been the easiest. Recommended to keep; if it feels as if it
   plays the game for one, show the facts and leave the judgement out.
 - **Q42.i23** Which settings does an engine keep (replaces parts of Q3, Q16.i6, Q21.i12, Q28.i17)? Interim:
-  those for which some castle wants another value. Gone are the length of the trebuchet's sling (now 6 m), its mantlets (always
-  all four), where the ram strikes (always the middle) and the tower's 1.2 m aside: with a scripted gunner no
-  castle was won better by moving any of them. Recommended to keep them out. The sling is the
-  one a player may miss, because it is a true part of the engine.
+  those for which a player can see that this castle wants another value. Gone are the length of the
+  trebuchet's sling (now 6 m), its mantlets (always all four), where the ram strikes (always the middle) and
+  the tower's 1.2 m aside. On eight Normal castles a scripted gunner did no better without mantlets or with a
+  sling of 5 m on any; striking aside helped on one and hurt on six; going up aside helped on some, hurt on others,
+  and nothing about the castle told which. Recommended to keep them out. The sling is the one a player may
+  miss, because it is a true part of the engine.
 - **Q43.i23** When does the garrison give up now (Q23.i12)? Interim: at the same losses as before, but only once
   somebody can get in: a gap or the gate is open, or the besiegers are on a wall. Behind whole walls
   they hold out until about one in seven is left. Before, shooting people off the battlements was the
