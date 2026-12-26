@@ -806,6 +806,9 @@ impl Hud {
         let (up, whole) = garrison.strength(siege.people());
         let text = if garrison.has_yielded() {
             "given up".to_owned()
+        } else if spirit <= garrison.spec().breaks {
+            // Only whole walls keep them from it.
+            format!("{up} of {whole} up: get in!")
         } else {
             let timber = garrison.timber();
             format!("{up} of {whole} up, {timber} timbers")
