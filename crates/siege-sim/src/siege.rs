@@ -80,6 +80,8 @@ const READING: u64 = 15;
 const READINGS_HELD: u32 = 4;
 /// The standard counts as fallen when it leans past this: its up axis' height.
 const STANDARD_UPRIGHT: f32 = 0.7;
+/// Nor does it fly where it landed on its foot, this far below its place (metres).
+const STANDARD_SINKS: f32 = 2.0;
 /// Ticks after the last stone or blow before the siege can be lost, and at the latest is.
 const LAST_LOOK: u64 = 300;
 const LAST_WAIT: u64 = 1500;
@@ -361,10 +363,11 @@ impl Siege {
     #[must_use]
     pub fn banner(&self) -> Option<Banner> {
         let standard = self.standard?;
-        let fallen = self
-            .field
-            .pose(standard)
-            .is_none_or(|pose| pose.orientation.rotate(Vector::Y).1 < STANDARD_UPRIGHT);
+        let foot = self.scenario.structure.standard?;
+        let fallen = self.field.pose(standard).is_none_or(|pose| {
+            pose.orientation.rotate(Vector::Y).1 < STANDARD_UPRIGHT
+                || pose.position.1 < foot.1 - STANDARD_SINKS
+        });
         let down = self.carrier.as_ref().is_none_or(|carrier| carrier.down);
         Some(match (fallen, down) {
             (false, false) => Banner::Flying,

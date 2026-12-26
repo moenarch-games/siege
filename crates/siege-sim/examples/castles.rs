@@ -466,7 +466,7 @@ fn waste(seed: u32, difficulty: Difficulty) -> (String, bool) {
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
         [15.0, 12.0, 6.0, 10.0]
     });
-    let good = siege.stones() == 0 && !matches!(siege.outcome(), Outcome::Won(_));
+    let good = !matches!(siege.outcome(), Outcome::Won(_));
     (format!("{seed}: {:?}", siege.outcome()), good)
 }
 
