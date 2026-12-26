@@ -335,6 +335,9 @@ impl Plan {
         }
         if !self.strong.ground {
             self.mound = 0.0;
+        } else if !self.strong.gate {
+            // The way to a weak gate goes up as well.
+            self.mound = self.mound.min(1.2);
         }
         self
     }
@@ -574,9 +577,9 @@ impl Castle {
         let stations = stations(&structure);
         // What is brought along is the same whatever stands there: the castle decides what it does.
         let (stones, company, daylight, doors) = match difficulty {
-            Difficulty::Easy => (8, 22, 480, 0.85),
-            Difficulty::Normal => (7, 18, 300, 1.0),
-            Difficulty::Hard => (7, 18, 240, 1.15),
+            Difficulty::Easy => (8, 24, 480, 0.85),
+            Difficulty::Normal => (7, 20, 300, 1.0),
+            Difficulty::Hard => (7, 20, 270, 1.15),
         };
         let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.65 };
         Self {

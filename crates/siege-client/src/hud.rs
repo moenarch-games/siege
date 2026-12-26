@@ -806,7 +806,7 @@ impl Hud {
         self.rect(bar, size, 3.0, Vec4::new(0.12, 0.11, 0.10, 1.0));
         let spirit = garrison.spirit(siege.people()).clamp(0.0, 1.0);
         self.rect(bar, Vec2::new(size.x * spirit, size.y), 3.0, GARRISON);
-        let mark = Vec2::new(bar.x + size.x * garrison.spec().breaks - s, bar.y - 4.0 * s);
+        let mark = Vec2::new(bar.x + size.x * garrison.breaks() - s, bar.y - 4.0 * s);
         self.rect(mark, Vec2::new(2.0 * s, 18.0 * s), 0.0, EMBER);
         let (up, whole) = garrison.strength(siege.people());
         let text = if garrison.has_yielded() {

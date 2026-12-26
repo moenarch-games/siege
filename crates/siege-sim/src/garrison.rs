@@ -49,7 +49,7 @@ pub struct GarrisonSpec {
     pub pitch: u16,
     /// How long they hold an open way in while they have men-at-arms (seconds).
     pub hold: f32,
-    /// They give up when their spirit falls to this ([`Garrison::spirit`]).
+    /// They give up when their spirit falls to this ([`Garrison::spirit`]) and somebody can get in.
     pub breaks: f32,
 }
 
@@ -93,7 +93,7 @@ impl GarrisonSpec {
                 rocks: 6,
                 pitch: 10,
                 hold: 5.0,
-                breaks: 0.46,
+                breaks: 0.52,
             },
             Difficulty::Normal => Self {
                 archers: some(13.0),
@@ -107,7 +107,7 @@ impl GarrisonSpec {
                 rocks: 14,
                 pitch: 26,
                 hold: 8.0,
-                breaks: 0.40,
+                breaks: 0.46,
             },
             Difficulty::Hard => Self {
                 archers: some(16.0),
@@ -121,7 +121,7 @@ impl GarrisonSpec {
                 rocks: 22,
                 pitch: 40,
                 hold: 9.0,
-                breaks: 0.34,
+                breaks: 0.42,
             },
         }
     }
@@ -217,6 +217,8 @@ pub struct Garrison {
     pitch: u16,
     dropped: VecDeque<PieceId>,
     gate_open: bool,
+    /// Somebody could get in: a gap or the gate is open, or strangers are on a wall.
+    pressed: bool,
     yielded: bool,
 }
 
@@ -232,6 +234,8 @@ const NEXT_ROCK: f32 = 6.0;
 /// What a lost engine and an open gate take from their spirit.
 const ENGINE_LOST: f32 = 0.12;
 const GATE_LOST: f32 = 0.15;
+/// The spirit at which they give up even behind whole walls.
+const FORLORN: f32 = 0.15;
 
 impl Garrison {
     pub(crate) fn new(
@@ -254,6 +258,7 @@ impl Garrison {
             pitch: spec.pitch,
             dropped: VecDeque::new(),
             gate_open: false,
+            pressed: false,
             yielded: false,
         };
         if spec.is_none() {
@@ -403,6 +408,21 @@ impl Garrison {
         (up as f32 / whole.max(1) as f32 - ENGINE_LOST * lost as f32 - gate).max(0.0)
     }
 
+    /// The spirit at which they give up as things are: behind whole walls they hold out until hardly
+    /// anybody is left.
+    #[must_use]
+    pub fn breaks(&self) -> f32 {
+        if self.pressed || self.gate_open {
+            self.spec.breaks
+        } else {
+            self.spec.breaks.min(FORLORN)
+        }
+    }
+
+    pub(crate) fn press(&mut self, pressed: bool) {
+        self.pressed = pressed;
+    }
+
     /// How long an open way in has to stay open (seconds): they hold it while there are
     /// men-at-arms to.
     #[must_use]
@@ -488,7 +508,7 @@ impl Garrison {
                 });
             }
         }
-        if self.spirit(people) <= self.spec.breaks {
+        if self.spirit(people) <= self.breaks() {
             self.yielded = true;
             for soldier in &self.soldiers {
                 if people.get(soldier.who).is_able() {
@@ -950,7 +970,11 @@ impl Garrison {
         hasher.word(
             u64::from(self.timber) | u64::from(self.rocks) << 16 | u64::from(self.pitch) << 32,
         );
-        hasher.word(u64::from(self.yielded) | (self.barricades.len() as u64) << 8);
+        hasher.word(
+            u64::from(self.yielded)
+                | u64::from(self.pressed) << 1
+                | (self.barricades.len() as u64) << 8,
+        );
         for soldier in &self.soldiers {
             hasher.word(soldier.post as u64 | (soldier.last as u64) << 32);
             hasher.word(u64::from(soldier.ready) | u64::from(soldier.ducks) << 16);

@@ -220,6 +220,8 @@ What works today is described in the [README](../../README.md).
   all four), where the ram strikes (always the middle) and the tower's 1.2 m aside: with a scripted gunner no
   castle was won better by moving any of them. Recommended to keep them out. The sling is the
   one a player may miss, because it is a true part of the engine.
-- **Q43.i23** How early does the garrison give up now (Q23.i12)? Interim: later, at 46 %, 40 % and 34 % of what it
-  was. Before, breaking its people was how most hard castles ended, whatever had been planned.
-  Recommended to keep giving up as what a siege that goes well earns early, not as a plan of its own.
+- **Q43.i23** When does the garrison give up now (Q23.i12)? Interim: at the same losses as before, but only once
+  somebody can get in: a gap or the gate is open, or the besiegers are on a wall. Behind whole walls
+  they hold out until about one in seven is left. Before, shooting people off the battlements was the
+  cheapest way to win most hard castles, whatever had been planned. Recommended to keep: giving up is
+  what a way in earns early, not a way in of its own.

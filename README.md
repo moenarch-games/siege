@@ -26,8 +26,10 @@ that carries the defenders' banner. You win when
 
 - a **way in** is open, through a wall, a tower or the gate, 2.4 m wide and no higher than 1.9 m to climb,
   and has stayed open for some seconds, for the men-at-arms hold it that long (at once if none is left);
-- the **garrison gives up**, because it has lost too many people, its engines or its gate. Its bar shows
-  how much fight is left in it and, with a mark, where it breaks;
+- the **garrison gives up**, because it has lost too many people, its engines or its gate, and you can get
+  in. Its bar shows how much fight is left in it and, with a mark, where it breaks: behind whole walls it
+  holds out to nearly the last, and the mark jumps up as soon as a gap or the gate is open or your people are
+  on a wall;
 - your people from the siege tower **hold a stretch of wall**: three of them on it, none of the garrison,
   for as long as a breach has to be held;
 - the tower with the **banner** is down. (The banner alone does not count while its tower stands.)

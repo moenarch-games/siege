@@ -1033,6 +1033,8 @@ impl Siege {
             }
             let open = self.breach().is_some_and(Breach::is_open);
             self.held = if open { self.held + 1 } else { 0 };
+            let over = self.storm.on_the_wall(&self.people) > 0;
+            self.garrison.press(open || over);
         }
         if self.outcome != Outcome::Playing {
             return;

@@ -235,19 +235,24 @@ fn a_battered_gate_is_propped_until_the_timber_is_gone() {
 }
 
 #[test]
-fn a_garrison_that_has_lost_its_people_gives_up() {
-    let mut siege = castle(5, Difficulty::Easy);
-    let (walls, whole) = siege.garrison().strength(siege.people());
-    assert_eq!(walls, whole);
-    // The walls go from under them, but no way in is open while they fall.
-    let all = siege.scenario().structure.sections.len();
-    for section in 0..all {
-        let range = siege.scenario().structure.sections[section].blocks.clone();
-        let upper = range.clone().skip(range.len() * 3 / 4);
-        for index in upper {
+fn a_garrison_gives_up_once_somebody_can_get_in_and_not_before() {
+    let mut scenario = Scenario::castle(5, Difficulty::Easy);
+    // A few lost would do.
+    scenario.garrison.breaks = 0.95;
+    let mut siege = Siege::new(scenario);
+    let section = siege.tower().expect("a tower").1.stretches()[0].section;
+    let blocks = siege.scenario().structure.sections[section].blocks.clone();
+    let knock = |siege: &mut Siege, blocks: std::ops::Range<usize>| {
+        for index in blocks {
             siege.knock_down(siege.blocks()[index]);
         }
-    }
+    };
+    // The walk goes from under them, but what is left of the wall is still a wall.
+    knock(&mut siege, blocks.start + blocks.len() * 3 / 4..blocks.end);
+    wait(&mut siege, 12);
+    assert!(siege.garrison().spirit(siege.people()) < 0.95);
+    assert_eq!(siege.outcome(), Outcome::Playing);
+    knock(&mut siege, blocks);
     wait(&mut siege, 12);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Surrender));
     let yields = siege.people().all().iter();
