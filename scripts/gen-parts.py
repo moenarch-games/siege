@@ -4,7 +4,7 @@ castle kit's descriptor, so that what collides and what is drawn have one source
 boxes, how much of them is solid, and what each material weighs. How strong a part is, is the
 game's own choice and stands here.
 
-  scripts/fetch-castle-kit.sh && python3 -I scripts/gen-parts.py [--check]
+  scripts/fetch-kits.sh && python3 -I scripts/gen-parts.py [--check]
 """
 import json
 import pathlib

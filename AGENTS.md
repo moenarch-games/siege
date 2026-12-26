@@ -15,7 +15,7 @@ A physics siege game for desktop and browser. The README has how to play and the
 - A castle's blocks sleep until something hits them. That is what makes a thousand of them affordable: at most `MOST_BLOCKS` in all and `MOST_IN_A_SECTION` in one structure, because a hit wakes that structure.
 - `siege-client` shows it, natively and as the page: `game` runs the simulation at its fixed rate and turns input into `Command`s, `stage` draws the pieces (`stage/machine.rs` has one model per engine), `kit` gives them their looks by kit piece name, `hud` lists whatever `Engine::settings` returns, `gpu` is render-engine on a window, a canvas or offscreen. It never changes the simulation except through commands.
 - `web/` is the page and `web/webgl.js` the WebGL 2 fallback on render-engine's mirror. Its JavaScript archive is pinned in `scripts/fetch-webgl.sh` and has to match the render-engine commit in `Cargo.toml`.
-- The models are asset-tooling's `siege-castle` kit, pinned in `assets/siege-castle.pin.json`. `kit/art.rs` reads its tar: an asset per part, its variants the nodes, and the plain blocks' variants are windows of one wall, picked by `Place`. `kit/standin.rs` builds what the kit does not have, or everything when there is no tar. No art pipeline here: change a piece there.
+- The models are asset-tooling's kits `siege-castle` and `siege-garrison`, pinned in `assets/*.pin.json`. `kit/art.rs` reads the castle's tar: an asset per part, its variants the nodes, and the plain blocks' variants are windows of one wall, picked by `Place`. `kit/standin.rs` builds what the kit does not have, or everything when there is no tar. `kit/figures.rs` reads the garrison's: people are trees of rigid limbs moved by the kit's clips, `kit/folk.rs` poses them, and `stage/crowd.rs` draws each limb as an instance. No art pipeline here: change a piece there.
 - `parts/table.rs` is written by `scripts/gen-parts.py` from the pinned kit's descriptor, so what collides and what is drawn have one source. Moving the pin: fetch, run it, then the castle checks.
 - The simulation is deterministic: 60 ticks a second, no clock, no ambient randomness, `libm` for transcendental functions (`crates/siege-sim/clippy.toml` refuses the standard library's). `scripts/cross-build-hashes.sh` checks that native and `wasm32` agree bit for bit.
 - Reusable physics, rendering, audio, input and settings belong in their own repositories, pinned by commit in `Cargo.toml`. Report what they lack there; keep a workaround here small and name its issue.
@@ -27,7 +27,7 @@ Before a push, run here:
 
 - `cargo fmt --all -- --check`
 - `cargo clippy` and `cargo test --locked` for what changed: `-p siege-sim` or `-p siege-client`, and a test's name where one covers it
-- `scripts/fetch-castle-kit.sh && python3 -I scripts/gen-parts.py --check` after moving the kit's pin
+- `scripts/fetch-kits.sh && python3 -I scripts/gen-parts.py --check` after moving a kit's pin
 
 CI (`Validate`) runs these on every pull request. Run one here only to reproduce a failure, with `heavy` in front:
 
@@ -42,4 +42,4 @@ Tools for looking at a result, started with `heavy` here:
 - `cargo run --release -p siege-sim --example range` sweeps where stones land; with shots as arguments (`HEADING:WEIGHT:SLING:RELEASE`) it fires them at the practice wall and prints the damage and the cost
 - `cargo run --release -p siege-sim --example arrows -- hard` shoots at crews behind different cover and counts the wounds
 - `cargo run --release -p siege-sim --example ramming -- SEED DIFFICULTY DRAW TRUNK HEAVE STRIKE` prints every blow of a ram: impulse, harm, timing, what is left of gate, crew and ram, and the cost of a tick
-- `cargo run --release -p siege-client -- --seed 3 --side 1 --frames 420 --shots 0:8:6:30 --view castle --screenshot out.png` after a visual change, and look at the picture. `--ram 1:1.6:0:0.3 --engine 1` has a crew work the ram, `--look YAW:PITCH:DISTANCE:X:Y:Z` puts the camera anywhere, `--panels off` leaves the interface out, and `SIEGE_CASTLE_KIT=TAR` draws a kit that is built but not yet pinned. `docs/pictures` keeps a few of them. Without a GPU set `WGPU_FORCE_FALLBACK_ADAPTER=1` (lavapipe).
+- `cargo run --release -p siege-client -- --seed 3 --side 1 --frames 420 --shots 0:8:6:30 --view castle --screenshot out.png` after a visual change, and look at the picture. `--ram 1:1.6:0:0.3 --engine 1` has a crew work the ram, `--look YAW:PITCH:DISTANCE:X:Y:Z` puts the camera anywhere, `--panels off` leaves the interface out, and `SIEGE_CASTLE_KIT=TAR` or `SIEGE_GARRISON_KIT=TAR` draws a kit that is built but not yet pinned. `--plan both` has the gunner play. `docs/pictures` keeps a few of them. Without a GPU set `WGPU_FORCE_FALLBACK_ADAPTER=1` (lavapipe).

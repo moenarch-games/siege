@@ -96,7 +96,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     let mut gpu = Gpu::offscreen(width, height)?;
     let mut game = Game::new(
         &mut gpu,
-        crate::load::art().as_ref(),
+        &crate::load::kits(),
         None,
         args.shots.clone(),
         (args.seed.unwrap_or(1), args.difficulty),

@@ -4,7 +4,7 @@
 use crate::audio::Sounds;
 use crate::game::{Drag, Game};
 use crate::gpu::Gpu;
-use crate::kit::Art;
+use crate::kit::Kits;
 use crate::script::Script;
 use render_engine::glam::Vec2;
 use siege_sim::Difficulty;
@@ -18,7 +18,7 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 /// The GPU, and the castle kit if it could be read.
-pub type GpuReady = Result<(Gpu, Option<Art>), String>;
+pub type GpuReady = Result<(Gpu, Kits), String>;
 
 /// Browsers report a wheel notch as about this many pixels.
 const PIXELS_PER_NOTCH: f64 = 90.0;
@@ -174,10 +174,10 @@ impl ApplicationHandler<GpuReady> for App {
         let proxy = self.proxy.clone();
         let create = async move {
             #[cfg(target_arch = "wasm32")]
-            let art = crate::load::art().await;
+            let kits = crate::load::kits().await;
             #[cfg(not(target_arch = "wasm32"))]
-            let art = crate::load::art();
-            let ready = Gpu::new(window).await.map(|gpu| (gpu, art));
+            let kits = crate::load::kits();
+            let ready = Gpu::new(window).await.map(|gpu| (gpu, kits));
             let _ = proxy.send_event(ready);
         };
         #[cfg(not(target_arch = "wasm32"))]
@@ -188,16 +188,10 @@ impl ApplicationHandler<GpuReady> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, gpu: GpuReady) {
         match gpu {
-            Ok((mut gpu, art)) => {
+            Ok((mut gpu, kits)) => {
                 let script = std::mem::take(&mut self.script);
                 #[allow(unused_mut)]
-                let mut game = Game::new(
-                    &mut gpu,
-                    art.as_ref(),
-                    Some(Sounds::new()),
-                    script,
-                    self.castle,
-                );
+                let mut game = Game::new(&mut gpu, &kits, Some(Sounds::new()), script, self.castle);
                 // `?catchup=60`: a check whose frames take a second still sees the siege in time.
                 #[cfg(target_arch = "wasm32")]
                 if let Some(most) = crate::web::query("catchup").and_then(|n| n.parse().ok()) {

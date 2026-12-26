@@ -7,7 +7,7 @@ use crate::controls::{self, Controls};
 use crate::effects::Effects;
 use crate::gpu::Gpu;
 use crate::hud::{Button, Hud, Shown};
-use crate::kit::Art;
+use crate::kit::Kits;
 use crate::script::{Script, turns};
 use crate::stage::{Motion, Stage, vec3};
 use render_engine::glam::{Vec2, Vec3};
@@ -92,13 +92,13 @@ impl Game {
     /// Sets the first siege up in `gpu`'s world.
     pub fn new(
         gpu: &mut Gpu,
-        art: Option<&Art>,
+        kits: &Kits,
         sounds: Option<Sounds>,
         script: Script,
         (seed, difficulty): (u32, Difficulty),
     ) -> Self {
         let siege = Siege::new(Scenario::castle(seed, difficulty));
-        let stage = Stage::new(&mut gpu.world, &siege, art);
+        let stage = Stage::new(&mut gpu.world, &siege, kits);
         let effects = Effects::new(gpu);
         gpu.set_grading(grading());
         let mut motion = Motion::default();
@@ -469,7 +469,9 @@ impl Game {
 
     fn tick(&mut self, gpu: &mut Gpu) {
         let mut commands = std::mem::take(&mut self.commands);
-        commands.extend(self.script.next(&self.siege));
+        let played = self.script.next(&self.siege);
+        self.hauled |= played.iter().any(|c| matches!(c, Command::Haul { .. }));
+        commands.extend(played);
         self.siege.tick(&commands);
         self.follow_haul();
         self.motion.read(&self.siege);
@@ -727,7 +729,7 @@ fn scene(eye: Vec3, forward: Vec3) -> Scene {
         spot_lights: Vec::new(),
         shadow_maps: ShadowMapSizes::default(),
         ambient: Ambient {
-            color: Vec3::new(0.68, 0.82, 1.0),
+            color: Vec3::new(0.80, 0.79, 0.96),
             brightness: 3_200.0,
         },
         environment: None,
