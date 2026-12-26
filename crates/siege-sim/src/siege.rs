@@ -364,9 +364,15 @@ impl Siege {
     #[must_use]
     pub fn crossing(&self, engine: usize) -> Option<f32> {
         let to = self.bound_for(engine)?;
-        let moat = self.scenario.structure.moat.as_ref()?;
-        let wet = moat.guards(to.origin);
-        wet.then(|| self.causeways.share(&self.field, to))
+        self.is_wet(to.origin)
+            .then(|| self.causeways.share(&self.field, to))
+    }
+
+    /// Whether there is water before the wall or gate whose foot is at `foot`.
+    #[must_use]
+    pub fn is_wet(&self, foot: Vector) -> bool {
+        let moat = self.scenario.structure.moat.as_ref();
+        moat.is_some_and(|moat| moat.guards(foot))
     }
 
     /// Seconds of daylight left; none where the day does not end.

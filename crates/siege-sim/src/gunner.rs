@@ -6,6 +6,7 @@ use crate::engine::EngineState;
 use crate::garrison::works::Mending;
 use crate::math::{Vector, turn};
 use crate::scenario::Scenario;
+use crate::scout::Scout;
 use crate::siege::{Command, Outcome, Siege};
 use crate::stretch::{Lands, Stance};
 use crate::structure::{Blueprint, PassageKind};
@@ -411,11 +412,10 @@ pub fn approach(siege: &Siege, heeds: Heeds) -> Option<Approach> {
             .find(steady);
         let stands = found.is_some();
         way = found.unwrap_or(Approach { party: 6.0, ..way });
-        let engines = siege.garrison().throwers().iter().filter(|thrower| {
-            !thrower.is_lost() && (thrower.at - stretch.route.to.origin).length() < 26.0
-        });
+        let foot = stretch.route.to.origin;
         #[allow(clippy::cast_precision_loss)]
-        let against = 3.0 * engines.count() as f32
+        let against = 3.0 * crate::scout::raking(siege, foot) as f32
+            + if siege.is_wet(foot) { 3.0 } else { 0.0 }
             + if heeds.slope {
                 4.0 * prospect.steepest + if stands { 0.0 } else { 2.0 }
             } else {
@@ -451,6 +451,9 @@ pub enum Plan {
     Press,
     /// Everything, one after the other: the stones, then the ram, then the tower.
     InTurn,
+    /// Whatever the castle invites to by its [`Scout`]: stones on a wall, stones and then the ram, or
+    /// stones and the tower.
+    Read,
 }
 
 /// Where stones serve a plan best that leaves the gate to the ram: at a side with an engine on a
@@ -580,6 +583,9 @@ impl Captain {
             return None;
         }
         if siege.ticks() == 0 {
+            if self.plan == Plan::Read {
+                self.plan = Scout::of(siege).plan();
+            }
             if matches!(
                 self.plan,
                 Plan::Tower | Plan::All | Plan::Sweep | Plan::Cover | Plan::Press | Plan::InTurn
@@ -754,7 +760,7 @@ impl Captain {
     fn set_up(&self, siege: &Siege) -> Vec<Command> {
         let station = match self.plan {
             Plan::Stones(station) => station,
-            Plan::Ram | Plan::Tower | Plan::Press => 0,
+            Plan::Ram | Plan::Tower | Plan::Press | Plan::Read => 0,
             Plan::Both | Plan::InTurn => side(siege, self.heeds),
             Plan::All | Plan::Sweep | Plan::Cover => self.before_the_stretch(siege),
         };

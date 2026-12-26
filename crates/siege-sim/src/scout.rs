@@ -5,6 +5,7 @@
 
 use crate::engine::EngineState;
 use crate::gate::{BAR, LEAF, PORTCULLIS};
+use crate::gunner::Plan;
 use crate::material::Material;
 use crate::math::Vector;
 use crate::moat::LAYING;
@@ -108,11 +109,19 @@ impl Scout {
             over: over(siege),
         }
     }
-}
 
-fn wet(siege: &Siege, at: Vector) -> bool {
-    let moat = siege.scenario().structure.moat.as_ref();
-    moat.is_some_and(|moat| moat.guards(at))
+    /// The plan that takes the easiest way in.
+    #[must_use]
+    pub fn plan(&self) -> Plan {
+        let ways = [
+            self.wall.map(|way| (way.takes, Plan::Stones(1))),
+            self.gate.map(|way| (way.takes, Plan::Both)),
+            self.over.map(|way| (way.takes, Plan::Cover)),
+        ];
+        let ways = ways.into_iter().flatten();
+        ways.min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(Plan::Both, |(_, plan)| plan)
+    }
 }
 
 fn wall(siege: &Siege) -> Option<ThroughAWall> {
@@ -148,7 +157,7 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
     let portcullis = gate.portcullis.is_some();
     let harm = toughness * (BAR.max(LEAF) + if portcullis { PORTCULLIS } else { 0.0 });
     let blows = (harm / BLOW).ceil();
-    let water = wet(siege, gate.frame.origin);
+    let water = siege.is_wet(gate.frame.origin);
     let steepest = ram.steepest();
     // A blow every six seconds, the water, and what a way up costs a crew.
     let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest;
@@ -164,7 +173,7 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
 /// How much is against a stretch, 0 to about 1: water, a way up, engines that rake it.
 fn against(siege: &Siege, stretch: &Stretch, steepest: f32) -> f32 {
     let to = stretch.route.to.origin;
-    let water = if wet(siege, to) { 0.35 } else { 0.0 };
+    let water = if siege.is_wet(to) { 0.35 } else { 0.0 };
     #[allow(clippy::cast_precision_loss)]
     let engines = 0.35 * raking(siege, to) as f32;
     water + engines + steepest
@@ -195,7 +204,7 @@ fn over(siege: &Siege) -> Option<OverAWall> {
             let way = OverAWall {
                 stretch: index,
                 name: stretch.name,
-                water: wet(siege, to),
+                water: siege.is_wet(to),
                 steepest,
                 height: stretch.walk + PARAPET_HEIGHT,
                 engines: raking(siege, to),

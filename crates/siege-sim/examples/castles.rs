@@ -10,8 +10,8 @@ use siege_sim::gunner::{
     Captain, Crew, Heeds, Plan, Practice, carry_out, next_shot, shot_at, turns,
 };
 use siege_sim::{
-    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, Role, Scenario, Side,
-    Siege, Vector, WonBy,
+    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, Role, Scenario, Scout,
+    Side, Siege, Vector, WonBy,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -264,7 +264,8 @@ fn win(seed: u32, difficulty: Difficulty, practice: &Practice) -> (String, bool)
 /// How a siege can be gone about, for [`table`]: the gunner's plan, what it heeds, and what is taken
 /// from the garrison.
 type Way = (&'static str, Plan, Heeds, fn(&mut GarrisonSpec));
-const WAYS: [Way; 23] = [
+const WAYS: [Way; 24] = [
+    ("read", Plan::Read, Heeds::ALL, |_| {}),
     ("inturn", Plan::InTurn, Heeds::ALL, |_| {}),
     ("cover", Plan::Cover, Heeds::ALL, |_| {}),
     ("press", Plan::Press, Heeds::ALL, |_| {}),
@@ -350,9 +351,41 @@ const WAYS: [Way; 23] = [
     }),
 ];
 
+/// What is told of a castle before anything is spent: how much of the means each way in takes.
+fn scouted(seed: u32, difficulty: Difficulty) -> String {
+    let scout = Scout::of(&Siege::new(Scenario::castle(seed, difficulty)));
+    let wall = scout.wall.map_or(String::new(), |way| {
+        let (stone, takes) = (way.stone.name(), way.takes);
+        format!(
+            "{takes:.2} {stone} {:.1} m, {:.1} stones",
+            way.height, way.stones
+        )
+    });
+    let ground = |water: bool, steepest: f32| match water {
+        true => "water".to_owned(),
+        false => format!("{:.0}° up", steepest.to_degrees()),
+    };
+    let gate = scout.gate.map_or(String::new(), |way| {
+        let grate = if way.portcullis { ", portcullis" } else { "" };
+        let ground = ground(way.water, way.steepest);
+        format!("{:.2} {ground}{grate}, {:.0} blows", way.takes, way.blows)
+    });
+    let over = scout.over.map_or(String::new(), |way| {
+        let ground = ground(way.water, way.steepest);
+        format!(
+            "{:.2} {} {ground}, {:.1} m, {} engines",
+            way.takes, way.name, way.height, way.engines
+        )
+    });
+    format!("SCOUT;{};{seed};{wall};{gate};{over}", difficulty.name())
+}
+
 /// Plays every castle from `from` to `to` in every one of [`WAYS`] whose name begins with one of
 /// `only`, and adds them up.
 fn table(from: u32, to: u32, difficulty: Difficulty, only: &[String], practice: &Practice) {
+    for seed in from..=to {
+        println!("{}", scouted(seed, difficulty));
+    }
     let ways: Vec<_> = WAYS
         .iter()
         .filter(|way| only.is_empty() || only.iter().any(|name| way.0.starts_with(name.as_str())))
