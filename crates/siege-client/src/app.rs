@@ -40,6 +40,8 @@ pub struct App {
     drag: Option<(MouseButton, Drag)>,
     fingers: Vec<Finger>,
     last: Option<Instant>,
+    #[cfg(target_arch = "wasm32")]
+    parked: bool,
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -59,6 +61,8 @@ impl App {
             drag: None,
             fingers: Vec::new(),
             last: None,
+            #[cfg(target_arch = "wasm32")]
+            parked: false,
         }
     }
 
@@ -67,7 +71,8 @@ impl App {
             return;
         };
         let size = window.inner_size();
-        if (size.width, size.height) != gpu.size() {
+        let resized = (size.width, size.height) != gpu.size();
+        if resized {
             gpu.resize(size.width, size.height);
         }
         #[allow(clippy::cast_possible_truncation)]
@@ -77,6 +82,17 @@ impl App {
             .last
             .replace(now)
             .map_or(0.0, |last| (now - last).as_secs_f32().min(game.longest()));
+        #[cfg(target_arch = "wasm32")]
+        let seconds = {
+            let waiting = crate::web::waiting();
+            // Keep the last picture while the host pairs phones or pauses both views.
+            if waiting && self.parked && !resized {
+                window.request_redraw();
+                return;
+            }
+            self.parked = waiting;
+            if waiting { 0.0 } else { seconds }
+        };
         game.play(gpu, seconds);
         if let Err(error) = game.draw(gpu) {
             crate::fail(&error);

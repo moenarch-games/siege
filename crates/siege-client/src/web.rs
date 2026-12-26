@@ -94,3 +94,11 @@ pub async fn fetch(path: &str) -> Result<Vec<u8>, String> {
         .map_err(error)?;
     Ok(js_sys::Uint8Array::new(&bytes).to_vec())
 }
+
+/// Both views load and draw while the split-screen host holds the clock at the start.
+pub fn waiting() -> bool {
+    web_sys::window()
+        .and_then(|window| js_sys::Reflect::get(&window, &"splitWaiting".into()).ok())
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}

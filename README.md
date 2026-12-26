@@ -9,6 +9,14 @@ with its walls. Every seed is another castle.
 
 **Play: <https://moenarch-games.github.io/siege/>** (WebGPU, or WebGL 2 where a browser has none)
 
+## Split screen in the browser
+
+Choose **Split screen** in solo play. Each player attacks their own copy of the same castle at the same difficulty. Switch engines, adjust a setting, choose a view and press **Act** to work the engine. A victory beats a defeat. If both succeed, the faster siege wins.
+
+Choose **Pair phone** above a view and scan its QR code on the same Wi-Fi. Repeat for the other player or choose **Keys** for keyboard controls. Choose **Start together** when both views are ready. **Pause both** and **Restart both** act on the pair. If a phone disconnects, pair a fresh code or use the keyboard and resume.
+
+The web build uses Node 24 and the [pinned browser controller](https://github.com/moritzbrantner/multiplayer-setup-service/blob/600dc86f8ccf79793ef3977848481134e52592e8/docs/adr/phone-controllers.md). Phone pairing needs signaling and a direct WebRTC connection. Keyboard play works without a signaling service. Both 3D views render on the computer.
+
 ## How to play
 
 A castle stands before you: a curtain wall with towers and a gatehouse, and a keep or a hall inside
