@@ -43,7 +43,7 @@ easier in the third, and before you spend anything the panel says what a scout h
 
 | Way in | What makes it hard | What helps |
 | --- | --- | --- |
-| **through a wall**, with stones | granite or limestone, and height: a breach may take more stones than you have | aim at one place; stones that fall into the water fill it |
+| **through a wall**, with stones | thick walls of limestone or granite: a breach may take more stones than you have | aim at one place; stones that fall into the water fill it |
 | **through the gate**, with the ram | a portcullis before heavier doors, often water before both | a way laid over the water, archers taken off the wall first |
 | **over a wall**, with the siege tower | water before every wall, or a hill that falls away right under them; an engine on a tower near it | the side that is dry and level; stones on whoever waits there |
 

@@ -199,7 +199,7 @@ What works today is described in the [README](../../README.md).
   unless a way in or a wall is just being held. Without an end to the day, waiting for the wounded and
   using one engine after the other cost nothing. Recommended to keep; the length of the day is the first thing to turn when it feels hurried.
 - **Q39.i23** What makes one castle ask for another plan than the next (Q10, Q33.i17)? Interim: a castle is
-  strong in two of three things and weak in the third. Its walls are high and of hard stone, or low
+  strong in two of three things and weak in the third. Its walls are half as thick again and of hard stone, or thin, low
   and soft; its gate has a portcullis, tough doors and mostly water before it, or thin doors and an open way; the
   ground before its walls is water or a steep hill, or level and dry on some sides. What the
   besiegers bring no longer grows with the walls. Recommended to keep two of three: with one
@@ -210,7 +210,7 @@ What works today is described in the [README](../../README.md).
   ground, not as a dug ditch; stones and people on foot are not changed by it. Recommended to keep the rule and to give it
   a real ditch when graphics are next.
 - **Q41.i23** What is the player told about a castle before anything is spent? Interim: how hard the way through a wall,
-  through the gate and over a wall is (inviting, fair, hard), each with the reasons that count: height and
+  through the gate and over a wall is (inviting, fair, hard), each with the reasons that count: height, thickness and
   stone of the lowest wall, portcullis, water, slope, engines on the towers. The judgement is worked
   out from the same numbers the rules use and does not say which side to choose or how to set an engine; after a lost siege
   the page says which way would have been the easiest. Recommended to keep; if it feels as if it

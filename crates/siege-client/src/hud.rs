@@ -736,8 +736,9 @@ impl Hud {
         let s = self.scale;
         let rows = [
             scout.wall.map(|w| {
-                let stone = w.stone.name();
-                let said = format!("{stone}, {:.0} m: about {:.0} stones", w.height, w.stones);
+                let thick = if w.depth > 1.5 { "thick " } else { "" };
+                let (stone, high, stones) = (w.stone.name(), w.height, w.stones);
+                let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
                 ("Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {
