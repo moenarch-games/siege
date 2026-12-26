@@ -579,7 +579,7 @@ impl Castle {
         let (stones, company, daylight, doors) = match difficulty {
             Difficulty::Easy => (8, 24, 480, 0.85),
             Difficulty::Normal => (7, 20, 300, 1.0),
-            Difficulty::Hard => (7, 20, 270, 1.15),
+            Difficulty::Hard => (8, 20, 270, 1.15),
         };
         let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.65 };
         Self {

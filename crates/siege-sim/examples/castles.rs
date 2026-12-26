@@ -146,7 +146,7 @@ fn stand(seed: u32, difficulty: Difficulty) -> (String, bool) {
 struct Result {
     outcome: Outcome,
     /// What the way in leads through, if one is open.
-    through: Option<PassageKind>,
+    through: Option<&'static str>,
     seconds: u64,
     stones: usize,
     left: u16,
@@ -204,13 +204,19 @@ fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Pra
     let open = siege.breach().filter(|breach| breach.is_open());
     Result {
         outcome: siege.outcome(),
-        // A garrison that gives up with its gate lost gives up because of that.
-        through: open
-            .map(|breach| siege.scenario().structure.passages[breach.passage].kind)
-            .or(siege
-                .gate()
-                .filter(|gate| gate.barrier().is_none())
-                .map(|_| PassageKind::Gate)),
+        // A garrison that gives up does so because of what is open.
+        through: match open {
+            _ if siege.storm().on_the_wall(siege.people()) > 0 => Some("over"),
+            Some(breach) => {
+                let gate = PassageKind::Gate;
+                let through = siege.scenario().structure.passages[breach.passage].kind;
+                Some(if through == gate { "gate" } else { "wall" })
+            }
+            None => {
+                let gate = siege.gate().filter(|gate| gate.barrier().is_none());
+                gate.map(|_| "gate")
+            }
+        },
         seconds: siege.ticks() / 60,
         stones: siege.shots().len(),
         left: siege.stones(),
@@ -232,11 +238,11 @@ fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Pra
 }
 
 const PLANS: [(&str, Plan); 6] = [
-    ("gate", Plan::Stones(0)),
     ("wall", Plan::Stones(1)),
     ("ram", Plan::Ram),
     ("both", Plan::Both),
     ("tower", Plan::Tower),
+    ("cover", Plan::Cover),
     ("all", Plan::All),
 ];
 
