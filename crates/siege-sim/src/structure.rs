@@ -4,6 +4,7 @@
 
 use crate::material::Material;
 use crate::math::{Quaternion, Vector, turn};
+use crate::moat::Moat;
 use crate::mound::Mound;
 use crate::parts::Part;
 
@@ -180,6 +181,8 @@ pub struct Blueprint {
     pub carrier: Option<usize>,
     /// The rise it all stands on; none on level ground.
     pub mound: Option<Mound>,
+    /// The water before it, on level ground.
+    pub moat: Option<Moat>,
 }
 
 /// Where a structure stands: its own +X runs along it and +Z looks out.

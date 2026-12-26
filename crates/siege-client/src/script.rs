@@ -70,8 +70,8 @@ impl Script {
         Ok(())
     }
 
-    /// Leaves the siege to the gunner of the checks: `both`, `ram`, `stones`, `tower`
-    /// or `all`.
+    /// Leaves the siege to the gunner of the checks: `both`, `ram`, `stones`, `tower`, `cover`,
+    /// `press` or `all`.
     ///
     /// # Errors
     ///
@@ -82,6 +82,8 @@ impl Script {
             "ram" => Plan::Ram,
             "stones" => Plan::Stones(1),
             "tower" => Plan::Tower,
+            "cover" => Plan::Cover,
+            "press" => Plan::Press,
             "all" => Plan::All,
             _ => return Err(format!("no such plan: {name}")),
         };

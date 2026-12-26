@@ -7,6 +7,7 @@ use crate::kit::Kit;
 use render_engine::glam::{Mat4, Quat, Vec3};
 use render_engine::world::{MaterialId, World};
 use siege_sim::engine::tower::{DOCK, HALF, PLANK};
+use siege_sim::moat::{FAR, LANE, NEAR};
 use siege_sim::stretch::PARAPET_HEIGHT;
 use siege_sim::{EngineState, Lands, Outcome, Siege, Stance, Tower, Vector};
 use std::f32::consts::TAU;
@@ -62,6 +63,7 @@ impl Marks {
         {
             self.way(world, kit, siege, tower);
         }
+        self.causeways(world, kit, siege);
         for target in siege.garrison().throwers().iter().filter_map(|t| t.target) {
             let at = on_ground(siege, target.0, target.2);
             let edge = |i: usize| {
@@ -74,6 +76,24 @@ impl Marks {
             }
         }
         self.things.end(world);
+    }
+
+    /// The logs laid across the water so far.
+    fn causeways(&mut self, world: &mut World, kit: &Kit, siege: &Siege) {
+        const LOGS: u8 = 14;
+        for way in siege.causeways().all() {
+            let share = if way.done { 1.0 } else { way.laid };
+            for i in (0..LOGS).filter(|&i| f32::from(i) < share * f32::from(LOGS)) {
+                // From the bank on, a little uneven.
+                let far = FAR + 0.3 - (FAR - NEAR + 0.6) * f32::from(i) / f32::from(LOGS - 1);
+                let skew = if i % 2 == 0 { 0.12 } else { -0.09 };
+                let ends = [-1.0, 1.0].map(|side| {
+                    let at = Vector(side * (LANE - 0.1) + skew, 0.02, far + side * skew);
+                    vec3(way.to.at(at))
+                });
+                self.line(world, kit, kit.plain().timber, ends, 0.13);
+            }
+        }
     }
 
     /// The tower's way up to the wall and where its bridge would lie: red where that is no good.

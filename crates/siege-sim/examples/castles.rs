@@ -40,6 +40,12 @@ impl Clock {
     }
 }
 
+/// How many sieges to play at once: `THREADS`, or three.
+fn threads() -> usize {
+    let asked = std::env::var("THREADS").ok();
+    asked.and_then(|n| n.parse().ok()).unwrap_or(3)
+}
+
 fn describe(castle: &Castle) -> String {
     let structure = &castle.structure;
     let largest = structure.sections.iter().map(|s| s.blocks.len()).max();
@@ -139,10 +145,43 @@ struct Result {
 fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Practice) -> Result {
     let timber = scenario.garrison.timber;
     let mut siege = Siege::new(scenario);
+    let forced: Vec<(usize, usize, f32)> = std::env::var("SET")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let (at, value) = s.split_once('=').expect("E.S=V");
+            let (engine, setting) = at.split_once('.').expect("E.S");
+            (
+                engine.parse().unwrap(),
+                setting.parse().unwrap(),
+                value.parse().unwrap(),
+            )
+        })
+        .collect();
+    let mut crew = crew;
+    for &(engine, setting, value) in &forced {
+        if engine == 1 {
+            crew.ram[setting] = value;
+        }
+    }
     let mut captain = Captain::new(plan, crew, heeds);
     let (mut spent, mut worst) = (0.0f64, 0.0f64);
     let mut lay = |siege: &Siege, mark| shot_at(siege, practice, heeds, mark);
-    while let Some(commands) = captain.commands(&siege, &mut lay) {
+    while let Some(mut commands) = captain.commands(&siege, &mut lay) {
+        if siege.ticks() == 0 {
+            for &(engine, setting, value) in forced.iter().filter(|f| f.0 != 1) {
+                let known = siege.engines()[engine].settings()[setting];
+                let steps = ((value - known.min) / known.step).round() as i16;
+                for steps in [-200, steps] {
+                    commands.push(Command::Adjust {
+                        engine,
+                        setting,
+                        steps,
+                    });
+                }
+            }
+        }
         let clock = Clock::start();
         siege.tick(&commands);
         let took = clock.elapsed().as_secs_f64() * 1000.0;
@@ -225,7 +264,11 @@ fn win(seed: u32, difficulty: Difficulty, practice: &Practice) -> (String, bool)
 /// How a siege can be gone about, for [`table`]: the gunner's plan, what it heeds, and what is taken
 /// from the garrison.
 type Way = (&'static str, Plan, Heeds, fn(&mut GarrisonSpec));
-const WAYS: [Way; 19] = [
+const WAYS: [Way; 23] = [
+    ("inturn", Plan::InTurn, Heeds::ALL, |_| {}),
+    ("cover", Plan::Cover, Heeds::ALL, |_| {}),
+    ("press", Plan::Press, Heeds::ALL, |_| {}),
+    ("gate", Plan::Stones(0), Heeds::ALL, |_| {}),
     ("both", Plan::Both, Heeds::ALL, |_| {}),
     ("wall", Plan::Stones(1), Heeds::ALL, |_| {}),
     ("ram", Plan::Ram, Heeds::ALL, |_| {}),
@@ -320,13 +363,27 @@ fn table(from: u32, to: u32, difficulty: Difficulty, only: &[String], practice: 
     let next = AtomicUsize::new(0);
     let results = Mutex::new(vec![Vec::new(); ways.len()]);
     std::thread::scope(|scope| {
-        for _ in 0..3 {
+        for _ in 0..threads() {
             scope.spawn(|| {
                 while let Some(&(seed, way)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let (_, plan, heeds, change) = ways[way];
                     let mut scenario = Scenario::castle(seed, difficulty);
                     change(&mut scenario.garrison);
                     let result = play(scenario, *plan, Crew::GOOD, *heeds, practice);
+                    println!(
+                        "RAW;{};{seed};{};{:?};{};{};{};{};{};{};{};{}",
+                        difficulty.name(),
+                        ways[way].0,
+                        result.outcome,
+                        result.seconds,
+                        result.stones,
+                        result.left,
+                        result.lost,
+                        result.fallen,
+                        result.held,
+                        result.throwers,
+                        result.blows
+                    );
                     results.lock().expect("no panic")[way].push((seed, result));
                 }
             });
@@ -492,7 +549,7 @@ fn main() {
     let next = AtomicU32::new(from);
     let failed = AtomicU32::new(0);
     std::thread::scope(|scope| {
-        for _ in 0..3 {
+        for _ in 0..threads() {
             scope.spawn(|| {
                 loop {
                     let seed = next.fetch_add(1, Ordering::Relaxed);

@@ -248,7 +248,9 @@ fn throw(
 ) -> Vec<Command> {
     let waited = siege.ticks() - *loosed;
     let still = siege.shots().is_empty() || waited > 300 && (hurried || siege.field().at_rest());
-    if siege.engine().state() != EngineState::Ready || !still && waited <= 900 {
+    let manned = siege.besiegers().hands(siege.people(), 0) > 0.0;
+    let ready = siege.engine().state() == EngineState::Ready && manned;
+    if !ready || !still && waited <= 900 {
         return Vec::new();
     }
     *loosed = siege.ticks();
@@ -446,6 +448,12 @@ pub enum Plan {
     /// [`Plan::All`] without its tower: stones at the garrison's people and engines, then at the
     /// wall, and the ram. What this wins, the tower is not needed for.
     Sweep,
+    /// Stones and the tower, without the ram.
+    Cover,
+    /// The ram and the tower, without a stone.
+    Press,
+    /// Everything, one after the other: the stones, then the ram, then the tower.
+    InTurn,
 }
 
 /// Where stones serve a plan best that leaves the gate to the ram: at a side with an engine on a
@@ -479,8 +487,8 @@ fn spares(siege: &Siege, engine: usize) -> bool {
 
 /// Whether the ram had better wait in its camp: for wounds to be bound up, and as long as there are
 /// stones to thin those on the walls with.
-fn waits(siege: &Siege, engine: usize, stones_too: bool) -> bool {
-    let muster = siege.besiegers().muster(siege.people(), engine);
+fn waits(siege: &Siege, stones_too: bool) -> bool {
+    let (fit, hurt) = siege.besiegers().resting(siege.people());
     let garrison = siege.garrison();
     let threats = garrison.throwers().iter().any(|thrower| !thrower.is_lost());
     let gate = siege.scenario().structure.gate.map(|gate| gate.frame);
@@ -489,7 +497,7 @@ fn waits(siege: &Siege, engine: usize, stones_too: bool) -> bool {
         garrison.archers_on(siege.people(), before)
     });
     let thick = threats || bows >= TOO_MANY;
-    muster.wounded > 0 || stones_too && siege.stones() > FOR_THE_WALL && thick
+    fit < 8 && hurt > 0 || stones_too && siege.stones() > FOR_THE_WALL && thick
 }
 const HALF_WAY: f32 = 14.0;
 /// So many bows on the last stretch before the gate are worth waiting for.
@@ -575,19 +583,27 @@ impl Captain {
             return None;
         }
         if siege.ticks() == 0 {
-            if matches!(self.plan, Plan::Tower | Plan::All | Plan::Sweep) {
+            if matches!(
+                self.plan,
+                Plan::Tower | Plan::All | Plan::Sweep | Plan::Cover | Plan::Press | Plan::InTurn
+            ) {
                 self.approach = self.approach.or_else(|| approach(siege, self.heeds));
             }
             return Some(self.set_up(siege));
         }
         let (plan, heeds) = (self.plan, self.heeds);
+        if plan == Plan::InTurn {
+            return self.in_turn(siege, lay);
+        }
         let mut commands = Vec::new();
         // As long as the tower can still do it, the stones serve it.
         let tower = siege.tower().filter(|_| self.approach.is_some());
         let tower = tower.filter(|&(engine, _)| !siege.is_out(engine));
-        if matches!(plan, Plan::Stones(_) | Plan::Both) || plan == Plan::All && tower.is_none() {
+        if matches!(plan, Plan::Stones(_) | Plan::Both)
+            || matches!(plan, Plan::All | Plan::Cover) && tower.is_none()
+        {
             commands.extend(throw(siege, &mut self.loosed, heeds.mending, None, lay));
-        } else if matches!(plan, Plan::All | Plan::Sweep) {
+        } else if matches!(plan, Plan::All | Plan::Sweep | Plan::Cover) {
             let mark = self.mark(siege);
             if mark.is_some() || plan == Plan::Sweep {
                 commands.extend(throw(siege, &mut self.loosed, true, mark, lay));
@@ -601,28 +617,66 @@ impl Captain {
             // It goes when the tower is well on its way, to keep the garrison at the gate.
             let near = |tower: &crate::Tower| tower.way().0 < 30.0;
             matches!(plan, Plan::Ram | Plan::Both | Plan::Sweep)
-                || plan == Plan::All && tower.is_none_or(|(_, tower)| self.sent && near(tower))
+                || matches!(plan, Plan::All | Plan::Press)
+                    && tower.is_none_or(|(_, tower)| self.sent && near(tower))
         });
         if let Some((engine, ram)) = ram {
             let camped = ram.state() == EngineState::Camped;
             let stones_too = matches!(plan, Plan::Both | Plan::Sweep) && !siege.is_out(0);
-            let storms = plan == Plan::All && tower.is_some();
-            let waits = || waits(siege, engine, stones_too);
+            let storms = matches!(plan, Plan::All | Plan::Press) && tower.is_some();
+            let waits = || waits(siege, stones_too);
             if heeds.archers && !camped && spares(siege, engine) {
                 if !ram.is_going_back() {
                     commands.push(Command::Withdraw { engine });
                 }
             } else if storms || !(heeds.archers && camped && waits()) {
+                // The stones have done what they can for the tower: their people go to the ram.
+                if storms && camped && !siege.can_be_worked(engine) {
+                    commands.push(Command::Withdraw { engine: 0 });
+                }
                 commands.extend(self.crew.work(siege));
             }
         }
         let works = |engine| !siege.is_out(engine);
-        let throws = !matches!(plan, Plan::Ram | Plan::Tower) && works(0);
+        let throws = !matches!(plan, Plan::Ram | Plan::Tower | Plan::Press) && works(0);
         if throws || ram.is_some_and(|(engine, _)| works(engine)) || tower.is_some() {
             self.busy = siege.ticks();
         }
         let over = siege.ticks() > self.busy.max(self.loosed) + 1600 || siege.ticks() > LONGEST;
         (!over).then_some(commands)
+    }
+
+    /// One engine after the other: each has all the people until it can do no more.
+    fn in_turn(
+        &mut self,
+        siege: &Siege,
+        lay: &mut impl FnMut(&Siege, Option<Vector>) -> Aim,
+    ) -> Option<Vec<Command>> {
+        if siege.ticks() > LONGEST {
+            return None;
+        }
+        if !siege.is_out(0) {
+            return Some(throw(
+                siege,
+                &mut self.loosed,
+                self.heeds.mending,
+                None,
+                lay,
+            ));
+        }
+        if let Some((engine, _)) = siege.ram().filter(|&(engine, _)| !siege.is_out(engine)) {
+            if self.heeds.archers && spares(siege, engine) {
+                return Some(vec![Command::Withdraw { engine }]);
+            }
+            let hurt = siege.besiegers().resting(siege.people()).1 > 0;
+            let camped = siege.engines()[engine].state() == EngineState::Camped;
+            if camped && hurt {
+                return Some(Vec::new());
+            }
+            return Some(self.crew.work(siege));
+        }
+        let (engine, tower) = siege.tower().filter(|&(engine, _)| !siege.is_out(engine))?;
+        Some(self.lead(siege, engine, tower).into_iter().collect())
     }
 
     /// The place of the trebuchet that looks at the stretch the tower is meant for.
@@ -675,7 +729,7 @@ impl Captain {
     /// Sends the tower once no engine can turn on it any more, and lets its bridge down when it is
     /// there: the stones clear its stretch while it rolls.
     fn lead(&mut self, siege: &Siege, engine: usize, tower: &crate::Tower) -> Option<Command> {
-        let helps = self.plan == Plan::All && !siege.is_out(0);
+        let helps = matches!(self.plan, Plan::All | Plan::Cover) && !siege.is_out(0);
         match tower.state() {
             EngineState::Camped => {
                 let waits = helps && siege.stones() > FOR_THE_WALL;
@@ -703,9 +757,9 @@ impl Captain {
     fn set_up(&self, siege: &Siege) -> Vec<Command> {
         let station = match self.plan {
             Plan::Stones(station) => station,
-            Plan::Ram | Plan::Tower => 0,
-            Plan::Both => side(siege, self.heeds),
-            Plan::All | Plan::Sweep => self.before_the_stretch(siege),
+            Plan::Ram | Plan::Tower | Plan::Press => 0,
+            Plan::Both | Plan::InTurn => side(siege, self.heeds),
+            Plan::All | Plan::Sweep | Plan::Cover => self.before_the_stretch(siege),
         };
         let mut commands = vec![Command::Adjust {
             engine: 0,
@@ -718,6 +772,10 @@ impl Captain {
         if station > 0 {
             commands.push(Command::Haul { station });
         }
+        // Whoever throws nothing leaves its people to the others.
+        if matches!(self.plan, Plan::Ram | Plan::Tower | Plan::Press) {
+            commands.push(Command::Withdraw { engine: 0 });
+        }
         // Out of the reach of most bows, where there are many.
         let (foot, heading) = (
             siege.scenario().stations[station].foot,
@@ -727,7 +785,9 @@ impl Captain {
             let at = foot - crate::math::forward(heading) * back;
             siege.garrison().archers_on(siege.people(), at)
         };
-        if self.heeds.archers && !matches!(self.plan, Plan::Ram | Plan::Tower) && bows(0.0) >= MANY
+        if self.heeds.archers
+            && !matches!(self.plan, Plan::Ram | Plan::Tower | Plan::Press)
+            && bows(0.0) >= MANY
         {
             commands.push(Command::Adjust {
                 engine: 0,

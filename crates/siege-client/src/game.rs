@@ -262,14 +262,8 @@ impl Game {
             }
             Button::Engine(engine) => self.choose(engine),
             Button::Withdraw => {
-                // The chosen engine, or else the ram: the trebuchet has nowhere to go back to.
-                let engine = match self.chosen() {
-                    Engine::Trebuchet(_) => self.siege.ram().map(|(engine, _)| engine),
-                    _ => Some(self.engine),
-                };
-                if let Some(engine) = engine {
-                    self.commands.push(Command::Withdraw { engine });
-                }
+                let engine = self.engine;
+                self.commands.push(Command::Withdraw { engine });
             }
             Button::Level(difficulty) => self.besiege(world, (self.seed(), difficulty)),
             Button::Side(by) => {
@@ -707,7 +701,9 @@ impl Game {
                 let muster = siege.besiegers().muster(siege.people(), engine);
                 serde_json::json!([muster.fit, muster.wounded, muster.whole])
             }).collect::<Vec<_>>(),
-            "reserves": siege.besiegers().reserves(),
+            "camp": siege.besiegers().resting(siege.people()),
+            "daylight": siege.daylight(),
+            "crossing": (0..siege.engines().len()).map(|e| siege.crossing(e)).collect::<Vec<_>>(),
             "arrows": siege.missiles().flying().len() + siege.missiles().spent().count(),
         })
         .to_string()

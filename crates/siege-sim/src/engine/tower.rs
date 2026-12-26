@@ -17,6 +17,7 @@ use crate::field::{BRIDGE, Event, Field, Hit, Pose, Role, TOWER};
 use crate::hash::{Hasher, unit};
 use crate::material::Material;
 use crate::math::{Vector, compose, pitch, turn, undone};
+use crate::moat::MARGIN;
 use crate::stretch::{FACE, Lands, PARAPET, PARAPET_HEIGHT, Prospect, Stance, Stretch};
 
 /// A tower's build. What the player turns is in its [`Setting`]s.
@@ -139,6 +140,8 @@ pub struct Tower {
     lost: Option<Loss>,
     hinge: Option<JointId>,
     cleared: u16,
+    /// It stands at water that nobody can roll over yet.
+    laying: bool,
     /// Ticks it has not moved close to the wall.
     stuck: u16,
     /// How far each wheel has rolled (metres), for whoever draws them.
@@ -177,6 +180,7 @@ impl Tower {
             lost: None,
             hinge: None,
             cleared: 0,
+            laying: false,
             stuck: 0,
             rolled: 0.0,
             spec,
@@ -273,6 +277,12 @@ impl Tower {
     #[must_use]
     pub fn is_clearing(&self) -> bool {
         matches!(self.stage, Stage::Clearing { .. })
+    }
+
+    /// Whether it waits at the water while its people lay a causeway.
+    #[must_use]
+    pub fn is_laying(&self) -> bool {
+        self.laying
     }
 
     /// How far before the wall it is, and how far out its camp is.
@@ -642,6 +652,7 @@ impl Tower {
     /// The crew's work before the field moves on by a tick.
     pub(super) fn before(&mut self, field: &mut Field, shift: Shift) {
         self.hands = shift.hands;
+        self.laying = false;
         if let Some(pose) = field.tower_pose() {
             let was = self.pose;
             let to = self.stretch().route.to;
@@ -654,7 +665,10 @@ impl Tower {
         match self.stage {
             Stage::Rolling { back } => {
                 let route = self.stretch().route.clone();
+                let edge = shift.water.filter(|_| !back);
+                let edge = edge.map(|water| water + HALF.1 + MARGIN);
                 let goal = if back { route.camp } else { DOCK };
+                let goal = goal.max(edge.unwrap_or(0.0));
                 let left = goal - self.far;
                 if let Some(id) = in_the_way(field, self.pose, (HALF.0 + 0.1, HALF.1 + 0.2), back)
                     && self.hands > 0.0
@@ -665,12 +679,17 @@ impl Tower {
                     self.push(field, 0.0);
                     return;
                 }
+                if edge.is_some() && left > -0.15 {
+                    self.laying = true;
+                    self.chock(field);
+                    return;
+                }
                 // Ahead is towards the wall.
                 let speed = (left.abs() * 0.9).max(0.12).min(self.pace());
                 self.push(field, if back { -speed } else { speed });
                 // Rubble at the wall's foot may keep it from the last bit of its way.
                 let still = field.velocity(TOWER).is_none_or(|v| v.length() < 0.05);
-                let near = !back && left.abs() < 1.5 && self.hands > 0.0;
+                let near = !back && edge.is_none() && left.abs() < 1.5 && self.hands > 0.0;
                 self.stuck = if near && still { self.stuck + 1 } else { 0 };
                 if left.abs() < 0.03 || self.stuck > STUCK {
                     self.stuck = 0;

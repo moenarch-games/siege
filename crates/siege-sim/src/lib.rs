@@ -18,6 +18,7 @@ mod hash;
 pub mod material;
 pub mod math;
 pub mod missile;
+pub mod moat;
 pub mod mound;
 pub mod parts;
 pub mod people;

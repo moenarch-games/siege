@@ -21,6 +21,7 @@ use crate::TICK;
 use crate::field::{Event, Field, Hit, Pose, RAM_BEAM, RAM_FRAME, Role};
 use crate::hash::Hasher;
 use crate::math::{Vector, compose, pitch, turn};
+use crate::moat::MARGIN;
 use crate::parts::Part;
 
 /// A ram's build. What the player turns is in its [`Setting`]s.
@@ -47,6 +48,8 @@ pub const APART: f32 = 0.3;
 const REACH: f32 = 0.12;
 /// Half the distance between the axles.
 pub const AXLES: f32 = 1.9;
+/// Half its length.
+const LONG: f32 = 2.8;
 
 /// The crew's push on the beam (N), and for how many ticks they keep it up.
 const HEAVE: f32 = 11_000.0;
@@ -136,6 +139,8 @@ pub struct Ram {
     timing: Timing,
     slings: Vec<JointId>,
     cleared: u16,
+    /// It stands at water that nobody can roll over yet.
+    laying: bool,
 }
 
 /// The beam's half extents.
@@ -169,6 +174,7 @@ impl Ram {
             timing: Timing::None,
             slings: Vec::new(),
             cleared: 0,
+            laying: false,
             spec,
         };
         field.ram_frame(ram.frame_pose());
@@ -263,6 +269,12 @@ impl Ram {
     #[must_use]
     pub fn is_clearing(&self) -> bool {
         matches!(self.stage, Stage::Clearing { .. })
+    }
+
+    /// Whether it waits at the water while its crew lays a causeway.
+    #[must_use]
+    pub fn is_laying(&self) -> bool {
+        self.laying
     }
 
     #[must_use]
@@ -445,11 +457,17 @@ impl Ram {
     /// Does the crew's work before the field moves on by a tick. `barrier` is how far before the
     /// gate's middle the next thing to strike is.
     pub(super) fn before(&mut self, field: &mut Field, shift: Shift) {
-        let Shift { barrier, hands, .. } = shift;
+        let Shift {
+            barrier,
+            hands,
+            water,
+            ..
+        } = shift;
         self.hands = hands;
+        self.laying = false;
         let post = barrier.map(|face| face + AHEAD + trunk().2 + REACH);
         match self.stage {
-            Stage::Rolling { back } => self.roll(field, post, back),
+            Stage::Rolling { back } => self.roll(field, post, back, water),
             Stage::Clearing { ticks, back } => {
                 self.follow(field, 0.0, DRAWING);
                 if hands <= 0.0 {
@@ -571,7 +589,7 @@ impl Ram {
         DRAWING * (self.hands * 1.6 / self.settings[TRUNK].value).min(1.2)
     }
 
-    fn roll(&mut self, field: &mut Field, post: Option<f32>, back: bool) {
+    fn roll(&mut self, field: &mut Field, post: Option<f32>, back: bool, water: Option<f32>) {
         if self.hands <= 0.0 {
             field.move_ram(self.frame_pose());
             self.follow(field, 0.0, 2.0);
@@ -580,9 +598,10 @@ impl Ram {
         let goal = if back {
             self.spec.route.camp
         } else {
-            post.unwrap_or(self.far)
+            let edge = water.map_or(0.0, |water| water + LONG + MARGIN);
+            post.unwrap_or(self.far).max(edge)
         };
-        if let Some(id) = in_the_way(field, self.frame_pose(), (1.45, 2.8), back) {
+        if let Some(id) = in_the_way(field, self.frame_pose(), (1.45, LONG), back) {
             self.cleared += 1;
             let ticks = self.spec.route.clear(field, id, self.far, self.cleared);
             self.stage = Stage::Clearing { ticks, back };
@@ -606,6 +625,8 @@ impl Ram {
             if back {
                 self.stage = Stage::Camp;
                 self.hang(field, 0.0);
+            } else if water.is_some() {
+                self.laying = true;
             } else {
                 self.draw();
             }

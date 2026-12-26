@@ -260,7 +260,8 @@ fn a_garrison_that_has_lost_its_people_gives_up() {
 #[test]
 fn a_siege_is_lost_with_the_last_of_the_crews() {
     let mut scenario = Scenario::castle(4, Difficulty::Hard);
-    scenario.reserves = 0;
+    // Enough for all three to be tried, and no more.
+    scenario.company = 16;
     scenario.garrison.archers = 60;
     scenario.garrison.reach = 200.0;
     scenario.garrison.spread = 1.0;

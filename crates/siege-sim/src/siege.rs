@@ -12,13 +12,14 @@ use crate::hash::Hasher;
 use crate::material::Material;
 use crate::math::Vector;
 use crate::missile::{Kind, Missiles, Struck};
+use crate::moat::{self, Causeways};
 use crate::mound::Mound;
 use crate::parts::Part;
 use crate::people::{People, Side};
 use crate::scenario::{EngineSpec, Scenario};
 use crate::storm::Storm;
 use crate::stretch::{PARAPET_HEIGHT, Prospect};
-use crate::structure::{Block, PassageKind, Place};
+use crate::structure::{Block, Frame, PassageKind, Place};
 
 /// What a player asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +146,7 @@ pub struct Siege {
     besiegers: Besiegers,
     missiles: Missiles,
     storm: Storm,
+    causeways: Causeways,
 }
 
 impl Siege {
@@ -237,7 +239,7 @@ impl Siege {
         let breaches = Reading::of(&field, &structure.passages).breaches();
         let mut people = People::default();
         let garrison = Garrison::new(&mut people, structure, &blocks, scenario.garrison);
-        let besiegers = Besiegers::new(&mut people, &engines, scenario.reserves);
+        let besiegers = Besiegers::new(&mut people, &engines, scenario.company);
         Self {
             stones: scenario.stones.saturating_sub(1),
             scenario,
@@ -263,6 +265,7 @@ impl Siege {
             besiegers,
             missiles: Missiles::default(),
             storm: Storm::default(),
+            causeways: Causeways::default(),
         }
     }
 
@@ -339,6 +342,48 @@ impl Siege {
             node.section == Some(stretch.section) && !node.lost && place(node.at).0.abs() < 1.0
         });
         Some(tower.prospect(top, walk))
+    }
+
+    /// The ways across the water that are laid or begun.
+    #[must_use]
+    pub fn causeways(&self) -> &Causeways {
+        &self.causeways
+    }
+
+    /// Where an engine that rolls is bound for: the foot of the gate or of a wall.
+    fn bound_for(&self, engine: usize) -> Option<Frame> {
+        match self.engines.get(engine)? {
+            Engine::Trebuchet(_) => None,
+            Engine::Ram(_) => self.gate.as_ref().map(|gate| gate.gate().frame),
+            Engine::Tower(tower) => {
+                let to = tower.stretch().route.to;
+                Some(to.moved(Vector(tower.aside(), 0.0, 0.0)))
+            }
+        }
+    }
+
+    /// How much of the way across the water before an engine's goal is there, 0 to 1; none if there
+    /// is no water before it.
+    #[must_use]
+    pub fn crossing(&self, engine: usize) -> Option<f32> {
+        let to = self.bound_for(engine)?;
+        let moat = self.scenario.structure.moat.as_ref()?;
+        let wet = moat.guards(to.origin);
+        wet.then(|| self.causeways.share(&self.field, to))
+    }
+
+    /// Seconds of daylight left; none where the day does not end.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn daylight(&self) -> Option<f32> {
+        let day = self.scenario.daylight?;
+        Some((f32::from(day) - self.tick as f32 * TICK).max(0.0))
+    }
+
+    /// Whether an engine can be put to work: it is, or the camp can send enough people to it.
+    #[must_use]
+    pub fn can_be_worked(&self, engine: usize) -> bool {
+        self.besiegers.can_man(&self.people, engine)
     }
 
     /// What closes the gate, if there is one.
@@ -521,6 +566,9 @@ impl Siege {
                     }
                 }
                 Command::Act { engine } if self.outcome == Outcome::Playing => {
+                    if !self.called(engine) {
+                        continue;
+                    }
                     let engine = self.engines.get_mut(engine);
                     if let Some(stone) = engine.and_then(|engine| engine.act(&mut self.field)) {
                         self.last_loosed = self.tick;
@@ -534,13 +582,33 @@ impl Siege {
                     }
                 }
                 Command::Withdraw { engine } => {
-                    if let Some(engine) = self.engines.get_mut(engine) {
-                        engine.withdraw();
+                    if let Some(kind) = self.engines.get_mut(engine) {
+                        kind.withdraw();
+                        if matches!(kind, Engine::Trebuchet(_)) {
+                            self.besiegers.stand_down(engine, true);
+                        }
                     }
                 }
                 Command::Haul { .. } | Command::Act { .. } => {}
             }
         }
+    }
+
+    /// Whether an engine has its people for its next piece of work. One that has none calls them
+    /// first, if the camp can send enough.
+    fn called(&mut self, engine: usize) -> bool {
+        let camped = self.engines.get(engine).map(Engine::state) == Some(EngineState::Camped);
+        if self.besiegers.is_stood_down(engine) {
+            if self.can_be_worked(engine) {
+                self.besiegers.stand_down(engine, false);
+            }
+            return false;
+        }
+        if camped {
+            return self.can_be_worked(engine);
+        }
+        self.besiegers.hands(&self.people, engine) > 0.0
+            || self.engines[engine].as_tower().is_some()
     }
 
     /// How far before the gate's middle the next thing for the ram to strike is.
@@ -563,15 +631,25 @@ impl Siege {
         let hands: Vec<f32> = (0..self.engines.len())
             .map(|engine| self.besiegers.hands(&self.people, engine))
             .collect();
+        let water: Vec<Option<f32>> = (0..self.engines.len())
+            .map(|engine| {
+                let to = self.bound_for(engine)?;
+                let moat = self.scenario.structure.moat.as_ref()?;
+                let bars = moat.guards(to.origin) && !self.causeways.is_laid(to);
+                bars.then_some(moat::FAR)
+            })
+            .collect();
         // The one that steps the field goes last: it takes the others' work with it.
         let mut stepped = false;
         for last in [false, true] {
-            for (engine, &hands) in self.engines.iter_mut().zip(&hands) {
+            let shares = hands.iter().zip(&water);
+            for (engine, (&hands, &water)) in self.engines.iter_mut().zip(shares) {
                 if engine.steps_the_field() == last {
                     let shift = Shift {
                         reload: self.stones > 0,
                         barrier,
                         hands,
+                        water,
                     };
                     engine.tick(&mut self.field, shift);
                     stepped |= last;
@@ -583,6 +661,14 @@ impl Siege {
         }
         if winding && self.engine().state() == EngineState::Ready {
             self.stones -= 1;
+        }
+        for (engine, &hands) in hands.iter().enumerate() {
+            if self.engines[engine].is_laying()
+                && hands > 0.0
+                && let Some(to) = self.bound_for(engine)
+            {
+                self.causeways.lay(&mut self.field, to, hands, self.tick);
+            }
         }
         let hits = self.field.drain_hits();
         for engine in &mut self.engines {
@@ -955,6 +1041,12 @@ impl Siege {
             let over = self.storm.on_the_wall(&self.people) >= crate::storm::HOLDERS;
             let by = if over { WonBy::Wall } else { WonBy::Surrender };
             self.outcome = Outcome::Won(by);
+        } else if self.daylight() == Some(0.0)
+            && self.held == 0
+            && self.storm.hold(&self.garrison, &self.people).0 <= 0.0
+        {
+            // Those who hold a way in or a wall when it grows dark still have their moment.
+            self.outcome = Outcome::Lost;
         } else if spent
             && self.held == 0
             && waited > LAST_LOOK
@@ -1004,6 +1096,7 @@ impl Siege {
         self.besiegers.hash_into(&mut hasher);
         self.missiles.hash_into(&mut hasher);
         self.storm.hash_into(&mut hasher);
+        self.causeways.hash_into(&mut hasher);
         hasher.finish()
     }
 }

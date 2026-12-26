@@ -11,6 +11,7 @@ use crate::garrison::GarrisonSpec;
 use crate::hash::unit;
 use crate::material::Material;
 use crate::math::{Vector, turn};
+use crate::moat::Moat;
 use crate::mound::Mound;
 use crate::structure::{
     Blueprint, Courses, Frame, GAP, GATE_UNITS, PassageKind, Ring, Top, UNIT, hall_extents, side,
@@ -97,8 +98,10 @@ pub struct Castle {
     pub difficulty: Difficulty,
     /// The stones its besieger gets.
     pub stones: u16,
-    /// How many besiegers wait to take the place of the fallen.
-    pub reserves: u16,
+    /// How many besiegers there are, for all engines together.
+    pub company: u16,
+    /// How long the day lasts (seconds).
+    pub daylight: u16,
     /// Who holds it.
     pub garrison: GarrisonSpec,
     /// How much the gate bears, beside an ordinary one.
@@ -183,7 +186,9 @@ struct Plan {
     inner: Inner,
     inner_courses: u16,
     mound: f32,
-    portcullis: bool,
+    /// Drawn, and whether that is few enough for one: 0 to 1 against the difficulty's share.
+    portcullis: f32,
+    grated: bool,
 }
 
 impl Plan {
@@ -252,8 +257,9 @@ impl Plan {
                 Inner::Keep(draw.between(4, 5))
             },
             inner_courses: height + draw.between(2, 3),
-            mound: draw.pick(&[0.0, 1.2, 2.0, 3.0]),
-            portcullis: false,
+            mound: draw.pick(&[0.0, 0.0, 1.2, 2.0, 3.0]),
+            portcullis: draw.next(),
+            grated: false,
         }
     }
 
@@ -273,6 +279,12 @@ impl Plan {
                 *courses = by(*courses);
             }
         };
+        self.grated = self.portcullis
+            < match difficulty {
+                Difficulty::Easy => 0.0,
+                Difficulty::Normal => 0.35,
+                Difficulty::Hard => 0.65,
+            };
         match difficulty {
             Difficulty::Easy => {
                 for stone in [&mut self.style.walls, &mut self.style.towers] {
@@ -299,8 +311,9 @@ impl Plan {
                 if self.wall_courses < 10 {
                     courses(&mut self, |courses| courses + 1);
                 }
-                self.mound = (self.mound + 1.0).min(3.0);
-                self.portcullis = true;
+                if self.mound > 0.0 {
+                    self.mound = (self.mound + 1.0).min(3.0);
+                }
             }
         }
         self
@@ -409,7 +422,7 @@ impl Plan {
         let bay = f32::from(GATE_UNITS) * UNIT / 2.0;
         let flank = side(FLANK) / 2.0;
         let wing = f32::from(self.wings) * UNIT / 2.0;
-        it.gate_bay(frame, self.style.towers, self.wall_courses, self.portcullis);
+        it.gate_bay(frame, self.style.towers, self.wall_courses, self.grated);
         for side in [-1.0, 1.0] {
             // The towers stand forward, so the gate lies back between them.
             let tower = Vector(side * (bay + GAP + flank), 0.0, UNIT);
@@ -521,12 +534,29 @@ impl Castle {
                 run: plan.mound * 2.4,
                 outline: widened(&corners, &margins),
             });
+        } else {
+            // What has no hill has water, before some of its sides.
+            let share = match difficulty {
+                Difficulty::Easy => 0.35,
+                Difficulty::Normal => 0.55,
+                Difficulty::Hard => 0.7,
+            };
+            let sides: Vec<bool> = (0..corners.len())
+                .map(|side| unit(u64::from(seed) ^ 0x3a7e_4d17, side as u64) < share)
+                .collect();
+            if sides.contains(&true) {
+                structure.moat = Some(Moat {
+                    outline: corners.clone(),
+                    sides,
+                });
+            }
         }
         let stations = stations(&structure);
-        let (stones, reserves, gate_toughness) = match difficulty {
-            Difficulty::Easy => (stones(&plan) + 2, 8, 0.85),
-            Difficulty::Normal => (stones(&plan), 5, 1.0),
-            Difficulty::Hard => (stones(&plan).saturating_sub(1), 4, 1.2),
+        // What is brought along is the same whatever stands there: the castle decides what it does.
+        let (stones, company, daylight, gate_toughness) = match difficulty {
+            Difficulty::Easy => (9, 26, 600, 0.85),
+            Difficulty::Normal => (8, 22, 420, 1.0),
+            Difficulty::Hard => (8, 20, 360, 1.2),
         };
         Self {
             seed,
@@ -537,7 +567,8 @@ impl Castle {
             stations,
             difficulty,
             stones,
-            reserves,
+            company,
+            daylight,
             gate_toughness,
         }
     }
@@ -585,15 +616,6 @@ fn stations(structure: &Blueprint) -> Vec<Station> {
         });
     }
     stations
-}
-
-/// The stones a plan's besieger gets.
-fn stones(plan: &Plan) -> u16 {
-    let toughness = plan.style.walls.properties().toughness / 4500.0;
-    let wall = f32::from(plan.wall_courses) * toughness;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let stones = (4.0 + 0.6 * wall).round() as u16;
-    stones
 }
 
 /// A castle's name.
