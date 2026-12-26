@@ -1,12 +1,14 @@
 //! Marks on the ground that say what cannot be seen: how far the garrison's bows reach, and where
-//! an engine on a tower is about to shoot.
+//! an engine on a tower is about to shoot, and which way a siege tower would take.
 
 use super::crowd::Things;
 use super::vec3;
 use crate::kit::Kit;
 use render_engine::glam::{Mat4, Quat, Vec3};
-use render_engine::world::World;
-use siege_sim::{Outcome, Siege, Vector};
+use render_engine::world::{MaterialId, World};
+use siege_sim::engine::tower::{DOCK, HALF, PLANK};
+use siege_sim::stretch::PARAPET_HEIGHT;
+use siege_sim::{EngineState, Lands, Outcome, Siege, Stance, Tower, Vector};
 use std::f32::consts::TAU;
 
 /// The line is looked for in so many directions, as far as this, and anew after so many ticks.
@@ -30,7 +32,14 @@ impl Marks {
         self.drawn = None;
     }
 
-    pub fn show(&mut self, world: &mut World, kit: &Kit, siege: &Siege, reach: bool) {
+    pub fn show(
+        &mut self,
+        world: &mut World,
+        kit: &Kit,
+        siege: &Siege,
+        reach: bool,
+        chosen: Option<usize>,
+    ) {
         self.things.begin();
         let playing = siege.outcome() == Outcome::Playing;
         if reach && playing && !siege.garrison().has_yielded() {
@@ -46,6 +55,13 @@ impl Marks {
                 }
             }
         }
+        if let Some((number, tower)) = siege.tower()
+            && playing
+            && chosen == Some(number)
+            && matches!(tower.state(), EngineState::Camped | EngineState::Rolling)
+        {
+            self.way(world, kit, siege, tower);
+        }
         for target in siege.garrison().throwers().iter().filter_map(|t| t.target) {
             let at = on_ground(siege, target.0, target.2);
             let edge = |i: usize| {
@@ -60,7 +76,54 @@ impl Marks {
         self.things.end(world);
     }
 
+    /// The tower's way up to the wall and where its bridge would lie: red where that is no good.
+    fn way(&mut self, world: &mut World, kit: &Kit, siege: &Siege, tower: &Tower) {
+        let stretch = tower.stretch();
+        let good = siege.prospect().is_some_and(|prospect| {
+            prospect.lands == Lands::Well && prospect.footing != Stance::Tips
+        });
+        let material = if good {
+            kit.plain().traces[0]
+        } else {
+            kit.plain().danger
+        };
+        let mut far = tower.way().0;
+        while far > DOCK + 1.0 {
+            for side in [-HALF.0, HALF.0] {
+                let ends = [far, far - 1.6].map(|far| {
+                    vec3(stretch.route.ground(tower.aside() + side, far)) + Vec3::Y * 0.12
+                });
+                self.line(world, kit, material, ends, 0.07);
+            }
+            far -= 3.0;
+        }
+        // Over the battlements, on the walk.
+        let place = |x: f32, z: f32| {
+            let up = stretch.walk + if z > 0.3 { PARAPET_HEIGHT } else { 0.0 };
+            vec3(stretch.route.to.at(Vector(tower.aside() + x, up + 0.08, z)))
+        };
+        let (wide, corners) = (
+            PLANK.0,
+            [(-1.0, 0.7), (-1.0, -0.4), (1.0, -0.4), (1.0, 0.7)],
+        );
+        for i in 0..4 {
+            let ends = [corners[i], corners[(i + 1) % 4]].map(|(x, z)| place(x * wide, z));
+            self.line(world, kit, material, ends, 0.07);
+        }
+    }
+
     fn stroke(&mut self, world: &mut World, kit: &Kit, a: Vec3, b: Vec3, radius: f32) {
+        self.line(world, kit, kit.plain().danger, [a, b], radius);
+    }
+
+    fn line(
+        &mut self,
+        world: &mut World,
+        kit: &Kit,
+        material: MaterialId,
+        [a, b]: [Vec3; 2],
+        radius: f32,
+    ) {
         let along = b - a;
         let long = along.length().max(1e-3);
         let place = Mat4::from_scale_rotation_translation(
@@ -68,7 +131,7 @@ impl Marks {
             Quat::from_rotation_arc(Vec3::Y, along / long),
             a,
         );
-        let what = (kit.rope(), kit.plain().danger);
+        let what = (kit.rope(), material);
         self.things.mesh(world, what, place, false);
     }
 }

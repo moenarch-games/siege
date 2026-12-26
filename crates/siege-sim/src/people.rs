@@ -40,6 +40,8 @@ pub enum Trade {
     Gunner,
     /// Works a siege engine.
     Crew,
+    /// Goes over the bridge of a siege tower first.
+    Stormer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -72,6 +74,12 @@ pub enum Doing {
     Push,
     /// Swinging the ram's beam.
     Heave,
+    /// On the ladders of a siege tower.
+    Climb,
+    /// Over its bridge.
+    Cross,
+    /// Hand to hand.
+    Fight,
     /// Knocked down, and getting up again.
     Reel,
     Fall,

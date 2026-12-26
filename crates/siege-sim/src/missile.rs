@@ -1,5 +1,5 @@
 //! Arrows and bolts: points that fly under gravity, too many and too light for physics bodies.
-//! What stops them is geometry: covers (mantlets, the ram's roof and hides), people and the
+//! What stops them is geometry: covers (mantlets, a ram's roof, a tower's boards), people and the
 //! ground. Nothing decides whether one hits but where it flies and who stands there.
 
 use std::collections::VecDeque;
@@ -21,15 +21,32 @@ pub enum Kind {
     Arrow,
     /// From the engine on a tower: it goes through people and breaks what it hits.
     Bolt,
+    /// An arrow with burning tow behind its head.
+    Fire,
+    /// A pot of burning pitch, thrown by hand.
+    Pot,
 }
 
 impl Kind {
+    /// Whether it sets timber alight, and how much of it (a tower burns down at 1).
+    #[must_use]
+    pub const fn heat(self) -> f32 {
+        match self {
+            Self::Arrow | Self::Bolt => 0.0,
+            Self::Fire => 0.055,
+            Self::Pot => 0.16,
+        }
+    }
+
     /// How fast it leaves (m/s).
     #[must_use]
     pub const fn speed(self) -> f32 {
         match self {
             Self::Arrow => 42.0,
             Self::Bolt => 58.0,
+            // The tow is heavy.
+            Self::Fire => 38.0,
+            Self::Pot => 11.0,
         }
     }
 }

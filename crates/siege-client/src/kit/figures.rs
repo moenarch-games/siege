@@ -11,10 +11,7 @@ use render_engine::world::World;
 use serde_json::Value;
 use std::collections::HashMap;
 
-const KEYS: &str = "siege-garrison.";
 const PIN: &str = include_str!("../../../../assets/siege-garrison.pin.json");
-/// Whose clips are everybody's: all have the same limbs and movements.
-const MOVES: &str = "person.archer";
 /// A clip is kept as so many poses, and one that loops ends as it begins.
 const POSES: u8 = 24;
 
@@ -65,9 +62,8 @@ impl Figures {
                     .ok_or(format!("an asset has no {name}"))
             };
             let (key, path) = (text("key")?, text("path")?);
-            let name = key
-                .strip_prefix(KEYS)
-                .ok_or(format!("not a piece: {key}"))?;
+            // The kit's own name, and then the piece's.
+            let (_, name) = key.split_once('.').ok_or(format!("not a piece: {key}"))?;
             let level = usize::from(text("variant")? != "default");
             let error = |error: String| format!("{key}: {error}");
             let gltf = gltf::Gltf::from_slice_without_validation(file(&files, path)?)
@@ -75,7 +71,8 @@ impl Figures {
             let buffers = buffers_of(&files, path, &gltf).map_err(error)?;
             let parts = parts(&gltf, &buffers).map_err(error)?;
             pieces.entry(name.to_owned()).or_default()[level] = parts;
-            if name == MOVES && level == 0 {
+            // One figure's clips are everybody's: all have the same limbs and movements.
+            if name.starts_with("person.") && level == 0 && clips.is_empty() {
                 clips = movements(&gltf, &buffers).map_err(error)?;
             }
             if images.is_none() {

@@ -1,15 +1,19 @@
 //! Siege engines. An [`Engine`] is one kind of thing to the rest of the simulation: it stands
 //! somewhere, has [`Setting`]s the player turns, does its next piece of work when told to and
-//! gets ready again. A [`Trebuchet`] throws from its station; a [`Ram`] goes up to the gate. A
-//! siege tower is another variant with other settings, on a route like the ram's.
+//! gets ready again. A [`Trebuchet`] throws from its station; a [`Ram`] goes up to the gate and a
+//! [`Tower`] to a wall, each by a [`Route`].
 
 pub mod ram;
+pub mod route;
+pub mod tower;
 mod trebuchet;
 
 use crate::field::{Field, Hit, PieceId, boulder_radius};
 use crate::hash::Hasher;
 use crate::math::Vector;
-pub use ram::{GOOD_HEAVE, MOST_STEP, Ram, RamSpec, Route, Timing};
+pub use ram::{GOOD_HEAVE, MOST_STEP, Ram, RamSpec, Timing};
+pub use route::Route;
+pub use tower::{Loss, Tower, TowerSpec};
 pub use trebuchet::{Trebuchet, TrebuchetSpec};
 
 /// One thing the player can adjust, with the range and the step the engine allows.
@@ -52,6 +56,8 @@ pub enum EngineState {
     Rolling,
     /// Being set up where it was moved to.
     Moving,
+    /// A tower's bridge is down.
+    Bridged,
     /// Broken down.
     Wrecked,
 }
@@ -72,6 +78,7 @@ pub(crate) struct Shift {
 pub enum Engine {
     Trebuchet(Trebuchet),
     Ram(Ram),
+    Tower(Tower),
 }
 
 impl Engine {
@@ -81,6 +88,7 @@ impl Engine {
         match self {
             Self::Trebuchet(_) => "Trebuchet",
             Self::Ram(_) => "Ram",
+            Self::Tower(_) => "Tower",
         }
     }
 
@@ -88,7 +96,15 @@ impl Engine {
     pub fn as_ram(&self) -> Option<&Ram> {
         match self {
             Self::Ram(ram) => Some(ram),
-            Self::Trebuchet(_) => None,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_tower(&self) -> Option<&Tower> {
+        match self {
+            Self::Tower(tower) => Some(tower),
+            _ => None,
         }
     }
 
@@ -97,6 +113,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => engine.settings(),
             Self::Ram(engine) => engine.settings(),
+            Self::Tower(engine) => engine.settings(),
         }
     }
 
@@ -105,6 +122,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => engine.state(),
             Self::Ram(engine) => engine.state(),
+            Self::Tower(engine) => engine.state(),
         }
     }
 
@@ -119,6 +137,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => engine.adjust(field, index, steps),
             Self::Ram(engine) => engine.adjust(field, index, steps),
+            Self::Tower(engine) => engine.adjust(field, index, steps),
         }
     }
 
@@ -126,7 +145,7 @@ impl Engine {
     pub(crate) fn haul(&mut self, field: &mut Field, foot: Vector, towards: f32) -> bool {
         match self {
             Self::Trebuchet(engine) => engine.haul(field, foot, towards),
-            Self::Ram(_) => false,
+            _ => false,
         }
     }
 
@@ -138,6 +157,10 @@ impl Engine {
                 engine.act(field);
                 None
             }
+            Self::Tower(engine) => {
+                engine.act(field);
+                None
+            }
         }
     }
 
@@ -146,6 +169,7 @@ impl Engine {
         match self {
             Self::Trebuchet(_) => {}
             Self::Ram(engine) => engine.withdraw(),
+            Self::Tower(engine) => engine.withdraw(),
         }
     }
 
@@ -159,6 +183,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => engine.tick(field, shift),
             Self::Ram(engine) => engine.before(field, shift),
+            Self::Tower(engine) => engine.before(field, shift),
         }
     }
 
@@ -167,6 +192,7 @@ impl Engine {
         match self {
             Self::Trebuchet(_) => {}
             Self::Ram(engine) => engine.after(field, hits),
+            Self::Tower(engine) => engine.after(field, hits),
         }
     }
 
@@ -175,7 +201,7 @@ impl Engine {
     pub fn loaded(&self) -> Option<PieceId> {
         match self {
             Self::Trebuchet(engine) => engine.stone(),
-            Self::Ram(_) => None,
+            _ => None,
         }
     }
 
@@ -184,7 +210,7 @@ impl Engine {
     pub fn stone_radius(&self) -> f32 {
         match self {
             Self::Trebuchet(engine) => boulder_radius(engine.spec().stone_mass),
-            Self::Ram(_) => 0.0,
+            _ => 0.0,
         }
     }
 
@@ -194,6 +220,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => (engine.foot(), engine.heading()),
             Self::Ram(engine) => engine.stand(),
+            Self::Tower(engine) => engine.stand(),
         }
     }
 
@@ -204,6 +231,7 @@ impl Engine {
         match self {
             Self::Trebuchet(engine) => engine.hash_into(hasher),
             Self::Ram(engine) => engine.hash_into(hasher),
+            Self::Tower(engine) => engine.hash_into(hasher),
         }
     }
 }

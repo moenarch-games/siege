@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use physics_engine::BodyId;
 use physics_engine::CollisionLayers3d;
 use physics_engine::approximate::{
-    Body, CompoundChild, Config, ContactGeneration, DistanceJoint, JointId, Motor,
+    Body, CombineRule, CompoundChild, Config, ContactGeneration, DistanceJoint, JointId, Motor,
     PreparedCompound, RevoluteJoint, Shape, World,
 };
 
@@ -32,7 +32,10 @@ pub const RAM_FRAME: PieceId = PieceId(4);
 pub const RAM_BEAM: PieceId = PieceId(5);
 /// The keys of the ram's frame after its first box: a body moved by hand has one shape
 /// (physics-engine#663: its compounds are dynamic only), so each box is a body of its own.
-const FRAME_KEYS: std::ops::Range<u32> = 6..FIRST_FREE;
+const FRAME_KEYS: std::ops::Range<u32> = 6..14;
+/// A siege tower, one body however many timbers it has, and its bridge.
+pub const TOWER: PieceId = PieceId(14);
+pub const BRIDGE: PieceId = PieceId(15);
 /// The first number given to blocks, boulders and rubble.
 const FIRST_FREE: u32 = 16;
 /// The ground's key, below every piece's.
@@ -58,6 +61,8 @@ pub enum Role {
     Person,
     /// An engine of the defenders that has lost its place.
     Wreck,
+    /// A siege tower or its bridge: it stands and falls on the field like anything else.
+    Tower,
 }
 
 /// A piece's shape, about its pose.
@@ -69,6 +74,8 @@ pub enum Form {
     Ball(f32),
     /// The boxes of a part that has several, its pose at the part's foot.
     Boxes(Part),
+    /// A siege tower, its pose at its foot: [`crate::engine::Tower`] says what it consists of.
+    Tower,
 }
 
 /// Where a piece is.
@@ -175,6 +182,8 @@ pub struct Field {
     hits: Vec<Hit>,
     /// The ram's frame, box by box; its piece's body is the first.
     frame: Vec<BodyId>,
+    /// The siege tower as it was last put together.
+    tower: Option<PreparedCompound>,
     /// What moved fast in the last step.
     pub(crate) movers: Vec<Mover>,
     /// The blows of boulders on the castle since they were last asked for.
@@ -196,7 +205,7 @@ const SWAY_DAMPING: f32 = 0.2;
 impl Piece {
     /// Whether nobody waits for it to come to rest: engines are worked, and fixed pieces never move.
     fn settled_by_itself(&self) -> bool {
-        matches!(self.role, Role::Engine | Role::Person) || self.fixed
+        matches!(self.role, Role::Engine | Role::Person | Role::Tower) || self.fixed
     }
 
     #[must_use]
@@ -238,6 +247,7 @@ impl Field {
             events: Vec::new(),
             hits: Vec::new(),
             frame: Vec::new(),
+            tower: None,
             movers: Vec::new(),
             blows: Vec::new(),
             stirred: false,
@@ -275,6 +285,10 @@ impl Field {
                 let first = body.orientation.rotate(part.spec().boxes[0].centre);
                 (body.position - first, body.orientation)
             }
+            Form::Tower => self
+                .tower
+                .as_ref()?
+                .origin_pose(body.position, body.orientation),
             Form::Boxes(part) => self
                 .compound(part, piece.material)?
                 .origin_pose(body.position, body.orientation),
@@ -499,6 +513,131 @@ impl Field {
         }
     }
 
+    /// Stands a siege tower of `parts` at `pose` in place of the one there is.
+    pub(crate) fn raise_tower(
+        &mut self,
+        parts: &[CompoundChild],
+        pose: Pose,
+        (velocity, spin): (Vector, Vector),
+        friction: f32,
+    ) {
+        self.remove(TOWER);
+        let compound = PreparedCompound::new(parts).expect("a tower's timbers are valid");
+        let (position, orientation) = compound.body_pose(pose.position, pose.orientation);
+        let shape = Shape::Compound(compound.shape());
+        let mut body = Body::keyed(u64::from(TOWER.0), shape, position, compound.mass());
+        body.orientation = orientation;
+        (body.velocity, body.angular_velocity) = (velocity, spin);
+        body.layers = FIELD_LAYER;
+        body.friction = friction;
+        // Its wheels roll: what holds them is up to its crew.
+        body.friction_combine = CombineRule::Min;
+        // Timber creaks and gives.
+        body.angular_damping = 0.25;
+        let body = self.world.add_compound(&compound, body);
+        let body = body.expect("a tower's body is valid");
+        self.tower = Some(compound);
+        self.pieces.insert(
+            TOWER,
+            Piece {
+                role: Role::Tower,
+                form: Form::Tower,
+                material: Material::Timber,
+                part: None,
+                body,
+                strength: None,
+                whole: None,
+                before: velocity,
+                fixed: false,
+            },
+        );
+    }
+
+    /// Where the siege tower's foot is.
+    pub(crate) fn tower_pose(&self) -> Option<Pose> {
+        self.pose(TOWER)
+    }
+
+    /// The siege tower's mass, its velocity and spin, and the middle of its weight.
+    pub(crate) fn tower_motion(&self) -> Option<(f32, Vector, Vector, Vector)> {
+        let body = self.body(TOWER)?;
+        Some((
+            body.mass,
+            body.velocity,
+            body.angular_velocity,
+            body.position,
+        ))
+    }
+
+    /// Puts the tower together anew from `parts` as it moves, without its bridge, and hinges the
+    /// bridge of `half` extents upright at the point `hinge`, given a push to come down.
+    pub(crate) fn lower_bridge(
+        &mut self,
+        parts: &[CompoundChild],
+        pose: Pose,
+        hinge: Vector,
+        half: Vector,
+        mass: f32,
+    ) -> JointId {
+        let moves = self.tower_motion();
+        let moves = moves.map_or((Vector::ZERO, Vector::ZERO), |(_, v, spin, _)| (v, spin));
+        self.raise_tower(parts, pose, moves, 0.03);
+        self.remove(BRIDGE);
+        let up = pose.orientation.rotate(Vector::Y);
+        let orientation = compose(
+            pose.orientation,
+            crate::math::pitch(-std::f32::consts::FRAC_PI_2),
+        );
+        let mut body = Body::new(Shape::Box(half), hinge + up * half.2, mass);
+        body.orientation = orientation;
+        // Let down on ropes, not dropped.
+        body.angular_damping = 1.1;
+        let across = pose.orientation.rotate(Vector::X);
+        body.angular_velocity = across * 0.5;
+        body.velocity = body.angular_velocity.cross(up * half.2);
+        let form = Form::Box(half);
+        self.insert(BRIDGE, Role::Tower, form, Material::Timber, None, body);
+        let tower = self.tower.as_ref().expect("raised above");
+        let local = undone(pose.orientation).rotate(hinge - pose.position);
+        let axis = tower.body_direction(Vector::X);
+        let mut joint = RevoluteJoint::new(
+            self.pieces[&TOWER].body,
+            self.pieces[&BRIDGE].body,
+            Vector::X,
+        );
+        joint.anchor_a = tower.body_point(local);
+        joint.anchor_b = Vector(0.0, 0.0, -half.2);
+        joint.axis_a = axis;
+        joint.reference_a = tower.body_direction(Vector::Z);
+        joint.reference_b = Vector::Z;
+        self.world
+            .add_revolute_joint(joint)
+            .expect("a bridge is hinged to its tower")
+    }
+
+    /// Nobody holds the tower's wheels any more: it falls the way it leans, its bridge loose.
+    pub(crate) fn topple_tower(&mut self, parts: &[CompoundChild], pose: Pose) {
+        let Some((_, velocity, spin, _)) = self.tower_motion() else {
+            return;
+        };
+        self.raise_tower(parts, pose, (velocity, spin), 0.6);
+    }
+
+    /// A loose timber of a broken engine.
+    pub(crate) fn timbers(&mut self, half: Vector, pose: Pose, velocity: Vector) {
+        let id = self.add_box(Role::Rubble, Material::Timber, half, pose);
+        self.send(id, velocity);
+    }
+
+    /// Pushes a piece at a point of the field (N·s).
+    pub(crate) fn push_at(&mut self, id: PieceId, impulse: Vector, at: Vector) {
+        if let Some(piece) = self.pieces.get(&id) {
+            self.world
+                .apply_impulse(piece.body, impulse, at)
+                .expect("what is pushed can move");
+        }
+    }
+
     /// Hangs a beam of `mass` at `pose`.
     pub(crate) fn ram_beam(&mut self, half: Vector, mass: f32, pose: Pose) {
         self.remove(RAM_BEAM);
@@ -551,7 +690,7 @@ impl Field {
         let shape = match piece.form {
             Form::Box(half) => Shape::Box(half),
             Form::Ball(radius) => Shape::Sphere(radius),
-            Form::Boxes(_) => return self.remove(id),
+            Form::Boxes(_) | Form::Tower => return self.remove(id),
         };
         self.remove(id);
         let mut body = Body::new(shape, position, mass);
@@ -931,6 +1070,7 @@ impl Field {
                     Form::Ball(radius) => radius,
                     Form::Box(half) => half.length() * 0.7,
                     Form::Boxes(_) => 1.0,
+                    Form::Tower => 2.0,
                 };
                 self.movers.push(Mover {
                     id,
@@ -978,6 +1118,21 @@ impl Field {
             }
             let before = sides.map(|id| id.map_or(Vector::ZERO, |id| self.pieces[&id].before));
             let closing = (before[0] - before[1]).dot(contact.normal);
+            // What strikes a siege tower also counts for the tower.
+            if closing > SOFT_SPEED
+                && let [Some(a), Some(b)] = sides
+            {
+                for (on, by) in [(a, b), (b, a)] {
+                    if on == TOWER && by != BRIDGE {
+                        self.hits.push(Hit {
+                            on,
+                            by: Some((by, self.pieces[&by].role)),
+                            at: contact.point,
+                            impulse: contact.normal_impulse,
+                        });
+                    }
+                }
+            }
             if closing < STRIKING_SPEED {
                 continue;
             }

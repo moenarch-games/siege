@@ -12,6 +12,8 @@ pub enum Task {
     Post,
     /// Dropping stones over the gate.
     Rocks,
+    /// Holding a stretch of wall against those who come over it from a siege tower.
+    Defend,
     /// Working the engine numbered so.
     Serve(usize),
     /// At the work numbered so.

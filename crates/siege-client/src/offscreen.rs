@@ -25,6 +25,8 @@ pub struct Args {
     pub difficulty: Difficulty,
     /// How the ram's crew works, if by itself ([`Script::man_the_ram`]).
     ram: Option<String>,
+    /// How the siege tower is set up, and that it goes at once ([`Script::send_the_tower`]).
+    tower: Option<String>,
     /// How the gunner of the checks goes about it, if it plays ([`Script::plan`]).
     plan: Option<String>,
     /// How many mantlets stand before the trebuchet, and how many metres it stands back.
@@ -41,7 +43,7 @@ pub struct Args {
 
 const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
     [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--ram DRAW:TRUNK:STRIKE[:HEAVE]] \
-    [--plan both|ram|stones] [--mantlets N] [--back METRES] [--side N] [--engine N] \
+    [--tower STRETCH:ASIDE:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|all] [--mantlets N] [--back METRES] [--side N] [--engine N] \
     [--look YAW:PITCH:DISTANCE:X:Y:Z] \
     [--panels on|off] [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
@@ -57,6 +59,7 @@ impl Args {
                     parsed.difficulty = Difficulty::named(&value).ok_or(USAGE)?;
                 }
                 "--ram" => parsed.ram = Some(value),
+                "--tower" => parsed.tower = Some(value),
                 "--plan" => parsed.plan = Some(value),
                 "--mantlets" => parsed.shelter[0] = Some(number()?),
                 "--back" => parsed.shelter[1] = Some(number()?),
@@ -83,6 +86,9 @@ impl Args {
         }
         if let Some(crew) = &parsed.ram {
             parsed.shots.man_the_ram(crew)?;
+        }
+        if let Some(tower) = &parsed.tower {
+            parsed.shots.send_the_tower(tower)?;
         }
         if let Some(plan) = &parsed.plan {
             parsed.shots.plan(plan)?;

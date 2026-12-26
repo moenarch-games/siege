@@ -2,11 +2,11 @@
 
 use crate::TICK;
 use crate::breach::{Breach, Reading};
-use crate::crew::{self, Besiegers, RAM_COVER};
-use crate::engine::{Engine, EngineState, Ram, Shift, Trebuchet};
+use crate::crew::{self, Besiegers, RAM_COVER, TOWER_COVER};
+use crate::engine::{Engine, EngineState, Loss, Ram, Shift, Tower, Trebuchet};
 use crate::field::{Event, Field, PieceId, RAM_BEAM, Role};
 use crate::garrison::works::{self, Mending};
-use crate::garrison::{Garrison, GateSeen, Sight};
+use crate::garrison::{Garrison, GateSeen, Sight, TowerSeen};
 use crate::gate::{Blow, Gateway};
 use crate::hash::Hasher;
 use crate::material::Material;
@@ -16,6 +16,8 @@ use crate::mound::Mound;
 use crate::parts::Part;
 use crate::people::{People, Side};
 use crate::scenario::{EngineSpec, Scenario};
+use crate::storm::Storm;
+use crate::stretch::{PARAPET_HEIGHT, Prospect};
 use crate::structure::{Block, PassageKind, Place};
 
 /// What a player asks for.
@@ -30,7 +32,8 @@ pub enum Command {
     /// Haul the loaded trebuchet to a station of the scenario.
     Haul { station: usize },
     /// Have an engine do its next piece of work: a trebuchet throws; a ram rolls up to the gate,
-    /// lets its beam go, and while it swings heaves.
+    /// lets its beam go, and while it swings heaves; a siege tower goes up to its wall and lets its
+    /// bridge down.
     Act { engine: usize },
     /// Take an engine back from the walls.
     Withdraw { engine: usize },
@@ -45,6 +48,8 @@ pub enum WonBy {
     Standard,
     /// The garrison gave up.
     Surrender,
+    /// A stretch of wall was held by those who came over it.
+    Wall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +80,8 @@ const READING: u64 = 15;
 const READINGS_HELD: u32 = 4;
 /// The standard counts as fallen when it leans past this: its up axis' height.
 const STANDARD_UPRIGHT: f32 = 0.7;
+/// Nor does it fly where it landed on its foot, this far below its place (metres).
+const STANDARD_SINKS: f32 = 2.0;
 /// Ticks after the last stone or blow before the siege can be lost, and at the latest is.
 const LAST_LOOK: u64 = 300;
 const LAST_WAIT: u64 = 1500;
@@ -137,6 +144,7 @@ pub struct Siege {
     garrison: Garrison,
     besiegers: Besiegers,
     missiles: Missiles,
+    storm: Storm,
 }
 
 impl Siege {
@@ -223,6 +231,7 @@ impl Siege {
                     station.towards,
                 )),
                 EngineSpec::Ram(spec) => Engine::Ram(Ram::new(&mut field, spec.clone())),
+                EngineSpec::Tower(spec) => Engine::Tower(Tower::new(&mut field, spec.clone())),
             })
             .collect();
         let breaches = Reading::of(&field, &structure.passages).breaches();
@@ -253,6 +262,7 @@ impl Siege {
             garrison,
             besiegers,
             missiles: Missiles::default(),
+            storm: Storm::default(),
         }
     }
 
@@ -287,6 +297,50 @@ impl Siege {
             .next()
     }
 
+    /// The siege tower and its number, if the besiegers have one.
+    #[must_use]
+    pub fn tower(&self) -> Option<(usize, &Tower)> {
+        let numbered = self.engines.iter().enumerate();
+        numbered
+            .filter_map(|(index, engine)| Some((index, engine.as_tower()?)))
+            .next()
+    }
+
+    /// What happens over the wall.
+    #[must_use]
+    pub fn storm(&self) -> &Storm {
+        &self.storm
+    }
+
+    /// How it would go with the siege tower as it is set, on the wall as it stands now.
+    #[must_use]
+    pub fn prospect(&self) -> Option<Prospect> {
+        let (_, tower) = self.tower()?;
+        let stretch = tower.stretch();
+        let to = stretch.route.to;
+        let back = crate::math::turn(-to.yaw);
+        let place = |at: Vector| back.rotate(at - to.origin) - Vector(tower.aside(), 0.0, 0.0);
+        // What stands under the bridge: battlements still in their places, or the bare walk.
+        let blocks = self.scenario.structure.sections[stretch.section]
+            .blocks
+            .clone();
+        let stands = |index: usize| {
+            let block = &self.scenario.structure.blocks[index];
+            let at = place(block.position);
+            block.part == Part::Merlon
+                && at.0.abs() < 1.6
+                && (self.field.pose(self.blocks[index]))
+                    .is_some_and(|pose| (pose.position - block.position).length() < 0.4)
+        };
+        let whole = blocks.into_iter().any(stands);
+        let top = stretch.walk + if whole { PARAPET_HEIGHT } else { 0.0 };
+        let mut posts = self.garrison.posts().nodes().iter();
+        let walk = posts.any(|node| {
+            node.section == Some(stretch.section) && !node.lost && place(node.at).0.abs() < 1.0
+        });
+        Some(tower.prospect(top, walk))
+    }
+
     /// What closes the gate, if there is one.
     #[must_use]
     pub fn gate(&self) -> Option<&Gateway> {
@@ -309,10 +363,11 @@ impl Siege {
     #[must_use]
     pub fn banner(&self) -> Option<Banner> {
         let standard = self.standard?;
-        let fallen = self
-            .field
-            .pose(standard)
-            .is_none_or(|pose| pose.orientation.rotate(Vector::Y).1 < STANDARD_UPRIGHT);
+        let foot = self.scenario.structure.standard?;
+        let fallen = self.field.pose(standard).is_none_or(|pose| {
+            pose.orientation.rotate(Vector::Y).1 < STANDARD_UPRIGHT
+                || pose.position.1 < foot.1 - STANDARD_SINKS
+        });
         let down = self.carrier.as_ref().is_none_or(|carrier| carrier.down);
         Some(match (fallen, down) {
             (false, false) => Banner::Flying,
@@ -400,11 +455,14 @@ impl Siege {
     /// Whether an engine has nothing left to do or nobody left to do it.
     #[must_use]
     pub fn is_out(&self, engine: usize) -> bool {
+        let over = || self.storm.is_over(&self.people);
         self.besiegers.is_lost(&self.people, engine)
+            && (self.engines[engine].as_tower().is_none() || over())
             || match &self.engines[engine] {
                 Engine::Trebuchet(_) => self.stones() == 0,
                 // An open gate leaves a ram nothing to do.
                 Engine::Ram(ram) => ram.is_spent() || self.barrier().is_none(),
+                Engine::Tower(tower) => tower.is_spent() && over(),
             }
     }
 
@@ -573,8 +631,15 @@ impl Siege {
             worn: gate.worn(),
             props: gate.props(),
         });
+        let over: Vec<Vector> = (self.storm.over())
+            .map(|who| self.people.get(who))
+            .filter(|person| person.is_able())
+            .map(|person| person.at)
+            .collect();
         let sight = Sight {
             tick,
+            tower: self.tower_seen(),
+            over: &over,
             engine: self.engines[0].stand().0,
             ram,
             stone,
@@ -610,6 +675,9 @@ impl Siege {
         let ground = |at: Vector| mound.map_or(0.0, |mound: &Mound| mound.height_at(at.0, at.2));
         self.besiegers
             .tick(&mut self.people, &self.engines, ground, tick);
+        self.man_the_tower(tick);
+        let mound = self.scenario.structure.mound.as_ref();
+        let ground = |at: Vector| mound.map_or(0.0, |mound: &Mound| mound.height_at(at.0, at.2));
         let mut covers = Vec::new();
         for engine in &self.engines {
             crew::covers(engine, &mut covers);
@@ -623,8 +691,8 @@ impl Siege {
                         garrison,
                     });
                     match missile.kind {
-                        Kind::Arrow => self.people.wound(who, tick),
-                        Kind::Bolt => self.people.fell(who, tick),
+                        Kind::Arrow | Kind::Fire => self.people.wound(who, tick),
+                        Kind::Bolt | Kind::Pot => self.people.fell(who, tick),
                     }
                 }
                 Struck::Cover(tag) if missile.kind == Kind::Bolt && tag < RAM_COVER => {
@@ -636,10 +704,91 @@ impl Siege {
                         self.field.report(Event::Broke { at, material });
                     }
                 }
+                Struck::Cover(TOWER_COVER) => {
+                    for engine in &mut self.engines {
+                        if let Engine::Tower(tower) = engine {
+                            tower.kindle(missile.kind.heat());
+                            if missile.kind == Kind::Bolt {
+                                tower.pierce(missile.at);
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
         self.people.tick(&mut self.field, tick);
+    }
+
+    /// Those who go over the siege tower's bridge, and what becomes of its people when it is lost.
+    fn man_the_tower(&mut self, tick: u64) {
+        let Some((number, tower)) = self.tower().map(|(number, tower)| (number, tower.clone()))
+        else {
+            return;
+        };
+        if let Some(how) = tower.loss()
+            && tower.is_falling()
+        {
+            // Whoever is on its floors goes with it, whoever is under it is knocked down.
+            let moves = self.field.tower_motion();
+            let there: Vec<usize> = self.besiegers.with(number).collect();
+            for who in there {
+                let person = self.people.get(who);
+                if person.body.is_some() || !person.is_able() {
+                    continue;
+                }
+                let at = crate::math::undone(tower.pose().orientation)
+                    .rotate(person.at - tower.pose().position);
+                let within = at.0.abs() < 2.2 && at.2.abs() < 2.6;
+                if at.1 > 0.8 {
+                    let velocity = moves.map_or(Vector::ZERO, |(_, velocity, spin, centre)| {
+                        velocity + spin.cross(person.at - centre)
+                    });
+                    self.people.throw(&mut self.field, who, velocity, tick);
+                } else if within && how != Loss::Burnt && at.2 > -1.0 {
+                    self.people.knock(who, tick);
+                }
+            }
+        }
+        // A storey that is staved in takes those on its floor along.
+        for storey in 0..crate::engine::tower::STOREYS {
+            if tower.is_staved(storey) && !tower.is_spent() {
+                let floor = tower.floor(storey + 1);
+                let there: Vec<usize> = self.besiegers.with(number).collect();
+                for who in there {
+                    let person = self.people.get(who);
+                    let up = person.at.1 - tower.pose().position.1;
+                    if person.is_able() && person.body.is_none() && (up - floor).abs() < 0.5 {
+                        let out = tower.pose().orientation.rotate(Vector(0.0, 0.5, -3.0));
+                        self.people.throw(&mut self.field, who, out, tick);
+                    }
+                }
+            }
+        }
+        self.storm.tick(
+            &mut self.field,
+            &mut self.people,
+            &self.garrison,
+            &mut self.besiegers,
+            (number, &tower),
+            tick,
+        );
+    }
+
+    /// The siege tower as it is seen from the walls: not before it leaves its camp.
+    fn tower_seen(&self) -> Option<TowerSeen> {
+        let (_, tower) = self.tower()?;
+        if tower.is_spent() || tower.state() == EngineState::Camped {
+            return None;
+        }
+        let ahead = tower.pose().orientation.rotate(Vector::Z);
+        Some(TowerSeen {
+            at: tower.pose().position,
+            ahead: Vector(ahead.0, 0.0, ahead.2).unit(),
+            velocity: self.field.velocity(crate::field::TOWER)?,
+            height: tower.height(),
+            bridged: matches!(tower.state(), EngineState::Throwing | EngineState::Bridged),
+        })
     }
 
     /// Stones and the ram's beam go through what the garrison has put in their way.
@@ -794,10 +943,18 @@ impl Siege {
         let waited = self.tick - self.last_loosed;
         if held >= needed {
             self.outcome = Outcome::Won(WonBy::Breach);
+        } else if self.tower().is_some() && {
+            let (held, needed) = self.storm.hold(&self.garrison, &self.people);
+            held >= needed
+        } {
+            self.outcome = Outcome::Won(WonBy::Wall);
         } else if fallen {
             self.outcome = Outcome::Won(WonBy::Standard);
         } else if self.garrison.has_yielded() {
-            self.outcome = Outcome::Won(WonBy::Surrender);
+            // Whom do they give up to? To those who stand on their wall, if there are any.
+            let over = self.storm.on_the_wall(&self.people) >= crate::storm::HOLDERS;
+            let by = if over { WonBy::Wall } else { WonBy::Surrender };
+            self.outcome = Outcome::Won(by);
         } else if spent
             && self.held == 0
             && waited > LAST_LOOK
@@ -810,7 +967,7 @@ impl Siege {
     /// Whether the wall and the stones have stopped moving.
     fn settled(&self) -> bool {
         self.field.pieces().all(|(id, piece)| {
-            matches!(piece.role, Role::Engine | Role::Person)
+            matches!(piece.role, Role::Engine | Role::Person | Role::Tower)
                 || self
                     .field
                     .velocity(id)
@@ -833,6 +990,7 @@ impl Siege {
             Outcome::Won(WonBy::Standard) => 2,
             Outcome::Lost => 3,
             Outcome::Won(WonBy::Surrender) => 4,
+            Outcome::Won(WonBy::Wall) => 5,
         });
         for engine in &self.engines {
             engine.hash_into(&mut hasher);
@@ -845,6 +1003,7 @@ impl Siege {
         self.garrison.hash_into(&mut hasher);
         self.besiegers.hash_into(&mut hasher);
         self.missiles.hash_into(&mut hasher);
+        self.storm.hash_into(&mut hasher);
         hasher.finish()
     }
 }

@@ -29,6 +29,8 @@ What works today is described in the [README](../../README.md).
 - **D7.i12** (owner, 2026-12-25: "start the defenders milestone for Siege"): The castle is defended. This
   answers of Q7 only whether the defenders act: they do. What they do, and everything else about them, is
   open below (Q19.i12 to Q27.i12).
+- **D8.i17** (owner, 2026-12-26: "start the siege tower milestone for Siege"): The besiegers have a siege
+  tower. How it works, what it can do and what is done against it is open below (Q28.i17 to Q36.i17).
 
 ## Questions
 
@@ -134,3 +136,52 @@ What works today is described in the [README](../../README.md).
   Recommended to keep.
 - **Q27.i12** Does the garrison ever come out? Interim: no. A sally against the ram would need people who
   fight each other, which D1 does not ask for. Recommended to leave it out.
+- **Q28.i17** How is the siege tower worked, and what does the player decide about it (D8.i17)? Interim:
+  five settings, all made in its camp and all with a price. The stretch of wall it goes to, and whether to
+  its middle or 1.2 m aside of it; how high its bridge is hinged (3.6 to 8.4 m; higher is heavier and
+  tips sooner); how many of its sixteen go over (4 to 12; whoever goes over does not push, so many go
+  slowly); how many layers of wet hides it wears (0 to 3; they keep fire and arrows off and make it
+  top-heavy). Then two presses: one sends it, one lets the bridge down. It can be taken back until then,
+  and after. Recommended to keep: nothing about it is a matter of quick fingers.
+- **Q29.i17** Where may it go, and how does one see it? Interim: to every stretch of curtain wall at least
+  6 m long, straight up from the field; not to towers, not to the gate, which is the ram's. The panel says
+  before it goes how high walk and battlements are, how steep the way is, whether the bridge will lie well,
+  too low, too high or fall short, and whether the tower will stand, be top-heavy or tip; the way and the
+  place of the bridge are drawn on the ground, orange when it is good and red when not. The rules behind it are the simulation's own.
+  A castle on a hill may have no stretch for it. Recommended to keep.
+- **Q30.i17** How are crossing the bridge and the fight on the wall decided, and can the player do anything
+  about them? Interim: by nobody's hand. The party runs over two abreast as soon as the bridge lies well
+  and goes for whoever is there. Those within reach press each other: two against one break a guard twice as
+  fast, whoever is hurt or still stands on the bridge presses less, a man-at-arms counts double an archer.
+  A guard that is broken is a wound, the second one puts out of the fight; there are no dice. The player
+  decides beforehand: how many go, where, and how many defenders the stones have left up there, and may
+  go on throwing beside the bridge. Recommended to keep: numbers and footing can be seen, and D2 asks for a small
+  scope.
+- **Q31.i17** What does it mean to hold a wall (Q1, Q20.i12)? Interim: three of the party on the walk and
+  no defender left on that stretch, for as long as a breach has to be held (5, 8 and 9 seconds, less when few
+  men-at-arms are left, at least 2), is a way in and wins; so does a garrison that gives up while they stand
+  there. The siege is lost only when the tower is spent as well: burnt, broken, toppled, or without people.
+  Recommended to keep one length for both ways in.
+- **Q32.i17** What does the garrison do against a tower (corrects the interim answer to Q19.i12, which said
+  that they do not shoot fire or pour anything)? Interim: it sees the tower come and, once it is within 32 m,
+  which stretch it looks at; it does not know its settings. Archers move there and shoot fire at the tower
+  and arrows at whoever pushes it; the engine on a tower turns on it and staves its storeys in; men-at-arms
+  gather beside the place where the bridge will fall, throw pots of burning pitch once it is close, and close in
+  when it is down. Recommended to keep fire for the tower alone: it is what its hides are for.
+- **Q33.i17** May a castle have a ditch or other works before its walls (Q10)? Interim: no. The way is open
+  field and the hill. Recommended as the next thing that makes castles ask for different plans, with a way to
+  fill a ditch that costs time under arrows; not before the tower has been played.
+- **Q34.i17** What does difficulty change about the tower (Q24.i12)? Interim: fire for 10, 26 and 40 arrows (a pot of pitch is three),
+  besides what it changes anyway: more archers and men-at-arms, engines, higher walls on steeper hills. On Easy a
+  tower without hides arrives; on Hard one alone is thrown back, and needs stones before and beside it.
+  Recommended to keep.
+- **Q35.i17** How is harm shown in the fight on the wall (Q26.i12)? Interim: as everywhere: a bandage, then
+  lying down, or falling with the bridge, the tower or the wall. Blows are swings of an axe with nothing
+  that shows a hit but the bandage. Recommended to keep.
+- **Q36.i17** What is mending worth (Q22.i12)? Interim: as it was. Measured on
+  32 Hard castles with stones and the ram: 24 are won, and 30 when the garrison has no timber, with a
+  fifth fewer people lost, so mending is worth a quarter of what the garrison holds. What does not pay is to throw
+  stones at the menders: a gunner who does not look at them wins 27. The answers that do are to
+  strike at one place until it is through, and to go over the wall, where there is nothing to mend.
+  Recommended to leave mending alone, and to let the panel say that timber has gone up, not that one should
+  aim at it.

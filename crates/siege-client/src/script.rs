@@ -1,7 +1,7 @@
 //! Shots given in advance (`--shots`, `?shots=`), for captures and checks: each is
 //! `HEADING:WEIGHT:SLING:RELEASE` in the settings' units, loosed as soon as the engine is ready.
 
-use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, next_shot};
+use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, shot_at};
 use siege_sim::{Command, EngineState, Outcome, Setting, Siege};
 use std::collections::VecDeque;
 
@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 pub struct Script {
     shots: VecDeque<Vec<f32>>,
     crew: Option<Crew>,
+    /// How the siege tower goes, if by itself.
+    tower: Option<Vec<f32>>,
     /// The gunner of the checks, playing by a plan.
     captain: Option<Box<(Captain, Practice)>>,
 }
@@ -56,7 +58,20 @@ impl Script {
         Ok(())
     }
 
-    /// Leaves the siege to the gunner of the checks: `both`, `ram` or `stones`.
+    /// Sends the siege tower at once, its settings in order, and lets its bridge down when it is
+    /// there: `STRETCH:ASIDE:BRIDGE:PARTY:HIDES`.
+    ///
+    /// # Errors
+    ///
+    /// If a value is no number.
+    pub fn send_the_tower(&mut self, text: &str) -> Result<(), String> {
+        let numbers = text.split(':').map(str::parse).collect::<Result<_, _>>();
+        self.tower = Some(numbers.map_err(|_| format!("not numbers for the tower: {text}"))?);
+        Ok(())
+    }
+
+    /// Leaves the siege to the gunner of the checks: `both`, `ram`, `stones`, `tower`
+    /// or `all`.
     ///
     /// # Errors
     ///
@@ -66,6 +81,8 @@ impl Script {
             "both" => Plan::Both,
             "ram" => Plan::Ram,
             "stones" => Plan::Stones(1),
+            "tower" => Plan::Tower,
+            "all" => Plan::All,
             _ => return Err(format!("no such plan: {name}")),
         };
         let captain = Captain::new(plan, Crew::GOOD, Heeds::ALL);
@@ -79,10 +96,20 @@ impl Script {
             return Vec::new();
         }
         if let Some((captain, practice)) = self.captain.as_deref_mut() {
-            let mut lay = |siege: &Siege| next_shot(siege, practice, Heeds::ALL);
+            let mut lay = |siege: &Siege, mark| shot_at(siege, practice, Heeds::ALL, mark);
             return captain.commands(siege, &mut lay).unwrap_or_default();
         }
         let mut commands = self.crew.map_or_else(Vec::new, |crew| crew.work(siege));
+        if let Some((values, (number, tower))) = self.tower.as_ref().zip(siege.tower()) {
+            match tower.state() {
+                EngineState::Camped if siege.ticks() == 0 => {
+                    commands.extend(turns(number, values, tower.settings()));
+                    commands.push(Command::Act { engine: number });
+                }
+                EngineState::Ready => commands.push(Command::Act { engine: number }),
+                _ => {}
+            }
+        }
         let engine = siege.engine();
         if engine.state() == EngineState::Ready
             && let Some(shot) = self.shots.pop_front()

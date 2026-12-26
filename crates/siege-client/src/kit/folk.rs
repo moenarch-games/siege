@@ -100,6 +100,32 @@ pub const PIECES: [&str; 18] = [
     "prop",
 ];
 
+/// What belongs to a siege tower: the pieces of asset-tooling's `siege-tower` kit, and what stands
+/// for a figure of it until there is that kit. A storey, what hangs before it and what is left of
+/// it are 1 high and stretched to the tower's.
+pub const TOWER_PIECES: [&str; 18] = [
+    "person.stormer",
+    "tower.base",
+    "tower.wheel",
+    "tower.storey-whole",
+    "tower.storey-holed",
+    "tower.storey-staved",
+    "tower.storey-burnt",
+    "tower.top-whole",
+    "tower.top-burnt",
+    "tower.bridge",
+    "tower.hides-1",
+    "tower.hides-2",
+    "tower.hides-3",
+    "tower.curtain-1",
+    "tower.curtain-2",
+    "tower.curtain-3",
+    "arrow.fire",
+    "pot",
+];
+/// The movements it brings, and those that stand for them.
+pub const TOWER_CLIPS: [(&str, &str); 3] = [("climb", "wind"), ("cross", "run"), ("fight", "work")];
+
 /// The clip of everything a person does.
 pub const fn clip_of(doing: Doing) -> &'static str {
     match doing {
@@ -114,6 +140,9 @@ pub const fn clip_of(doing: Doing) -> &'static str {
         Doing::Wind => "wind",
         Doing::Push => "push",
         Doing::Heave => "heave",
+        Doing::Climb => "climb",
+        Doing::Cross => "cross",
+        Doing::Fight => "fight",
         Doing::Reel => "reel",
         Doing::Fall => "fall",
         Doing::Lie => "lie",
@@ -125,6 +154,36 @@ impl Folk {
     /// From a kit's pieces and clips, by their names.
     pub fn new(pieces: HashMap<String, Vec<Node>>, clips: HashMap<String, Clip>) -> Self {
         Self { pieces, clips }
+    }
+
+    /// Adds what a siege tower needs and is not there yet, as far as another kit has it.
+    pub fn with_a_tower(
+        mut self,
+        world: &mut World,
+        palette: &Palette,
+        tower: Option<Self>,
+    ) -> Self {
+        if let Some(tower) = tower {
+            self.pieces.extend(tower.pieces);
+            self.clips.extend(tower.clips);
+        }
+        for name in TOWER_PIECES {
+            if self.pieces.contains_key(name) {
+                continue;
+            }
+            let parts = match name {
+                "person.stormer" => self.piece("person.crew-1").to_vec(),
+                _ => vec![thing_of(world, palette, name)],
+            };
+            self.pieces.insert(name.to_owned(), parts);
+        }
+        for (name, like) in TOWER_CLIPS {
+            if !self.clips.contains_key(name) {
+                let clip = self.clips[like].clone();
+                self.clips.insert(name.to_owned(), clip);
+            }
+        }
+        self
     }
 
     pub fn standin(world: &mut World, palette: &Palette) -> Self {
@@ -139,13 +198,7 @@ impl Folk {
             .into_iter()
             .filter(|name| !name.starts_with("person."))
         {
-            let mut shape = Shaper::new(1.6);
-            thing(&mut shape, name);
-            let look = Layer {
-                mesh: world.add_mesh(&shape.finish()),
-                material: palette.timber,
-            };
-            pieces.insert(name.to_owned(), vec![whole(look)]);
+            pieces.insert(name.to_owned(), vec![thing_of(world, palette, name)]);
         }
         let clips = POSES.map(|(name, pose)| {
             let clip = Clip {
@@ -168,6 +221,108 @@ impl Folk {
     /// The parts of a piece by its name, for whoever draws it.
     pub fn piece(&self, name: &str) -> &[Node] {
         self.pieces.get(name).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Something of timber.
+fn thing_of(world: &mut World, palette: &Palette, name: &str) -> Node {
+    let mut shape = Shaper::new(1.6);
+    if name.starts_with("tower.") {
+        tower_piece(&mut shape, name);
+    } else {
+        thing(&mut shape, name);
+    }
+    whole(Layer {
+        mesh: world.add_mesh(&shape.finish()),
+        material: palette.timber,
+    })
+}
+
+/// A piece of a siege tower, its front along +X.
+fn tower_piece(shape: &mut Shaper, name: &str) {
+    use siege_sim::engine::tower::{AXLES, BASE, HALF, PLANK, WHEEL};
+    let v = Vec3::new;
+    let (long, wide) = (HALF.1, HALF.0);
+    let name = name.trim_start_matches("tower.");
+    let burnt = name.ends_with("burnt");
+    let hides = name.starts_with("hides") || name.starts_with("curtain");
+    if burnt {
+        shape.tint(Vec3::splat(0.12));
+    } else if hides {
+        shape.tint(v(0.75, 0.55, 0.45));
+    }
+    let mut put = |from: Vec3, to: Vec3| {
+        let place = Mat4::from_translation((from + to) / 2.0);
+        shape.block(place, (to - from).abs() / 2.0, 0.015, 0.02, 3);
+    };
+    let layers = f32::from(name.as_bytes()[name.len() - 1].wrapping_sub(b'0').min(3));
+    if name == "base" {
+        for z in [-wide, wide] {
+            put(v(-long, 0.72, z - 0.13), v(long, BASE, z + 0.13));
+        }
+        for x in [-AXLES, 0.0, AXLES] {
+            put(v(x - 0.12, 0.4, -wide), v(x + 0.12, 0.6, wide));
+        }
+        put(v(-long, BASE - 0.08, -wide), v(long, BASE, wide));
+    } else if name == "wheel" {
+        shape.bar(v(0.0, 0.0, -0.1), v(0.0, 0.0, 0.1), (WHEEL, WHEEL), 14);
+    } else if name.starts_with("storey") {
+        for x in [-long + 0.1, long - 0.1] {
+            for z in [-wide + 0.1, wide - 0.1] {
+                put(v(x - 0.1, 0.0, z - 0.1), v(x + 0.1, 1.0, z + 0.1));
+            }
+        }
+        put(v(-long, 0.95, -wide), v(long, 1.0, wide));
+        // Boards in front and at the sides, fewer the worse it is.
+        let gaps: &[usize] = match name {
+            "storey-whole" => &[],
+            "storey-holed" => &[3],
+            "storey-staved" => &[1, 2, 3, 4],
+            _ => &[1, 3, 5],
+        };
+        for i in (0..7usize).filter(|i| !gaps.contains(i)) {
+            #[allow(clippy::cast_precision_loss)]
+            let at = (i as f32 - 3.0) / 3.5;
+            put(
+                v(long - 0.06, 0.0, at * wide - 0.21),
+                v(long, 1.0, at * wide + 0.21),
+            );
+            for z in [-wide, wide] {
+                put(
+                    v(at * long - 0.27, 0.0, z - 0.03),
+                    v(at * long + 0.27, 1.0, z + 0.03),
+                );
+            }
+        }
+    } else if name.starts_with("top") {
+        for z in [-wide, wide] {
+            put(v(-long, 0.0, z - 0.05), v(long, 0.9, z + 0.05));
+        }
+        put(v(-long, 0.0, -wide), v(-long + 0.1, 0.9, wide));
+    } else if name == "bridge" {
+        for z in [-0.88, -0.44, 0.0, 0.44, 0.88f32] {
+            put(v(0.0, -0.06, z - 0.2), v(2.0 * PLANK.2, 0.0, z + 0.2));
+        }
+        for x in [0.3, 1.6, 2.9] {
+            put(v(x - 0.08, -0.12, -PLANK.0), v(x + 0.08, -0.06, PLANK.0));
+        }
+    } else if name.starts_with("hides") {
+        let thick = 0.03 + 0.03 * layers;
+        put(v(long, 0.02, -wide), v(long + thick, 0.98, wide));
+        for z in [-1.0f32, 1.0] {
+            let at = z * (wide + 0.03 + thick / 2.0);
+            put(
+                v(-long, 0.02, at - thick / 2.0),
+                v(long, 0.98, at + thick / 2.0),
+            );
+        }
+    } else {
+        // Hung behind and beside, over those who push.
+        let low = BASE + 0.1 - (0.35 * layers).min(0.95);
+        for z in [-wide - 0.05, wide + 0.05] {
+            put(v(-3.2, low, z - 0.03), v(2.0, BASE + 0.9, z + 0.03));
+        }
+        put(v(-long - 1.43, low, -1.5), v(-long - 1.37, BASE + 0.9, 1.5));
     }
 }
 
@@ -333,7 +488,12 @@ fn thing(shape: &mut Shaper, name: &str) {
             put(v(0.3, y - 0.03, -1.0), v(0.4, y + 0.05, 1.0));
         }
         ("bolt", _) => put(v(-0.55, -0.03, -0.03), v(0.65, 0.03, 0.03)),
+        ("arrow", "fire") => {
+            put(v(-0.45, -0.02, -0.02), v(0.55, 0.02, 0.02));
+            put(v(0.3, -0.06, -0.06), v(0.5, 0.06, 0.06));
+        }
         ("arrow", _) => put(v(-0.45, -0.02, -0.02), v(0.55, 0.02, 0.02)),
+        ("pot", _) => put(v(-0.16, -0.18, -0.16), v(0.16, 0.18, 0.16)),
         ("mantlet", _) => {
             put(v(-0.05, -0.95, -1.15), v(0.05, 0.95, 1.15));
             put(v(-0.8, -0.95, -0.7), v(-0.7, 0.5, -0.6));

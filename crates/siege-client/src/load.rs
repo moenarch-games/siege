@@ -26,6 +26,9 @@ pub fn kits() -> Kits {
     Kits {
         castle: read("castle", Art::read, Art::unpinned),
         garrison: read("garrison", Figures::read, Figures::unpinned),
+        // Not pinned yet: shown only when it is asked for.
+        tower: std::env::var_os("SIEGE_TOWER_KIT")
+            .and_then(|_| read("tower", Figures::unpinned, Figures::unpinned)),
     }
 }
 
@@ -37,5 +40,6 @@ pub async fn kits() -> Kits {
     Kits {
         castle: said("castle", castle.and_then(|tar| Art::read(&tar))),
         garrison: said("garrison", garrison.and_then(|tar| Figures::read(&tar))),
+        tower: None,
     }
 }

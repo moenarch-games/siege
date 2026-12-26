@@ -1,9 +1,9 @@
 # Siege
 
-A physics siege game for desktop and browser. You aim a trebuchet at a castle and bring a ram up to
-its gate; both engines are simulated, the castle is a thousand and more rigid blocks, and it breaks where
-you hit it. It is held by a garrison that shoots back, mends and falls with its walls. Every seed is
-another castle.
+A physics siege game for desktop and browser. You aim a trebuchet at a castle, bring a ram up to its gate
+and push a siege tower up to its walls; all three engines are simulated, the castle is a thousand and more
+rigid blocks, and it breaks where you hit it. It is held by a garrison that shoots back, mends and falls
+with its walls. Every seed is another castle.
 
 ![A limestone castle and its garrison](docs/pictures/garrison.jpg)
 
@@ -18,11 +18,13 @@ that carries the defenders' banner. You win when
   and has stayed open for some seconds, for the men-at-arms hold it that long (at once if none is left);
 - the **garrison gives up**, because it has lost too many people, its engines or its gate. Its bar shows
   how much fight is left in it and, with a mark, where it breaks;
+- your people from the siege tower **hold a stretch of wall**: three of them on it, none of the garrison,
+  for as long as a breach has to be held;
 - the tower with the **banner** is down. (The banner alone does not count while its tower stands.)
 
-You lose when there is nothing left to do it with: no stones, or nobody to work the trebuchet, and nobody
-to push the ram. Both engines can work at the same time. The dotted trace of the last stone (orange) and
-the one before (grey) helps to correct the aim.
+You lose when there is nothing left to do it with: no stones, or nobody to work the trebuchet, nobody to
+push the ram, and a siege tower lost or without people. All engines can work at the same time. The dotted
+trace of the last stone (orange) and the one before (grey) helps to correct the aim.
 
 Castles differ in plan, size, height and stone: brick and sandstone break soonest, limestone holds
 longer, granite longest. Towers are the strongest places. The gate's doors are oak and barred: stones
@@ -34,9 +36,9 @@ mend with.
 | | |
 | --- | --- |
 | Turn a setting | click − and + (hold to repeat), or ↑ ↓ to choose and ← → to turn |
-| Choose trebuchet or ram | T, or their names |
-| Work the engine | Space, or the button: loose the stone; or roll the ram up, let its beam go, and heave |
-| Take the ram back out of reach | B |
+| Choose trebuchet, ram or tower | T, or their names |
+| Work the engine | Space, or the button: loose the stone; or roll the ram up, let its beam go, and heave; or send the tower, and let its bridge down |
+| Take the ram or the tower back out of reach | B |
 | Haul the trebuchet to the next side of the castle | G or Tab, or ‹ and › (only while it is loaded) |
 | Stop time, to look and to set things up | P |
 | Show how far their arrows reach | V |
@@ -69,6 +71,27 @@ and push harder. Every blow shakes stones loose above the gate, which fall on th
 
 ![The ram at a brick castle's gate](docs/pictures/ram-at-the-gate.jpg)
 
+The siege tower goes up to a wall, and its party over it. It is slow and high, so everybody sees where it is
+bound for, and once it has gone its settings stay as they are. The panel says before that how it would go,
+and the ground shows its way and where the bridge would lie: orange is good, red is not.
+
+- **Stretch** and **Aside**: which wall, and whether to its middle. Look for one that no engine on a tower
+  can shoot along, with a gentle way up.
+- **Bridge**: how high it is hinged. A little over the battlements is best: too low and it leans against
+  them, too high and it hangs down on the walk too steep to run. A higher tower is heavier and tips sooner.
+- **Party**: how many of the sixteen go over. The others push, and few push slowly.
+- **Hides**: each layer keeps off fire and arrows and weighs on it, high up.
+
+Nobody commands the party. It runs over the bridge two abreast and fights whoever is there; numbers and
+footing decide. So clear the stretch first: a stone over the battlements takes the defenders off and
+leaves the walk to stand on. A stone into the wall under the bridge takes your own people down with it.
+
+| | |
+| --- | --- |
+| ![On its way](docs/pictures/siege-tower-on-its-way.jpg) On its way under fire | ![Lost](docs/pictures/siege-tower-lost.jpg) A tower lost |
+| ![The bridge comes down](docs/pictures/bridge-falling.jpg) The bridge comes down… | ![Down](docs/pictures/bridge-down.jpg) …on a stretch the stones have cleared |
+| ![Over the wall](docs/pictures/over-the-wall.jpg) The party on the wall | |
+
 ### Against the garrison
 
 Each engine is worked by its crew, and each crew shows as dots in the panel: white is fit, orange is hurt
@@ -81,6 +104,7 @@ and works at half speed. A few more wait in reserve. A crew with too few left ru
 | **answer the trebuchet** from a tower, closer with every bolt; the ring on the ground shows where it aims | hit the engine or bring down its tower; or move, and it has to find you again |
 | **prop the gate** from behind | strike on without a pause, until their timber is gone |
 | **bar a low breach** with timber | throw at them while they work, or through the timber |
+| **gather** where the tower is bound for, **burn** it with fire arrows and pitch, and turn their engine on it | wet hides; stones on the engine first and on the stretch while it rolls; the ram at the gate draws some of them away |
 | **duck** when a stone comes at them | nobody shoots while they are down: a good moment for the ram |
 
 Taken back out of reach (B), the ram's crew binds up its wounds.
@@ -107,7 +131,8 @@ Without the models the game draws plain stand-ins.
 The page keeps the castle's seed and difficulty in its address (`?seed=1066&difficulty=hard`), so a link
 shows the same castle; `--seed 1066 --difficulty hard` does it natively. `?renderer=webgl2` on the page's address forces the WebGL 2 path. `--shots 2:12:5:30` (or `?shots=` on
 the page) fires shots given as heading, counterweight, sling and release; `--plan both` (or `?plan=both`)
-has a gunner play the whole siege.
+has a gunner play the whole siege, `--plan tower` with the siege tower alone and `--plan all` with everything.
+`--tower 1:0:6.6:8:2` sends the tower with its settings in order.
 
 Contributors start at [AGENTS.md](AGENTS.md); what is decided and what is open is in the
 [Decision Atlas](docs/decisions/atlas.md).

@@ -1,5 +1,6 @@
 //! The engine on a tower: a bolt thrower that answers the trebuchet. Its crew lays it anew for
-//! every shot, nearer each time as long as what it shoots at stays where it is. It stands on the
+//! every shot, nearer each time as long as what it shoots at stays where it is. When a siege tower
+//! comes it turns on that and throws stones, which meet the tower as they fly. It stands on the
 //! tower's deck, and goes down with it.
 
 use crate::TICK;
@@ -29,6 +30,20 @@ const MOVED: f32 = 2.5;
 const BREAKS: f32 = 250.0;
 const SHAKEN: f32 = 1500.0;
 const FELT: f32 = 2.6;
+
+/// A stone for a siege tower: what it weighs (kg) and how fast it leaves (m/s).
+pub const STONE: f32 = 42.0;
+const STONE_SPEED: f32 = 36.0;
+/// From how far on it turns on a tower (metres).
+const AT_A_TOWER: f32 = 62.0;
+
+/// What an engine has let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Shot {
+    Bolt,
+    /// From where and how fast.
+    Stone(Vector, Vector),
+}
 
 /// See the module.
 #[derive(Clone, Debug)]
@@ -119,24 +134,34 @@ impl Thrower {
         missiles: &mut Missiles,
         hands: f32,
         sight: &Sight,
-    ) -> bool {
+    ) -> Option<Shot> {
         if self.lost {
-            return false;
+            return None;
         }
         if hands <= 0.0 {
             self.target = None;
-            return false;
+            return None;
         }
         if self.ready > AIMING {
             self.ready = (self.ready - TICK * hands).max(AIMING);
             self.target = None;
-            return false;
+            return None;
         }
         let from = self.at + Vector(0.0, 1.1, 0.0);
-        let aim = self.target.or_else(|| self.choose(people, sight));
-        let Some(aim) = aim else {
-            return false;
+        let tower = sight.tower.filter(|tower| {
+            let off = tower.at - self.at;
+            libm::hypotf(off.0, off.2) < AT_A_TOWER
+        });
+        // A tower comes on while it is aimed at and while the stone flies.
+        let aim = if let Some(tower) = tower {
+            let flight = (tower.at - from).length() / STONE_SPEED;
+            let up = [0.75, 0.4, 0.6][self.shots as usize % 3] * tower.height;
+            let ahead = tower.velocity * (flight + self.ready.max(0.0));
+            Some(tower.at + ahead + Vector(0.0, up, 0.0))
+        } else {
+            self.target.or_else(|| self.choose(people, sight))
         };
+        let aim = aim?;
         self.target = Some(aim);
         let off = aim - from;
         let to = libm::atan2f(off.0, off.2);
@@ -148,27 +173,41 @@ impl Thrower {
         self.ready -= TICK * hands;
         if self.ready > 0.0 || left.abs() > 0.05 {
             self.ready = self.ready.max(0.0);
-            return false;
+            return None;
         }
-        if (sight.engine - self.known).length() > MOVED {
-            (self.known, self.ranged) = (sight.engine, 0);
+        // It has seen the tower come all the way; the trebuchet it has to find anew when it moves.
+        let known = tower.map_or(sight.engine, |tower| {
+            if (tower.at - self.known).length() < 16.0 {
+                self.known
+            } else {
+                tower.at
+            }
+        });
+        if (known - self.known).length() > MOVED {
+            (self.known, self.ranged) = (known, 0);
         }
         let better = (0..self.ranged).fold(1.0, |share, _| share * BETTER);
         let spread = (FIRST * better).max(LEAST);
         self.ranged = self.ranged.saturating_add(1);
         self.shots += 1;
         (self.ready, self.target) = (RELOAD, None);
+        let seed = 0xb017 + self.number as u64;
+        let stream = u64::from(self.shots) * 8;
+        if tower.is_some() {
+            let way = lay(from, aim, STONE_SPEED)?;
+            let from = from + way.unit() * 1.4;
+            return Some(Shot::Stone(from, astray(way, spread, seed, stream)));
+        }
         if let Some(way) = lay(from, aim, Kind::Bolt.speed()) {
-            let seed = 0xb017 + self.number as u64;
             missiles.add(Missile {
                 kind: Kind::Bolt,
                 from: Side::Garrison,
                 at: from,
-                velocity: astray(way, spread, seed, u64::from(self.shots) * 8),
+                velocity: astray(way, spread, seed, stream),
                 since: sight.tick,
             });
         }
-        true
+        Some(Shot::Bolt)
     }
 
     /// Somebody at the trebuchet, in turn.

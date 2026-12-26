@@ -13,6 +13,8 @@ use siege_sim::{Engine, EngineState, Form, Siege};
 pub enum Machine {
     Trebuchet(Box<Trebuchet>),
     Ram(Box<Ram>),
+    /// Drawn with its people ([`super::tower`]): its parts come and go.
+    Tower,
 }
 
 impl Machine {
@@ -22,6 +24,7 @@ impl Machine {
                 Self::Trebuchet(Box::new(Trebuchet::new(world, kit, engine.spec())))
             }
             Engine::Ram(_) => Self::Ram(Box::new(Ram::new(world, kit))),
+            Engine::Tower(_) => Self::Tower,
         }
     }
 
@@ -36,6 +39,7 @@ impl Machine {
         match self {
             Self::Trebuchet(model) => model.show(world, siege, motion, share),
             Self::Ram(model) => model.show(world, engine, motion, share),
+            Self::Tower => {}
         }
     }
 
@@ -43,6 +47,7 @@ impl Machine {
         let drawn = match self {
             Self::Trebuchet(model) => model.drawn(),
             Self::Ram(model) => model.drawn(),
+            Self::Tower => Vec::new(),
         };
         for drawn in drawn {
             world.remove_instance(drawn.id);

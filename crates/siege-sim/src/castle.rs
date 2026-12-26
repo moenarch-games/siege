@@ -28,6 +28,9 @@ const RANGE: f32 = 66.0;
 const YARD: f32 = 1.6;
 /// Level ground before the gate of a castle on a mound: a ram's length and a little.
 const FORECOURT: f32 = 7.2;
+/// A terrace before a wall of a castle on a mound: level ground for a siege tower and those who
+/// push it. A side without one slopes away right under its wall.
+const TERRACE: f32 = 7.4;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -502,6 +505,17 @@ impl Castle {
             let margin = plan.corner.reach() + 1.2;
             let mut margins = vec![margin; corners.len()];
             margins[0] = margin.max(FORECOURT);
+            // Which sides have a terrace is drawn apart, so that the rest of a seed stays as it is.
+            let share = match difficulty {
+                Difficulty::Easy => 0.75,
+                Difficulty::Normal => 0.55,
+                Difficulty::Hard => 0.4,
+            };
+            for (side, margin) in margins.iter_mut().enumerate().skip(1) {
+                if unit(u64::from(seed) ^ 0x7e44_ace0, side as u64) < share {
+                    *margin = TERRACE;
+                }
+            }
             structure.mound = Some(Mound {
                 height: plan.mound,
                 run: plan.mound * 2.4,
@@ -550,16 +564,6 @@ fn widened(corners: &[Vector], margins: &[f32]) -> Vec<Vector> {
 
 /// One place before every side, the gate's first.
 fn stations(structure: &Blueprint) -> Vec<Station> {
-    const COMPASS: [&str; 8] = [
-        "south",
-        "south-east",
-        "east",
-        "north-east",
-        "north",
-        "north-west",
-        "west",
-        "south-west",
-    ];
     let mut stations: Vec<Station> = Vec::new();
     for (index, passage) in structure.passages.iter().enumerate() {
         let full = std::f32::consts::TAU;
@@ -573,10 +577,8 @@ fn stations(structure: &Blueprint) -> Vec<Station> {
         }
         let out = turn(passage.yaw).rotate(Vector::Z);
         let foot = passage.centre + out * RANGE;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let eighth = (passage.yaw / full * 8.0).round().rem_euclid(8.0) as usize;
         stations.push(Station {
-            name: COMPASS[eighth % 8],
+            name: crate::stretch::wind(passage.yaw),
             foot: Vector(foot.0, 0.0, foot.2),
             towards: -passage.yaw,
             passage: index,
