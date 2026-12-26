@@ -11,7 +11,7 @@ use crate::math::Vector;
 use crate::moat::LAYING;
 use crate::siege::Siege;
 use crate::stretch::{PARAPET_HEIGHT, Stretch};
-use crate::structure::PassageKind;
+use crate::structure::{PassageKind, UNIT};
 
 /// How far an engine on a tower rakes a wall (metres).
 pub const RAKES: f32 = 26.0;
@@ -44,6 +44,8 @@ impl Ease {
 pub struct ThroughAWall {
     pub stone: Material,
     pub height: f32,
+    /// How thick it is (metres).
+    pub depth: f32,
     /// About how many good stones a breach takes.
     pub stones: f32,
     /// How much of the means it takes, 1 for all of them.
@@ -153,18 +155,21 @@ fn wall(siege: &Siege) -> Option<ThroughAWall> {
     };
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
-    let stones = stones_for(stone, height);
+    let depth = 2.0 * passage.half_depth;
+    let stones = stones_for(stone, height, depth);
     Some(ThroughAWall {
         stone,
         height,
+        depth,
         stones,
         takes: stones / f32::from(siege.scenario().stones.max(1)),
     })
 }
 
 /// About how many good stones open a wall.
-fn stones_for(stone: Material, height: f32) -> f32 {
-    1.5 + 0.8 * height * stone.properties().toughness / Material::Limestone.properties().toughness
+fn stones_for(stone: Material, height: f32, depth: f32) -> f32 {
+    let tough = stone.properties().toughness / Material::Limestone.properties().toughness;
+    1.5 + 0.8 * height * tough * depth / (2.0 * UNIT)
 }
 
 fn gate(siege: &Siege) -> Option<ThroughTheGate> {

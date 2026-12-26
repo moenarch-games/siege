@@ -21,7 +21,7 @@ use crate::structure::{
 /// cost the simulation nothing.
 pub const MOST_BLOCKS: usize = 2000;
 /// Blocks that wake together, at most: one structure of a castle.
-pub const MOST_IN_A_SECTION: usize = 340;
+pub const MOST_IN_A_SECTION: usize = 400;
 
 /// How far the engine stands from the side it shoots at (metres).
 const RANGE: f32 = 66.0;
@@ -329,10 +329,8 @@ impl Plan {
                 }
             }
         }
-        // Height is half of what makes a wall strong, and a hill all of what makes the ground so.
-        if self.strong.walls {
-            courses(&mut self, |courses| courses + 2);
-        } else if self.wall_courses > 8 {
+        // Strong walls are thick; weak ones are not even high. Weak ground is level.
+        if !self.strong.walls && self.wall_courses > 8 {
             courses(&mut self, |courses| courses - 2);
         }
         if !self.strong.ground {
@@ -410,11 +408,10 @@ impl Plan {
                 origin: (from + to) * 0.5 + up,
                 yaw,
             };
-            let courses = Courses::up_to(self.wall_courses);
             if index == 0 {
                 self.gatehouse(&mut it, frame);
             } else {
-                it.wall(frame, walls, self.sides[index], courses);
+                self.wall(&mut it, frame, self.sides[index]);
             }
         }
         for (index, &corner) in corners.iter().enumerate() {
@@ -439,6 +436,15 @@ impl Plan {
         (it, corners)
     }
 
+    fn wall(&self, it: &mut Blueprint, frame: Frame, units: u16) {
+        let courses = Courses::up_to(self.wall_courses);
+        if self.strong.walls {
+            it.thick_wall(frame, self.style.walls, units, courses);
+        } else {
+            it.wall(frame, self.style.walls, units, courses);
+        }
+    }
+
     /// The gate's side: a wing, a tower, the bay, a tower and the other wing.
     fn gatehouse(&self, it: &mut Blueprint, frame: Frame) {
         let bay = f32::from(GATE_UNITS) * UNIT / 2.0;
@@ -461,12 +467,7 @@ impl Plan {
                 Top::Battlements,
             );
             let wall = Vector(side * (bay + 2.0 * GAP + 2.0 * flank + wing), 0.0, 0.0);
-            it.wall(
-                frame.moved(wall),
-                self.style.walls,
-                self.wings,
-                Courses::up_to(self.wall_courses),
-            );
+            self.wall(it, frame.moved(wall), self.wings);
         }
     }
 
@@ -488,7 +489,7 @@ impl Plan {
             box_corners.iter().all(|&at| {
                 edges
                     .iter()
-                    .all(|&(from, out, _)| (at - from).dot(out) < -(UNIT + YARD))
+                    .all(|&(from, out, _)| (at - from).dot(out) < -(2.0 * UNIT + YARD))
             }) && corners.iter().all(|&tower| {
                 let local = turn(-frame.yaw).rotate(tower - frame.origin).abs();
                 let off = Vector((local.0 - x).max(0.0), 0.0, (local.2 - z).max(0.0));

@@ -578,6 +578,50 @@ fn watch(seed: u32, side: usize, difficulty: Difficulty) {
 }
 
 /// Whether stones that are wasted win nothing. The siege is not lost while there is a tower to send.
+/// How many stones a wall takes, aimed at so high a share of what stands of it.
+fn aims(seed: u32, side: usize, difficulty: Difficulty, practice: &Practice, high: f32) -> String {
+    let mut siege = Siege::new(Scenario {
+        stones: 20,
+        daylight: None,
+        garrison: GarrisonSpec::NONE,
+        ..Scenario::castle(seed, difficulty)
+    });
+    siege.tick(&[Command::Haul { station: side }]);
+    let passage = siege.scenario().stations[side].passage;
+    let mut worst = 0.0f64;
+    let mut last = 0;
+    while siege.outcome() == Outcome::Playing && !siege.breaches()[passage].is_open() {
+        let mut commands = Vec::new();
+        if siege.engine().state() == EngineState::Ready
+            && (siege.shots().is_empty() || siege.field().at_rest() || siege.ticks() > last + 900)
+        {
+            let passages = &siege.scenario().structure.passages;
+            let breach = siege.breaches()[passage];
+            let mark =
+                breach.position(passages) + Vector(0.0, (breach.height * high).max(0.8), 0.0);
+            commands = turns(&siege, shot_at(&siege, practice, Heeds::NONE, Some(mark)));
+            commands.push(Command::Act { engine: 0 });
+            last = siege.ticks();
+        }
+        let clock = Clock::start();
+        siege.tick(&commands);
+        worst = worst.max(clock.elapsed().as_secs_f64() * 1000.0);
+        if siege.ticks() > 40_000 {
+            break;
+        }
+    }
+    let castle = Castle::generate(seed, difficulty);
+    let way = siege.scout().wall.expect("a wall");
+    format!(
+        "AIM;{difficulty:?};{seed};{high};{};{};{:.1};{:.1};{};{worst:.1}",
+        castle.style.walls.name(),
+        castle.strong.walls,
+        way.height,
+        way.depth,
+        siege.shots().len(),
+    )
+}
+
 fn waste(seed: u32, difficulty: Difficulty) -> (String, bool) {
     let mut siege = Siege::new(Scenario::castle(seed, difficulty));
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
@@ -602,6 +646,23 @@ fn main() {
     }
     if what == "watch" {
         return watch(from, number(2).unwrap_or(0) as usize, difficulty);
+    }
+    if what == "aims" {
+        let practice = Practice::new();
+        let jobs: Vec<_> = (from..=to)
+            .flat_map(|seed| [0.3, 0.55, 0.8, 1.0].map(|high| (seed, high)))
+            .collect();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..threads() {
+                scope.spawn(|| {
+                    while let Some(&(seed, high)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        println!("{}", aims(seed, 1, difficulty, &practice, high));
+                    }
+                });
+            }
+        });
+        return;
     }
     if what == "trace" {
         return trace(from, difficulty);

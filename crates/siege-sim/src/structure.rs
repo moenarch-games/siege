@@ -377,14 +377,34 @@ impl Blueprint {
     /// Stacks a wall `units` long and two units thick around `frame`, with merlons on its outer
     /// edge.
     pub fn wall(&mut self, frame: Frame, material: Material, units: u16, courses: Courses) {
-        self.section("wall", |it| it.masonry(frame, material, units, courses));
+        self.section("wall", |it| {
+            it.masonry(frame, material, units, courses, false);
+        });
         let half_length = f32::from(units) * UNIT / 2.0;
         self.passage(PassageKind::Wall, frame, half_length, UNIT);
     }
 
+    /// The same half as thick again, towards the ward.
+    pub fn thick_wall(&mut self, frame: Frame, material: Material, units: u16, courses: Courses) {
+        self.section("wall", |it| {
+            it.masonry(frame, material, units, courses, true);
+        });
+        let half_length = f32::from(units) * UNIT / 2.0;
+        let middle = frame.moved(Vector(0.0, 0.0, -UNIT / 2.0));
+        self.passage(PassageKind::Wall, middle, half_length, 1.5 * UNIT);
+    }
+
     /// English bond: a course of paired stretchers, then a course of headers that tie both faces
-    /// together.
-    fn masonry(&mut self, frame: Frame, material: Material, units: u16, courses: Courses) {
+    /// together. In a thick wall headers and stretchers change places from course to course, so that
+    /// the headers tie its middle to one face and then to the other.
+    fn masonry(
+        &mut self,
+        frame: Frame,
+        material: Material,
+        units: u16,
+        courses: Courses,
+        thick: bool,
+    ) {
         let start = -f32::from(units) * UNIT / 2.0;
         // A stone's middle, `wide` units long and starting `from` units along.
         let along = |from: u16, wide: f32| start + (f32::from(from) + wide / 2.0) * UNIT;
@@ -402,11 +422,19 @@ impl Blueprint {
                     // The back's stones look inwards.
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let behind = units - from - wide as u16;
-                    for (z, yaw, begins) in [(0.5, 0.0, from), (-0.5, std::f32::consts::PI, behind)]
-                    {
+                    let faces = [(0.5, 0.0, from), (-0.5, std::f32::consts::PI, behind)];
+                    for (z, yaw, begins) in faces.into_iter().take(if thick { 1 } else { 2 }) {
                         let at = Vector(along(from, wide), y, z * UNIT);
                         let place = Place::at(begins, course, courses);
                         self.placed(frame, part, material, at, yaw, place);
+                    }
+                }
+                if thick {
+                    for from in 0..units {
+                        let at = Vector(along(from, 1.0), y, -UNIT);
+                        let place = Place::at(units - 1 - from, course, courses);
+                        let yaw = std::f32::consts::PI;
+                        self.placed(frame, Part::Header, material, at, yaw, place);
                     }
                 }
             } else {
@@ -414,6 +442,16 @@ impl Blueprint {
                     let at = Vector(along(from, 1.0), y, 0.0);
                     let place = Place::at(from, course, courses);
                     self.placed(frame, Part::Header, material, at, 0.0, place);
+                }
+                for from in (0..units).step_by(2).filter(|_| thick) {
+                    let (part, wide) = if from + 1 < units {
+                        (Part::Stretcher, 2)
+                    } else {
+                        (Part::Half, 1)
+                    };
+                    let at = Vector(along(from, f32::from(wide)), y, -1.5 * UNIT);
+                    let place = Place::at(units - from - wide, course, courses);
+                    self.placed(frame, part, material, at, std::f32::consts::PI, place);
                 }
             }
         }
