@@ -4,7 +4,8 @@
 //! by one plan after the other; `watch SEED SIDE` tells every stone of one siege with what it cost to
 //! simulate; `waste FROM TO [DIFFICULTY]` throws them over the castle while the ram taps at the door;
 //! `table FROM TO DIFFICULTY [WAY..]` tells what the scouts say of each castle and how every way goes, and adds
-//! up which are won. Difficulties are easy, normal and hard. `SET=0.3=5,1.0=1.2` forces settings, as
+//! up which are won; `aims FROM TO [DIFFICULTY]` counts the stones a wall takes, by how high they are
+//! aimed, which is what the scouts' estimate rests on. Difficulties are easy, normal and hard. `SET=0.3=5,1.0=1.2` forces settings, as
 //! ENGINE.SETTING=VALUE; `THREADS` is how many sieges are played at once.
 
 use siege_sim::gunner::{
