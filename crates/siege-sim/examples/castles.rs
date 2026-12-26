@@ -10,8 +10,8 @@ use siege_sim::gunner::{
     Captain, Crew, Heeds, Plan, Practice, carry_out, next_shot, shot_at, turns,
 };
 use siege_sim::{
-    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, Role, Scenario, Scout,
-    Side, Siege, Vector, WonBy,
+    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, PassageKind, Role,
+    Scenario, Scout, Side, Siege, Vector, WonBy,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -126,6 +126,8 @@ fn stand(seed: u32, difficulty: Difficulty) -> (String, bool) {
 #[derive(Clone, Debug)]
 struct Result {
     outcome: Outcome,
+    /// What the lowest way in leads through, and whether it is open.
+    through: Option<PassageKind>,
     seconds: u64,
     stones: usize,
     left: u16,
@@ -193,8 +195,10 @@ fn play(scenario: Scenario, plan: Plan, crew: Crew, heeds: Heeds, practice: &Pra
         .filter(|p| p.side == Side::Besiegers && p.health == Health::Down)
         .count();
     let (up, held) = siege.garrison().strength(siege.people());
+    let open = siege.breach().filter(|breach| breach.is_open());
     Result {
         outcome: siege.outcome(),
+        through: open.map(|breach| siege.scenario().structure.passages[breach.passage].kind),
         seconds: siege.ticks() / 60,
         stones: siege.shots().len(),
         left: siege.stones(),
@@ -377,7 +381,16 @@ fn scouted(seed: u32, difficulty: Difficulty) -> String {
             way.takes, way.name, way.height, way.engines
         )
     });
-    format!("SCOUT;{};{seed};{wall};{gate};{over}", difficulty.name())
+    let strong = Castle::generate(seed, difficulty).strong;
+    let weak = match (strong.walls, strong.gate) {
+        (false, _) => "walls",
+        (_, false) => "gate",
+        _ => "ground",
+    };
+    format!(
+        "SCOUT;{};{seed};weak {weak};{wall};{gate};{over}",
+        difficulty.name()
+    )
 }
 
 /// Plays every castle from `from` to `to` in every one of [`WAYS`] whose name begins with one of
@@ -404,7 +417,7 @@ fn table(from: u32, to: u32, difficulty: Difficulty, only: &[String], practice: 
                     change(&mut scenario.garrison);
                     let result = play(scenario, *plan, Crew::GOOD, *heeds, practice);
                     println!(
-                        "RAW;{};{seed};{};{:?};{};{};{};{};{};{};{};{}",
+                        "RAW;{};{seed};{};{:?};{};{};{};{};{};{};{};{};{:?}",
                         difficulty.name(),
                         ways[way].0,
                         result.outcome,
@@ -415,7 +428,8 @@ fn table(from: u32, to: u32, difficulty: Difficulty, only: &[String], practice: 
                         result.fallen,
                         result.held,
                         result.throwers,
-                        result.blows
+                        result.blows,
+                        result.through
                     );
                     results.lock().expect("no panic")[way].push((seed, result));
                 }

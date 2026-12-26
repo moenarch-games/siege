@@ -23,11 +23,8 @@ fn every_seed_gives_a_whole_castle_and_always_the_same() {
         }
         let of = |part| structure.blocks.iter().filter(|b| b.part == part).count();
         assert_eq!(of(Part::Door), 2, "{seed}");
-        let grates = of(Part::Portcullis);
-        assert!(
-            grates <= usize::from(difficulty != Difficulty::Easy),
-            "{seed}"
-        );
+        let grates = usize::from(castle.strong.gate);
+        assert_eq!(of(Part::Portcullis), grates, "{seed}");
         assert!(structure.carrier.is_some(), "{seed}");
         assert!(of(Part::Merlon) > 10, "{seed}");
         // One place before every side, the gate's first, none named twice.

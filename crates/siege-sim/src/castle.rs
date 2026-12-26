@@ -161,25 +161,6 @@ impl Strong {
             ground: weak != 2,
         }
     }
-
-    /// The builders of easy castles could afford only one of their two.
-    fn at(self, difficulty: Difficulty) -> Self {
-        match (difficulty, self.walls, self.gate) {
-            (Difficulty::Easy, true, true) => Self {
-                walls: false,
-                ..self
-            },
-            (Difficulty::Easy, true, false) => Self {
-                ground: false,
-                ..self
-            },
-            (Difficulty::Easy, ..) => Self {
-                gate: false,
-                ..self
-            },
-            _ => self,
-        }
-    }
 }
 
 /// The towers on the corners.
@@ -321,7 +302,6 @@ impl Plan {
                 *courses = by(*courses);
             }
         };
-        self.strong = self.strong.at(difficulty);
         self.style.walls = match (self.strong.walls, self.style.walls, difficulty) {
             (true, _, Difficulty::Easy) => Limestone,
             (true, Granite | Limestone, _) | (true, _, Difficulty::Hard) => Granite,

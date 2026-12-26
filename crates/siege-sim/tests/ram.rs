@@ -66,7 +66,7 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
     let (good, open) = opened(Crew::GOOD);
     assert!(open && (4..=10).contains(&good), "{good} good blows");
     let (bad, _) = opened(Crew {
-        ram: [0.6, 1.6, 0.0, 0.0],
+        ram: [0.6, 1.6, 0.0],
         heave: None,
     });
     assert!(bad >= 3 * good, "{bad} bad blows, {good} good ones");
@@ -75,7 +75,7 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
 #[test]
 fn a_rammed_gate_is_a_breach() {
     let mut siege = at_the_gate(Difficulty::Easy);
-    carry_out(&mut siege, Plan::Ram, Crew::GOOD, Heeds::ALL, |_| [0.0; 4]);
+    carry_out(&mut siege, Plan::Ram, Crew::GOOD, Heeds::ALL, |_| [0.0; 3]);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Breach));
     let passages = &siege.scenario().structure.passages;
     let gate = passages
