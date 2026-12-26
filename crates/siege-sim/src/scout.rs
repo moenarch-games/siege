@@ -195,7 +195,7 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
 /// How much is against a stretch, 0 to about 1: water, a way up, engines that rake it.
 fn against(siege: &Siege, stretch: &Stretch, steepest: f32) -> f32 {
     let to = stretch.route.to.origin;
-    let water = if siege.is_wet(to) { 0.35 } else { 0.0 };
+    let water = if siege.is_wet(to) { 0.5 } else { 0.0 };
     #[allow(clippy::cast_precision_loss)]
     let engines = 0.35 * raking(siege, to) as f32;
     water + engines + steepest

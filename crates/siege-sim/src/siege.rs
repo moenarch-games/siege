@@ -379,6 +379,22 @@ impl Siege {
             .then(|| self.causeways.share(&self.field, to))
     }
 
+    /// Seconds a full band of an engine needs for a whole way across: a tower's has to be firmer.
+    fn laying(&self, engine: usize) -> f32 {
+        match self.engines[engine] {
+            Engine::Tower(_) => moat::LAYING_FIRM,
+            Engine::Trebuchet(_) | Engine::Ram(_) => moat::LAYING,
+        }
+    }
+
+    /// Seconds a full band of an engine still needs to get across the water before its goal; none if
+    /// there is none, or a way over it.
+    #[must_use]
+    pub fn to_cross(&self, engine: usize) -> Option<f32> {
+        let share = self.crossing(engine).filter(|share| *share < 1.0)?;
+        Some(self.laying(engine) * (1.0 - share))
+    }
+
     /// Whether there is water before the wall or gate whose foot is at `foot`.
     #[must_use]
     pub fn is_wet(&self, foot: Vector) -> bool {
@@ -681,7 +697,8 @@ impl Siege {
                 && hands > 0.0
                 && let Some(to) = self.bound_for(engine)
             {
-                self.causeways.lay(&mut self.field, to, hands, self.tick);
+                let pace = hands / self.laying(engine);
+                self.causeways.lay(&mut self.field, to, pace, self.tick);
             }
         }
         let hits = self.field.drain_hits();

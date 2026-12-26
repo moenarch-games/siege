@@ -8,7 +8,6 @@ use render_engine::glam::{Vec2, Vec4};
 use siege_sim::breach::{Breach, CLIMBABLE};
 use siege_sim::engine::{GOOD_HEAVE, MOST_STEP, Timing};
 use siege_sim::math::turn;
-use siege_sim::moat::LAYING;
 use siege_sim::storm::HOLDERS;
 use siege_sim::structure::PassageKind;
 use siege_sim::{
@@ -501,12 +500,9 @@ impl Hud {
         } else {
             let steep = prospect.steepest.to_degrees();
             let weight = tower.weight().0 / 1000.0;
-            let water = siege
-                .tower()
-                .and_then(|(engine, _)| siege.crossing(engine))
-                .filter(|share| *share < 1.0);
+            let water = siege.tower().and_then(|(engine, _)| siege.to_cross(engine));
             let slope = match water {
-                Some(share) => format!("water, {:.0} s to cross", LAYING * (1.0 - share)),
+                Some(left) => format!("water, {left:.0} s to cross"),
                 None if steep < 1.0 => "level way".to_owned(),
                 None => format!("way up to {steep:.0}°"),
             };
@@ -537,9 +533,8 @@ impl Hud {
         };
         self.share(name, holds, at + Vec2::Y * 12.0 * s, right, EMBER);
         let line = at.y + 32.0 * s;
-        let water = shown.siege.ram().and_then(|(e, _)| shown.siege.crossing(e));
-        if let Some(share) = water.filter(|share| *share < 1.0) {
-            let left = LAYING * (1.0 - share);
+        let water = shown.siege.ram().and_then(|(e, _)| shown.siege.to_cross(e));
+        if let Some(left) = water {
             let said = format!("Water before the gate: {left:.0} s to cross with all hands");
             self.text(&said, Vec2::new(at.x, line), 13.0, EMBER_LIT, Side::Left);
             return;
@@ -1163,8 +1158,8 @@ fn work(siege: &Siege, number: usize) -> (String, String, bool) {
 
 /// An engine at the water, its people laying a causeway.
 fn laying(siege: &Siege, number: usize) -> (String, String, bool) {
-    let share = siege.crossing(number).unwrap_or(1.0);
-    let left = LAYING * (1.0 - share) / siege.besiegers().hands(siege.people(), number).max(0.05);
+    let hands = siege.besiegers().hands(siege.people(), number).max(0.05);
+    let left = siege.to_cross(number).unwrap_or(0.0) / hands;
     let doing = "Laying a way over the water".to_owned();
     (doing, format!("{left:.0} s to cross"), false)
 }

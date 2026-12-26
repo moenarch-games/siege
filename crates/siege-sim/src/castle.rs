@@ -573,7 +573,7 @@ impl Castle {
             Difficulty::Normal => (20, 300, 1.0),
             Difficulty::Hard => (20, 270, 1.15),
         };
-        let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.65 };
+        let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.5 };
         Self {
             seed,
             name,

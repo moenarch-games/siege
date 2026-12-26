@@ -206,7 +206,7 @@ What works today is described in the [README](../../README.md).
   strength every plan wins, with three none does.
 - **Q40.i23** What does water before a wall do (an interim answer to Q33.i17, which stays open)? Interim: ram and tower
   cannot cross it. Whoever pushes them fills a lane first, by hand and within bowshot: three quarters
-  of a minute for a full crew, longer for a small one, and the lane stays. Water is drawn as a strip of the
+  of a minute for a full crew of the ram and eighty seconds for the tower's, whose way has to be firmer, longer for a small one, and the lane stays. Water is drawn as a strip of the
   ground, not as a dug ditch; stones and people on foot are not changed by it. Recommended to keep the rule and to give it
   a real ditch when graphics are next.
 - **Q41.i23** What is the player told about a castle before anything is spent? Interim: how hard the way through a wall,

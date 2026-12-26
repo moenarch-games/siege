@@ -17,8 +17,10 @@ pub const FAR: f32 = 6.6;
 pub const MARGIN: f32 = 0.9;
 /// Half the width of a causeway.
 pub const LANE: f32 = 2.2;
-/// Seconds it takes a full band to lay one, and how many kilograms of stone spare all of it.
+/// Seconds it takes a full band to lay one that bears a ram, and one that bears a siege tower, and how
+/// many kilograms of stone spare all of it.
 pub const LAYING: f32 = 45.0;
+pub const LAYING_FIRM: f32 = 80.0;
 pub const FULL: f32 = 16_000.0;
 
 /// Which sides of a ward have water before them.
@@ -124,9 +126,9 @@ impl Causeways {
         }
     }
 
-    /// The people of an engine lay on for a tick, with this share of their hands. What lies in the
-    /// water goes under when it is done.
-    pub(crate) fn lay(&mut self, field: &mut Field, to: Frame, hands: f32, tick: u64) {
+    /// The people of an engine lay on for a tick, so much of a way a second. What lies in the water
+    /// goes under when it is done.
+    pub(crate) fn lay(&mut self, field: &mut Field, to: Frame, pace: f32, tick: u64) {
         let index = self.find(to).unwrap_or(self.all.len());
         if index == self.all.len() {
             self.all.push(Causeway {
@@ -136,7 +138,7 @@ impl Causeways {
             });
         }
         let one = &mut self.all[index];
-        one.laid += hands * TICK / LAYING;
+        one.laid += pace * TICK;
         // What lies there is looked at now and then.
         if !tick.is_multiple_of(10) {
             return;
