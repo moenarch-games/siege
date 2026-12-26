@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(stage.pile.len(), 7);
 
         // Two degrees right and into the wall.
-        for (setting, steps) in [(0, 4), (3, -9)] {
+        for (setting, steps) in [(0, 4), (2, -9)] {
             siege.tick(&[Command::Adjust {
                 engine: 0,
                 setting,

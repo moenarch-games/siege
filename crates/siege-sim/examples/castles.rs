@@ -11,7 +11,7 @@ use siege_sim::gunner::{
 };
 use siege_sim::{
     Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Outcome, PassageKind, Role,
-    Scenario, Scout, Side, Siege, Vector, WonBy,
+    Scenario, Side, Siege, Vector, WonBy,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -357,7 +357,8 @@ const WAYS: [Way; 24] = [
 
 /// What is told of a castle before anything is spent: how much of the means each way in takes.
 fn scouted(seed: u32, difficulty: Difficulty) -> String {
-    let scout = Scout::of(&Siege::new(Scenario::castle(seed, difficulty)));
+    let siege = Siege::new(Scenario::castle(seed, difficulty));
+    let scout = siege.scout();
     let wall = scout.wall.map_or(String::new(), |way| {
         let (stone, takes) = (way.stone.name(), way.takes);
         format!(

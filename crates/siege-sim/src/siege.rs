@@ -17,6 +17,7 @@ use crate::mound::Mound;
 use crate::parts::Part;
 use crate::people::{People, Side};
 use crate::scenario::{EngineSpec, Scenario};
+use crate::scout::Scout;
 use crate::storm::Storm;
 use crate::stretch::{PARAPET_HEIGHT, Prospect};
 use crate::structure::{Block, Frame, PassageKind, Place};
@@ -147,6 +148,7 @@ pub struct Siege {
     missiles: Missiles,
     storm: Storm,
     causeways: Causeways,
+    scout: Scout,
 }
 
 impl Siege {
@@ -240,7 +242,7 @@ impl Siege {
         let mut people = People::default();
         let garrison = Garrison::new(&mut people, structure, &blocks, scenario.garrison);
         let besiegers = Besiegers::new(&mut people, &engines, scenario.company);
-        Self {
+        let mut this = Self {
             stones: scenario.stones.saturating_sub(1),
             scenario,
             field,
@@ -266,7 +268,16 @@ impl Siege {
             missiles: Missiles::default(),
             storm: Storm::default(),
             causeways: Causeways::default(),
-        }
+            scout: Scout::default(),
+        };
+        this.scout = Scout::of(&this);
+        this
+    }
+
+    /// What was told of the castle before anything was spent.
+    #[must_use]
+    pub fn scout(&self) -> &Scout {
+        &self.scout
     }
 
     #[must_use]

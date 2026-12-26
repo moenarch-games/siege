@@ -6,7 +6,6 @@ use crate::engine::EngineState;
 use crate::garrison::works::Mending;
 use crate::math::{Vector, turn};
 use crate::scenario::Scenario;
-use crate::scout::Scout;
 use crate::siege::{Command, Outcome, Siege};
 use crate::stretch::{Lands, Stance};
 use crate::structure::{Blueprint, PassageKind};
@@ -451,7 +450,7 @@ pub enum Plan {
     Press,
     /// Everything, one after the other: the stones, then the ram, then the tower.
     InTurn,
-    /// Whatever the castle invites to by its [`Scout`]: stones on a wall, stones and then the ram, or
+    /// Whatever the castle invites to by its [`crate::Scout`]: stones on a wall, stones and then the ram, or
     /// stones and the tower.
     Read,
 }
@@ -584,7 +583,7 @@ impl Captain {
         }
         if siege.ticks() == 0 {
             if self.plan == Plan::Read {
-                self.plan = Scout::of(siege).plan();
+                self.plan = siege.scout().plan();
             }
             if matches!(
                 self.plan,

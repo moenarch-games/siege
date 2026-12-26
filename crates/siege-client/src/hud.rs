@@ -13,7 +13,7 @@ use siege_sim::storm::HOLDERS;
 use siege_sim::structure::PassageKind;
 use siege_sim::{
     Banner, Barrier, Blow, Difficulty, Ease, Engine, EngineState, Lands, Loss, Outcome, Ram,
-    Scenario, Scout, Setting, Shot, Siege, Stance, Tower, Vector, WonBy,
+    Scenario, Scout, Setting, Shot, Siege, Stance, Tower, Vector, WayIn, WonBy,
 };
 
 /// What a click does.
@@ -697,7 +697,7 @@ impl Hud {
         let whole = shown.whole[breach.passage].max(0.1);
         let under = at + Vec2::Y * (panel.y + 6.0 * s);
         if is_untouched(siege) {
-            self.scout(&Scout::of(siege), under, panel.x);
+            self.scout(siege.scout(), under, panel.x);
         } else {
             self.banner(siege, under, panel.x);
         }
@@ -932,7 +932,7 @@ impl Hud {
             }
             _ => ("THE CASTLE HOLDS", why_lost(siege).to_owned(), INK),
         };
-        let panel = Vec2::new(430.0 * s, 158.0 * s);
+        let panel = Vec2::new(480.0 * s, 182.0 * s);
         let at = Vec2::new((size.x - panel.x) / 2.0, 104.0 * s).round();
         self.rect(at, panel, 10.0, Vec4::new(0.012, 0.011, 0.010, 0.9));
         self.click(at, panel, Button::Select(usize::MAX));
@@ -951,6 +951,8 @@ impl Hud {
             INK,
             Side::Middle,
         );
+        let line = Vec2::new(middle, at.y + 93.0 * s);
+        self.text(&reckoning(siege), line, 13.0, FADED, Side::Middle);
         if self.split {
             return;
         }
@@ -959,7 +961,7 @@ impl Hud {
             ("AGAIN  ·  R", Button::Restart, -1.0),
             ("NEW CASTLE  ·  N", Button::NewCastle, 1.0),
         ] {
-            let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 96.0 * s);
+            let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 118.0 * s);
             let over =
                 shown.pointer.cmpge(place).all() && shown.pointer.cmplt(place + button).all();
             self.rect(place, button, 6.0, if over { EMBER_LIT } else { EMBER });
@@ -1011,6 +1013,26 @@ fn spent(siege: &Siege) -> String {
         "without a stone thrown".to_owned()
     } else {
         format!("after {}", parts.join(" and "))
+    }
+}
+
+/// What a siege has cost, and for a lost one which way in the scout had thought the easiest.
+fn reckoning(siege: &Siege) -> String {
+    let (up, whole) = siege.besiegers().strength(siege.people());
+    #[allow(clippy::cast_precision_loss)]
+    let took = clock(siege.ticks() as f32 * siege_sim::TICK);
+    let cost = format!("It cost {} of {whole} people and {took}.", whole - up);
+    let easiest = siege.scout().easiest();
+    match (siege.outcome(), easiest) {
+        (Outcome::Lost, Some(way)) => {
+            let way = match way {
+                WayIn::Wall => "through a wall",
+                WayIn::Gate => "through the gate",
+                WayIn::Over => "over a wall",
+            };
+            format!("{cost} The scout thought it easiest {way}.")
+        }
+        _ => cost,
     }
 }
 

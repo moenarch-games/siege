@@ -91,8 +91,16 @@ macro_rules! eased {
 }
 eased!(ThroughAWall, ThroughTheGate, OverAWall);
 
+/// One of the ways in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WayIn {
+    Wall,
+    Gate,
+    Over,
+}
+
 /// See the module.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scout {
     pub wall: Option<ThroughAWall>,
     pub gate: Option<ThroughTheGate>,
@@ -102,7 +110,7 @@ pub struct Scout {
 impl Scout {
     /// Rides around the castle.
     #[must_use]
-    pub fn of(siege: &Siege) -> Self {
+    pub(crate) fn of(siege: &Siege) -> Self {
         Self {
             wall: wall(siege),
             gate: gate(siege),
@@ -110,17 +118,26 @@ impl Scout {
         }
     }
 
-    /// The plan that takes the easiest way in.
+    /// The way in that takes the least.
     #[must_use]
-    pub fn plan(&self) -> Plan {
+    pub fn easiest(&self) -> Option<WayIn> {
         let ways = [
-            self.wall.map(|way| (way.takes, Plan::Stones(1))),
-            self.gate.map(|way| (way.takes, Plan::Both)),
-            self.over.map(|way| (way.takes, Plan::Cover)),
+            self.wall.map(|way| (way.takes, WayIn::Wall)),
+            self.gate.map(|way| (way.takes, WayIn::Gate)),
+            self.over.map(|way| (way.takes, WayIn::Over)),
         ];
         let ways = ways.into_iter().flatten();
-        ways.min_by(|a, b| a.0.total_cmp(&b.0))
-            .map_or(Plan::Both, |(_, plan)| plan)
+        ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
+    }
+
+    /// The plan that goes there, with stones to help it.
+    #[must_use]
+    pub fn plan(&self) -> Plan {
+        match self.easiest() {
+            Some(WayIn::Wall) => Plan::Stones(1),
+            Some(WayIn::Gate) | None => Plan::Both,
+            Some(WayIn::Over) => Plan::Cover,
+        }
     }
 }
 
