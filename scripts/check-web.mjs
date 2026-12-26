@@ -4,7 +4,7 @@
 // defended castle to its end, and send a siege tower up to another until its party is on the wall.
 // Saves pictures on the way.
 //
-//   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]
+//   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 301]
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
 // with its software renderer, a second or more a frame: this takes some minutes and shows that the
@@ -19,7 +19,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
 const [out, ...rest] = process.argv.slice(2);
 const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 if (!out) {
-  console.error("usage: node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]");
+  console.error("usage: node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 301]");
   process.exit(2);
 }
 await mkdir(out, { recursive: true });
@@ -39,7 +39,8 @@ if (!url) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${server.address().port}/`;
 }
-const seed = Number(option("--seed") ?? 3);
+// One without water before its gate.
+const seed = Number(option("--seed") ?? 301);
 url += `?renderer=${option("--renderer") ?? "webgl2"}&seed=${seed}&difficulty=easy&catchup=240`;
 // A gentle garrison, so that the ram's crew lives to strike; the siege at the end is a Normal one.
 
@@ -137,8 +138,8 @@ try {
   console.log("over:", JSON.stringify({ ...over, buttons: undefined }));
   await picture("over");
 
-  // The siege tower alone against an Easy castle: it comes up to the wall and its party goes over.
-  await navigate(`${url}&plan=tower`);
+  // The siege tower alone against an Easy castle with level ground before a wall: it comes up to the wall and its party goes over.
+  await navigate(url.replace(`seed=${seed}`, "seed=308") + "&plan=tower");
   await until("the tower", (s) => s.tower);
   await press("Engine(2)");
   await until("the tower's panel", (s) => s.chosen === 2);

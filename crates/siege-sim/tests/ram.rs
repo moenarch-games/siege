@@ -2,15 +2,19 @@
 
 use siege_sim::gunner::{Crew, Heeds, Plan, carry_out};
 use siege_sim::{
-    Banner, Barrier, Blow, Command, Difficulty, EngineState, GarrisonSpec, Outcome, PassageKind,
-    Role, Scenario, Siege, WonBy,
+    Banner, Barrier, Blow, Castle, Command, Difficulty, EngineState, GarrisonSpec, Outcome,
+    PassageKind, Role, Scenario, Siege, WonBy,
 };
 
 /// The gate of a castle that nobody holds.
 fn at_the_gate(difficulty: Difficulty) -> Siege {
+    unheld(4, difficulty)
+}
+
+fn unheld(seed: u32, difficulty: Difficulty) -> Siege {
     Siege::new(Scenario {
         garrison: GarrisonSpec::NONE,
-        ..Scenario::castle(4, difficulty)
+        ..Scenario::castle(seed, difficulty)
     })
 }
 
@@ -88,7 +92,9 @@ fn a_rammed_gate_is_a_breach() {
 
 #[test]
 fn a_portcullis_is_met_before_the_doors() {
-    let mut siege = at_the_gate(Difficulty::Hard);
+    let strong = |&seed: &u32| Castle::generate(seed, Difficulty::Hard).strong.gate;
+    let seed = (1..20).find(strong).expect("a strong gate");
+    let mut siege = unheld(seed, Difficulty::Hard);
     let meets = |siege: &Siege| siege.gate().and_then(|gate| gate.barrier()).map(|(b, _)| b);
     assert_eq!(meets(&siege), Some(Barrier::Portcullis));
     ram(&mut siege, Crew::GOOD, |siege| {
