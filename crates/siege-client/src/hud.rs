@@ -8,10 +8,11 @@ use render_engine::glam::{Vec2, Vec4};
 use siege_sim::breach::{Breach, CLIMBABLE};
 use siege_sim::engine::{GOOD_HEAVE, MOST_STEP, Timing};
 use siege_sim::math::turn;
+use siege_sim::storm::HOLDERS;
 use siege_sim::structure::PassageKind;
 use siege_sim::{
-    Banner, Barrier, Blow, Difficulty, Engine, EngineState, Outcome, Ram, Scenario, Setting, Shot,
-    Siege, Vector, WonBy,
+    Banner, Barrier, Blow, Difficulty, Engine, EngineState, Lands, Loss, Outcome, Ram, Scenario,
+    Setting, Shot, Siege, Stance, Tower, Vector, WonBy,
 };
 
 /// What a click does.
@@ -171,7 +172,7 @@ impl Hud {
 
     #[allow(clippy::cast_precision_loss)]
     fn engine_height(&self, shown: &Shown) -> f32 {
-        (236.0 + 43.0 * most_settings(shown.siege) as f32) * self.scale
+        (236.0 + 43.0 * most_rows(shown.siege) as f32) * self.scale
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -181,7 +182,7 @@ impl Hud {
         let settings = engine.settings();
         let (width, row) = (322.0 * s, 43.0 * s);
         // As high as the engine with the most settings makes it: the panel stays where it is.
-        let rows = most_settings(shown.siege);
+        let rows = most_rows(shown.siege);
         let height = self.engine_height(shown);
         let at = Vec2::new(16.0 * s, size.y - height - 16.0 * s);
         self.rect(at, Vec2::new(width, height), 8.0, PANEL);
@@ -190,17 +191,22 @@ impl Hud {
         let right = at.x + width - 16.0 * s;
         self.tabs(shown, at, width);
         let at = at + Vec2::Y * 34.0 * s;
-        let (doing, label, ready) = work(shown.siege, engine);
+        let (doing, label, ready) = work(shown.siege, shown.engine);
         let title = at.y + 24.0 * s;
         let color = if ready { GOLD } else { FADED };
         self.text(&doing, Vec2::new(left, title), 14.0, color, Side::Left);
         self.danger(shown.siege, engine, Vec2::new(right, title));
         let crew = Vec2::new(left, at.y + 45.0 * s);
         self.muster(shown.siege, shown.engine, crew, right);
-        if let Some(ram) = engine.as_ram() {
-            self.shed(shown, ram, Vec2::new(left, at.y + 60.0 * s), right);
-        } else {
-            self.side(shown, Vec2::new(left, at.y + 62.0 * s), right);
+        let state = Vec2::new(left, at.y + 60.0 * s);
+        match engine {
+            Engine::Ram(ram) => self.shed(shown, ("Shed", ram.soundness()), None, state, right),
+            Engine::Tower(tower) => {
+                let sound = tower.storeys().into_iter().fold(1.0, f32::min);
+                let fire = Some(tower.fire()).filter(|fire| *fire > 0.0);
+                self.shed(shown, ("Frame", sound), fire, state, right);
+            }
+            Engine::Trebuchet(_) => self.side(shown, Vec2::new(left, at.y + 62.0 * s), right),
         }
         let mut y = at.y + 104.0 * s;
         for (index, setting) in settings.iter().enumerate() {
@@ -242,7 +248,9 @@ impl Hud {
                 Button::Turn(index, 1),
             );
             let value = Vec2::new((less.x + knob.x + more.x) / 2.0, y + 21.0 * s);
-            self.text(&reading(setting), value, 16.0, INK, Side::Middle);
+            let read = reading(engine, setting);
+            let size = if read.len() > 8 { 13.0 } else { 16.0 };
+            self.text(&read, value, size, INK, Side::Middle);
             // Where the value is in its range.
             let bar = Vec2::new(left, y + 33.0 * s);
             let bar_size = Vec2::new(less.x - left - 16.0 * s, 3.0 * s);
@@ -257,8 +265,11 @@ impl Hud {
         }
         if let Some(ram) = engine.as_ram() {
             self.gate(shown, ram, Vec2::new(left, y), right);
-            y += row * (rows - settings.len()) as f32;
         }
+        if let Some(tower) = engine.as_tower() {
+            self.prospect(shown.siege, tower, Vec2::new(left, y));
+        }
+        y += row * (rows - settings.len()) as f32;
         match engine
             .as_ram()
             .map(|ram| ram.until_strike(shown.siege.field()))
@@ -358,7 +369,13 @@ impl Hud {
         let besiegers = siege.besiegers();
         let muster = besiegers.muster(siege.people(), engine);
         self.text("Crew", at, 14.0, FADED, Side::Left);
-        let dot = 11.0 * s;
+        // A tower has a lot of people: two rows of small dots.
+        let many = muster.whole > 8;
+        let (dot, step) = if many {
+            (7.0 * s, 10.0)
+        } else {
+            (11.0 * s, 15.0)
+        };
         for i in 0..muster.whole {
             let color = if i < muster.fit {
                 INK
@@ -367,7 +384,9 @@ impl Hud {
             } else {
                 Vec4::new(0.12, 0.11, 0.10, 1.0)
             };
-            let place = Vec2::new(at.x + (74.0 + 15.0 * i as f32) * s, at.y - dot / 2.0);
+            let (column, row) = if many { (i % 8, i / 8) } else { (i, 0) };
+            let drop = if many { row as f32 * 9.0 - 8.0 } else { -5.5 };
+            let place = Vec2::new(at.x + (74.0 + step * column as f32) * s, at.y + drop * s);
             self.rect(place, Vec2::splat(dot), 5.5, color);
         }
         let driven = besiegers.bands().get(engine).is_some_and(|b| b.driven_off);
@@ -379,8 +398,15 @@ impl Hud {
         self.text(&text, Vec2::new(right, at.y), 13.0, FADED, Side::Right);
     }
 
-    /// What is left of the ram's house, and the way back.
-    fn shed(&mut self, shown: &Shown, ram: &Ram, at: Vec2, right: f32) {
+    /// What is left of an engine's house, how far it burns, and the way back.
+    fn shed(
+        &mut self,
+        shown: &Shown,
+        (name, sound): (&str, f32),
+        fire: Option<f32>,
+        at: Vec2,
+        right: f32,
+    ) {
         let s = self.scale;
         let back = Vec2::new(66.0 * s, 28.0 * s);
         let place = Vec2::new(right - back.x, at.y + 5.0 * s);
@@ -394,7 +420,83 @@ impl Hud {
         );
         let end = place.x - 12.0 * s;
         let line = Vec2::new(at.x, at.y + 19.0 * s);
-        self.share("Shed", ram.soundness(), line, end, INK);
+        match fire {
+            Some(fire) => {
+                self.share(name, sound, line - Vec2::Y * 7.0 * s, end, INK);
+                self.share("Fire", fire, line + Vec2::Y * 9.0 * s, end, EMBER_LIT);
+            }
+            None => self.share(name, sound, line, end, INK),
+        }
+    }
+
+    /// What can be told of a siege tower's way before it goes, and then how it fares over the wall.
+    fn prospect(&mut self, siege: &Siege, tower: &Tower, at: Vec2) {
+        let s = self.scale;
+        let Some(prospect) = siege.prospect() else {
+            return;
+        };
+        let camped = tower.state() == EngineState::Camped;
+        let lands = siege.storm().lands().unwrap_or(prospect.lands);
+        let over = prospect.hinge - prospect.top;
+        let (bridge, good) = match lands {
+            Lands::Well => (
+                format!(
+                    "Bridge {:.1} m, wall {:.1} m: it lands",
+                    prospect.hinge, prospect.top
+                ),
+                true,
+            ),
+            Lands::TooLow => (
+                format!("Bridge {:.1} m too low for this wall", -over),
+                false,
+            ),
+            Lands::TooHigh => (format!("Bridge {over:.1} m too high for this wall"), false),
+            Lands::Short => (
+                "The slope leans it back: bridge too short".to_owned(),
+                false,
+            ),
+            Lands::NoWalk => ("No walk is left there to step on".to_owned(), false),
+        };
+        let line = at + Vec2::Y * 9.0 * s;
+        self.text(
+            &bridge,
+            line,
+            13.0,
+            if good { INK } else { EMBER_LIT },
+            Side::Left,
+        );
+        let (sent, whole) = {
+            let muster = siege.storm().on_the_wall(siege.people());
+            (muster, siege.storm().hold(siege.garrison(), siege.people()))
+        };
+        let (text, good) = if tower.state() == EngineState::Bridged {
+            let (held, needed) = whole;
+            (
+                format!("{sent} on the wall, held {held:.0} of {needed:.0} s"),
+                sent > 0,
+            )
+        } else {
+            let steep = prospect.steepest.to_degrees();
+            let weight = tower.weight().0 / 1000.0;
+            let slope = if steep < 1.0 {
+                "level way".to_owned()
+            } else {
+                format!("way up to {steep:.0}°")
+            };
+            match prospect.footing {
+                Stance::Steady => (format!("{weight:.1} t, {slope}: steady"), true),
+                Stance::TopHeavy => (format!("{weight:.1} t, {slope}: top-heavy"), false),
+                Stance::Tips => (format!("{weight:.1} t, {slope}: it will tip"), !camped),
+            }
+        };
+        let line = line + Vec2::Y * 19.0 * s;
+        self.text(
+            &text,
+            line,
+            13.0,
+            if good { INK } else { EMBER_LIT },
+            Side::Left,
+        );
     }
 
     /// What is left of what the ram strikes, and how well its crew is in step.
@@ -601,14 +703,23 @@ impl Hud {
         self.text(&text, Vec2::new(right, at.y), 13.0, INK, Side::Right);
     }
 
-    /// Says why a fallen banner does not count yet.
+    /// Says what is going on over the wall, or why a fallen banner does not count yet.
     fn banner(&mut self, siege: &Siege, at: Vec2, width: f32) {
         let s = self.scale;
+        let on_the_wall = siege.storm().on_the_wall(siege.people());
+        let (held, needed) = siege.storm().hold(siege.garrison(), siege.people());
         let line = match siege.banner() {
-            Some(Banner::Down) => "The banner lies, but its tower stands: bring that down.",
-            Some(Banner::Exposed) => "Its tower is down, but the banner still flies.",
+            _ if held > 0.0 => format!("The wall is yours: held for {held:.0} of {needed:.0} s."),
+            _ if on_the_wall > 0 => format!(
+                "{on_the_wall} on the wall: {HOLDERS} have to hold it with nobody left to fight."
+            ),
+            Some(Banner::Down) => {
+                "The banner lies, but its tower stands: bring that down.".to_owned()
+            }
+            Some(Banner::Exposed) => "Its tower is down, but the banner still flies.".to_owned(),
             _ => return,
         };
+        let line = line.as_str();
         self.rect(at, Vec2::new(width, 28.0 * s), 6.0, PANEL);
         let middle = at + Vec2::new(width / 2.0, 14.0 * s);
         self.text(line, middle, 14.0, GOLD, Side::Middle);
@@ -656,7 +767,7 @@ impl Hud {
             ],
             None => [
                 "Open a way in and keep it open, or break the garrison.".to_owned(),
-                "T for the ram, P to stop time. Drag turns, right-drag moves, wheel zooms"
+                "T for ram and tower, P to stop time. Drag turns, right-drag moves, wheel zooms"
                     .to_owned(),
             ],
         };
@@ -697,6 +808,14 @@ impl Hud {
                 (
                     "THE GARRISON GIVES UP",
                     format!("{up} of {whole} are left after {used}."),
+                    GOLD,
+                )
+            }
+            Outcome::Won(WonBy::Wall) => {
+                let there = siege.storm().on_the_wall(siege.people());
+                (
+                    "OVER THE WALL",
+                    format!("{there} hold it after {used}."),
                     GOLD,
                 )
             }
@@ -757,6 +876,15 @@ fn spent(siege: &Siege) -> String {
 /// What ended a siege that was lost.
 fn why_lost(siege: &Siege) -> &'static str {
     let gone = |engine| siege.besiegers().is_lost(siege.people(), engine);
+    if let Some((_, tower)) = siege.tower()
+        && let Some(loss) = tower.loss()
+    {
+        return match loss {
+            Loss::Burnt => "The tower burnt down, and nothing else is left.",
+            Loss::Toppled => "The tower fell, and nothing else is left.",
+            Loss::Broken => "The tower was broken, and nothing else is left.",
+        };
+    }
     match (gone(0), siege.ram().is_some_and(|(engine, _)| gone(engine))) {
         (true, true) => "Nobody is left to work the engines.",
         (true, false) => "The trebuchet's crew is gone, and the ram can do no more.",
@@ -771,13 +899,13 @@ fn bows_on(siege: &Siege, at: Vector) -> usize {
 }
 
 /// What an engine is doing, what its button says, and whether that does anything now.
-fn work(siege: &Siege, engine: &Engine) -> (String, String, bool) {
+fn work(siege: &Siege, number: usize) -> (String, String, bool) {
+    let engine = &siege.engines()[number];
     let said = |doing: &str, label: &str, ready| (doing.to_owned(), label.to_owned(), ready);
     let both = |text: &str| said(text, text, false);
     if siege.outcome() != Outcome::Playing {
         return both("The siege is over");
     }
-    let number = usize::from(engine.as_ram().is_some());
     let muster = siege.besiegers().muster(siege.people(), number);
     let hands = siege.besiegers().hands(siege.people(), number);
     if siege.besiegers().is_lost(siege.people(), number) && !engine.is_spent() {
@@ -790,10 +918,39 @@ fn work(siege: &Siege, engine: &Engine) -> (String, String, bool) {
             doing.to_owned()
         }
     };
+    if let Engine::Tower(tower) = engine {
+        return match tower.state() {
+            EngineState::Camped if muster.wounded > 0 => {
+                said("In camp, binding up wounds", "ROLL OUT  ·  SPACE", true)
+            }
+            EngineState::Camped => said("In camp, out of reach", "ROLL OUT  ·  SPACE", true),
+            EngineState::Rolling if tower.is_clearing() => both("Clearing the way"),
+            EngineState::Rolling if tower.is_going_back() => {
+                said("Going back", "TURN ROUND  ·  SPACE", true)
+            }
+            EngineState::Rolling if hands <= 0.0 => {
+                said("Its people are coming up", "On its way", false)
+            }
+            EngineState::Rolling => {
+                let left = tower.way().0 - siege_sim::engine::tower::DOCK;
+                let label = format!("{:.0} m to the wall", left.max(0.0));
+                (at_work("On its way"), label, false)
+            }
+            EngineState::Ready => said("At the wall", "BRIDGE DOWN  ·  SPACE", true),
+            EngineState::Throwing => both("Letting the bridge down"),
+            EngineState::Winding => both("Hauling the bridge up"),
+            EngineState::Bridged => said("The bridge is down", "They go over", false),
+            _ => match tower.loss() {
+                Some(Loss::Toppled) => both("Toppled"),
+                Some(Loss::Burnt) => both("Burnt down"),
+                _ => both("Broken"),
+            },
+        };
+    }
     let Some(ram) = engine.as_ram() else {
         let left = match engine {
             Engine::Trebuchet(engine) => engine.setting_up(),
-            Engine::Ram(_) => 0.0,
+            _ => 0.0,
         };
         return match engine.state() {
             EngineState::Ready => said("Ready", "LOOSE  ·  SPACE", true),
@@ -823,7 +980,7 @@ fn work(siege: &Siege, engine: &Engine) -> (String, String, bool) {
         EngineState::Throwing if ram.has_heaved() => said("Swinging", "Heaved", false),
         EngineState::Throwing => said("Swinging", "HEAVE  ·  SPACE", true),
         EngineState::Wrecked => both("Wrecked"),
-        EngineState::Empty | EngineState::Moving => {
+        EngineState::Empty | EngineState::Moving | EngineState::Bridged => {
             match siege.gate().and_then(|gate| gate.barrier()) {
                 Some(_) => said("The crew is worn out", "Worn out", false),
                 None => both("The gate is open"),
@@ -865,7 +1022,10 @@ fn built_of(scenario: &Scenario) -> String {
 }
 
 /// A setting's value and unit, with as many decimals as its step needs.
-fn reading(setting: &Setting) -> String {
+fn reading(engine: &Engine, setting: &Setting) -> String {
+    if let (Engine::Tower(tower), "Stretch") = (engine, setting.name) {
+        return tower.stretch().name.to_owned();
+    }
     let decimals = [1.0, 10.0, 100.0]
         .iter()
         .position(|scale| {
@@ -888,12 +1048,17 @@ fn advice(siege: &Siege, engine: &Engine, setting: &Setting) -> String {
             let (here, there) = (bows_on(siege, foot), bows_on(siege, foot + back));
             format!("{here} bows reach here, {there} from 4 m farther back.")
         }
-        _ => hint(setting).to_owned(),
+        _ => hint(engine, setting).to_owned(),
     }
 }
 
-fn hint(setting: &Setting) -> &'static str {
+fn hint(engine: &Engine, setting: &Setting) -> &'static str {
     match setting.name {
+        "Hides" if engine.as_tower().is_some() => "Keep fire and arrows off; heavy, and high up.",
+        "Stretch" => "Which wall it goes to; chosen in camp.",
+        "Aside" => "Beside the middle of the wall.",
+        "Bridge" => "Over the battlements is best; higher tips sooner.",
+        "Party" => "Go over the wall; the rest of the 16 push.",
         "Heading" => "Turns the engine: more is to the right.",
         "Counterweight" => "Heavier throws faster and farther.",
         "Sling" => "Longer throws faster and lets go later.",
@@ -938,9 +1103,10 @@ fn whereabouts(siege: &Siege, shot: &Shot) -> String {
 /// The size of the castle's panel.
 const CASTLE: Vec2 = Vec2::new(250.0, 142.0);
 
-fn most_settings(siege: &Siege) -> usize {
-    let settings = siege.engines().iter().map(|e| e.settings().len());
-    settings.max().unwrap_or(0)
+/// The rows of the engine that needs most: a siege tower says as much again about its way.
+fn most_rows(siege: &Siege) -> usize {
+    let rows = |engine: &Engine| engine.settings().len() + usize::from(engine.as_tower().is_some());
+    siege.engines().iter().map(rows).max().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -979,7 +1145,7 @@ mod tests {
                     .flat_map(|i| [Button::Turn(i, 1), Button::Turn(i, -1)])
                     .chain([
                         Button::Act,
-                        Button::Engine(1 - engine),
+                        Button::Engine((engine + 1) % siege.engines().len()),
                         Button::Level(Difficulty::Easy),
                         Button::Restart,
                         Button::NewCastle,

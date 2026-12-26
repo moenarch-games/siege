@@ -43,7 +43,7 @@ pub const REACH: &str = "siege.reach";
 const CATALOG: [(&str, &str, &[&str]); 25] = [
     (ACT, "Work the engine", &["Space", "Enter"]),
     (NEXT_ENGINE, "The other engine", &["KeyT"]),
-    (WITHDRAW, "Take the ram back", &["KeyB"]),
+    (WITHDRAW, "Take the ram or the tower back", &["KeyB"]),
     (NEXT_SETTING, "Next setting", &["ArrowDown"]),
     (PREVIOUS_SETTING, "Previous setting", &["ArrowUp"]),
     (MORE, "Turn the setting up", &["ArrowRight"]),

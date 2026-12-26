@@ -2,7 +2,7 @@
 //! and the frame that shows it. It knows no window; [`crate::app`] and the offscreen run feed it.
 
 use crate::audio::Sounds;
-use crate::camera::{Camera, FOV_Y, View};
+use crate::camera::{Camera, FOV_Y, View, has_come_up, watched_tower};
 use crate::controls::{self, Controls};
 use crate::effects::Effects;
 use crate::gpu::Gpu;
@@ -253,7 +253,7 @@ impl Game {
                 }
             }
             Button::Act => {
-                // The ram rolls up out of the first picture: go with it.
+                // The ram and the tower roll up out of the first picture: go with it.
                 let engine = self.engine;
                 if self.chosen().state() == EngineState::Camped && self.camera.view().is_some() {
                     self.look(View::Engine);
@@ -262,7 +262,12 @@ impl Game {
             }
             Button::Engine(engine) => self.choose(engine),
             Button::Withdraw => {
-                if let Some((engine, _)) = self.siege.ram() {
+                // The chosen engine, or else the ram: the trebuchet has nowhere to go back to.
+                let engine = match self.chosen() {
+                    Engine::Trebuchet(_) => self.siege.ram().map(|(engine, _)| engine),
+                    _ => Some(self.engine),
+                };
+                if let Some(engine) = engine {
                     self.commands.push(Command::Withdraw { engine });
                 }
             }
@@ -476,6 +481,9 @@ impl Game {
         self.follow_haul();
         self.motion.read(&self.siege);
         self.effects.tick(gpu, self.siege.events());
+        if let Some((_, tower)) = self.siege.tower() {
+            self.effects.burn(gpu, tower, self.siege.ticks());
+        }
         let now = self.now_ms();
         if let Some(sounds) = &mut self.sounds {
             sounds.tick(self.siege.events(), now);
@@ -541,6 +549,8 @@ impl Game {
         } else {
             self.owed += seconds;
         }
+        let come_up = |game: &Self| game.siege.tower().is_some_and(|(_, t)| has_come_up(t));
+        let before = come_up(self);
         let mut ticks = 0;
         while self.owed >= TICK {
             if ticks == self.most_ticks {
@@ -552,9 +562,22 @@ impl Game {
             ticks += 1;
         }
         self.particle_steps = (self.particle_steps + ticks).min(MOST_PARTICLE_STEPS);
+        // Whoever goes along with the tower sees its bridge come down from beside it.
+        if self.camera.view() == Some(View::Engine)
+            && matches!(self.chosen(), Engine::Tower(_))
+            && !before
+            && come_up(self)
+        {
+            self.look(View::Engine);
+        }
         let watched = match self.camera.view() {
-            Some(View::Engine) => (self.chosen().as_ram())
-                .map(|ram| vec3(ram.stand().0) + Vec3::Y * 2.0 + self.ahead_of_the_ram()),
+            Some(View::Engine) => match self.chosen() {
+                Engine::Ram(ram) => {
+                    Some(vec3(ram.stand().0) + Vec3::Y * 2.0 + self.ahead_of_the_ram())
+                }
+                Engine::Tower(tower) => Some(watched_tower(tower)),
+                Engine::Trebuchet(_) => self.watched(),
+            },
             _ => self.watched(),
         };
         self.camera.tick(seconds, watched);
@@ -577,8 +600,12 @@ impl Game {
             share,
             (self.seconds, eye),
         );
-        self.stage
-            .mark(&mut gpu.world, &self.siege, self.reach && !self.bare);
+        self.stage.mark(
+            &mut gpu.world,
+            &self.siege,
+            self.reach && !self.bare,
+            (!self.bare).then_some(self.engine),
+        );
         #[allow(clippy::cast_precision_loss)]
         let size = Vec2::new(gpu.size().0 as f32, gpu.size().1 as f32);
         self.hud.lay_out(
@@ -648,6 +675,17 @@ impl Game {
                 "far": ram.way().0,
                 "hides": ram.hides(),
                 "until": ram.until_strike(siege.field()),
+            })),
+            "tower": siege.tower().map(|(engine, tower)| serde_json::json!({
+                "engine": engine,
+                "state": format!("{:?}", tower.state()),
+                "far": tower.way().0,
+                "at": vec3(tower.stand().0).to_array(),
+                "storeys": tower.storeys(),
+                "fire": tower.fire(),
+                "loss": tower.loss().map(|loss| format!("{loss:?}")),
+                "lands": siege.storm().lands().map(|lands| format!("{lands:?}")),
+                "onTheWall": siege.storm().on_the_wall(siege.people()),
             })),
             "blows": siege.blows().len(),
             "gate": siege.gate().map(siege_sim::Gateway::holds),

@@ -1,7 +1,8 @@
 // Opens the built page (or --url) in headless Chromium with the castle of --seed, aims with the
 // mouse and the keyboard, looses a stone and waits for the next to be loaded, brings the ram up
 // and strikes the gate with it, asks for a new castle. Then has the gunner of the checks besiege a
-// defended castle to its end. Saves pictures on the way.
+// defended castle to its end, and send a siege tower up to another until its party is on the wall.
+// Saves pictures on the way.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 3]
 //
@@ -132,6 +133,15 @@ try {
   const over = await until("the end of the siege", (s) => s.outcome !== "playing", 600);
   console.log("over:", JSON.stringify({ ...over, buttons: undefined }));
   await picture("over");
+
+  // The siege tower alone against an Easy castle: it comes up to the wall and its party goes over.
+  await page.goto(`${url}&plan=tower`);
+  await until("the tower on its way", (s) => s.tower?.state === "Rolling" && s.tower.far < 30, 60);
+  await picture("tower");
+  await until("its bridge on the wall", (s) => s.tower.lands === "Well", 90);
+  await picture("bridge");
+  await until("somebody on the wall", (s) => s.tower.onTheWall > 0, 60);
+  await picture("over-the-wall");
 } catch (error) {
   problems.push(String(error));
   await picture("failed").catch(() => {});

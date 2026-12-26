@@ -39,6 +39,8 @@ pub struct Look {
 pub struct Kits {
     pub castle: Option<Art>,
     pub garrison: Option<Figures>,
+    /// The siege tower and who goes over its bridge.
+    pub tower: Option<Figures>,
 }
 
 /// See the module.
@@ -59,12 +61,14 @@ impl Kit {
         let mut rope = Shaper::new(0.3);
         rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
         let standin = Standin::new(world);
+        let folk = match &kits.garrison {
+            Some(figures) => figures.hang(world),
+            None => Folk::standin(world, standin.palette()),
+        };
+        let tower = kits.tower.as_ref().map(|figures| figures.hang(world));
         Self {
             rope: world.add_mesh(&rope.finish()),
-            folk: match &kits.garrison {
-                Some(figures) => figures.hang(world),
-                None => Folk::standin(world, standin.palette()),
-            },
+            folk: folk.with_a_tower(world, standin.palette(), tower),
             art: art.map(|art| art.hang(world)),
             cloth: art
                 .and_then(Art::cloth)

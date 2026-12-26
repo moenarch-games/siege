@@ -6,6 +6,7 @@ mod country;
 mod crowd;
 mod machine;
 mod marks;
+mod tower;
 
 use crate::kit::{Kit, Kits, Look, wear_stage};
 use crate::shape::{Dice, Shaper};
@@ -276,10 +277,10 @@ impl Stage {
         self.show_pile(world, siege);
     }
 
-    /// Draws what helps to decide: how far the garrison's bows reach, if `reach`, and where the
-    /// engines on the towers aim.
-    pub fn mark(&mut self, world: &mut World, siege: &Siege, reach: bool) {
-        self.marks.show(world, &self.kit, siege, reach);
+    /// Draws what helps to decide: how far the garrison's bows reach, if `reach`, where the
+    /// engines on the towers aim, and the siege tower's way while `chosen` is its number.
+    pub fn mark(&mut self, world: &mut World, siege: &Siege, reach: bool, chosen: Option<usize>) {
+        self.marks.show(world, &self.kit, siege, reach, chosen);
     }
 
     fn show_pieces(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
@@ -300,7 +301,10 @@ impl Stage {
                 continue;
             };
             // Engines are drawn by their models, people and what they work by the crowd.
-            if matches!(piece.role, Role::Engine | Role::Person | Role::Wreck) {
+            if matches!(
+                piece.role,
+                Role::Engine | Role::Person | Role::Wreck | Role::Tower
+            ) {
                 continue;
             }
             let worn = siege.gate().and_then(|gate| gate.wear(id)).unwrap_or(0.0);
@@ -332,6 +336,7 @@ impl Stage {
                     self.kit.fragment(world, piece.material, vec3(half), pick)
                 }
                 (None, Form::Ball(radius)) => self.kit.boulder(world, radius, pick),
+                (None, Form::Tower) => continue,
             };
             let foot = siege.scenario().structure.mound.as_ref();
             let foot = foot.map_or(0.0, |mound| mound.height);

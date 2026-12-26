@@ -22,7 +22,7 @@ const NEAR: f32 = 42.0;
 const BLEND: f32 = 0.22;
 
 /// Turns what looks ahead along +X, as the kit has it, to look along +Z, as the simulation does.
-fn ahead() -> Mat4 {
+pub fn ahead() -> Mat4 {
     Mat4::from_rotation_y(-FRAC_PI_2)
 }
 
@@ -49,6 +49,7 @@ fn piece_of(who: usize, person: &Person) -> String {
         Trade::Archer => "archer",
         Trade::Guard => "guard",
         Trade::Gunner => "gunner",
+        Trade::Stormer => "stormer",
         Trade::Crew if who.is_multiple_of(2) => "crew-1",
         Trade::Crew => "crew-2",
     };
@@ -59,7 +60,8 @@ fn piece_of(who: usize, person: &Person) -> String {
 fn stride(doing: Doing) -> Option<f32> {
     match doing {
         Doing::Walk | Doing::Carry | Doing::Push => Some(1.35),
-        Doing::Run => Some(2.2),
+        Doing::Run | Doing::Cross => Some(2.2),
+        Doing::Climb => Some(0.7),
         _ => None,
     }
 }
@@ -182,7 +184,7 @@ impl Things {
         *used += 1;
     }
 
-    fn piece(&mut self, world: &mut World, kit: &Kit, name: &str, place: Mat4) {
+    pub fn piece(&mut self, world: &mut World, kit: &Kit, name: &str, place: Mat4) {
         for node in kit.folk().piece(name) {
             if let Some(look) = node.looks[0] {
                 let place = place * Mat4::from_translation(node.origin);
@@ -261,6 +263,16 @@ impl Crowd {
                 let nodes = kit.folk().piece(&piece);
                 self.figures.push(Figure::new(piece, nodes, person));
             }
+            // Who goes over the bridge and who pushes is settled only when the tower sets out.
+            let piece = piece_of(who, person);
+            if self.figures[who].piece != piece {
+                let nodes = kit.folk().piece(&piece);
+                let new = Figure::new(piece, nodes, person);
+                let old = std::mem::replace(&mut self.figures[who], new);
+                for drawn in old.parts.into_iter().flatten() {
+                    world.remove_instance(drawn.id);
+                }
+            }
             let figure = &mut self.figures[who];
             let body = person.body.and_then(|body| motion.place(body, share));
             let at = motion.stand(who, share).unwrap_or(vec3(person.at));
@@ -295,6 +307,8 @@ impl Crowd {
         let name = |kind| match kind {
             Kind::Arrow => "arrow",
             Kind::Bolt => "bolt",
+            Kind::Fire => "arrow.fire",
+            Kind::Pot => "pot",
         };
         for missile in siege.missiles().flying() {
             let velocity = vec3(missile.velocity);
@@ -306,6 +320,8 @@ impl Crowd {
             let (radius, long, trace) = match missile.kind {
                 Kind::Arrow => (0.018, 0.055, 1),
                 Kind::Bolt => (0.05, 0.07, 0),
+                Kind::Fire => (0.04, 0.05, 0),
+                Kind::Pot => (0.07, 0.06, 0),
             };
             let streak = Mat4::from_scale_rotation_translation(
                 Vec3::new(radius, velocity.length() * long, radius),
@@ -424,6 +440,9 @@ impl Crowd {
                             * Mat4::from_rotation_y(FRAC_PI_2);
                         self.things.piece(world, kit, name, place);
                     }
+                }
+                Engine::Tower(tower) => {
+                    super::tower::show(&mut self.things, world, kit, tower, motion, share);
                 }
                 Engine::Ram(ram) => {
                     #[allow(clippy::cast_possible_truncation)]

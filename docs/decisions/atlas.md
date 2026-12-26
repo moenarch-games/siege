@@ -30,7 +30,7 @@ What works today is described in the [README](../../README.md).
   answers of Q7 only whether the defenders act: they do. What they do, and everything else about them, is
   open below (Q19.i12 to Q27.i12).
 - **D8.i17** (owner, 2026-12-26: "start the siege tower milestone for Siege"): The besiegers have a siege
-  tower. How it works, what it can do and what is done against it is open below (Q28.i17 to Q35.i17).
+  tower. How it works, what it can do and what is done against it is open below (Q28.i17 to Q36.i17).
 
 ## Questions
 
@@ -178,4 +178,10 @@ What works today is described in the [README](../../README.md).
 - **Q35.i17** How is harm shown in the fight on the wall (Q26.i12)? Interim: as everywhere: a bandage, then
   lying down, or falling with the bridge, the tower or the wall. Blows are swings of an axe with nothing
   that shows a hit but the bandage. Recommended to keep.
-- **Q36.i17** What is mending worth (Q22.i12)? TBD-MENDING
+- **Q36.i17** What is mending worth (Q22.i12)? Interim: as it was. Measured on
+  32 Hard castles with stones and the ram: 24 are won, and 30 when the garrison has no timber, with a
+  fifth fewer people lost, so mending is worth a quarter of what the garrison holds. What does not pay is to throw
+  stones at the menders: a gunner who does not look at them wins 27. The answers that do are to
+  strike at one place until it is through, and to go over the wall, where there is nothing to mend.
+  Recommended to leave mending alone, and to let the panel say that timber has gone up, not that one should
+  aim at it.

@@ -2,8 +2,8 @@
 //! closer and moves over the ground.
 
 use render_engine::glam::{Vec2, Vec3};
-use siege_sim::Siege;
 use siege_sim::mound::Mound;
+use siege_sim::{EngineState, Siege, Tower};
 
 use crate::stage::vec3;
 
@@ -169,6 +169,23 @@ impl Camera {
     }
 }
 
+/// Whether the tower stands at its wall, its bridge falling or down.
+pub fn has_come_up(tower: &Tower) -> bool {
+    matches!(tower.state(), EngineState::Throwing | EngineState::Bridged)
+}
+
+/// What a view of a siege tower is about: its middle, and once it has come up its bridge.
+pub fn watched_tower(tower: &Tower) -> Vec3 {
+    let stand = vec3(tower.stand().0);
+    if has_come_up(tower) {
+        let yaw = tower.stretch().route.to.yaw;
+        let ahead = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+        stand + Vec3::Y * tower.height() + ahead * 3.0
+    } else {
+        stand + Vec3::Y * 4.0
+    }
+}
+
 fn preset(view: View, siege: &Siege, chosen: usize) -> Aim {
     let scenario = siege.scenario();
     let station = scenario.stations[siege.station()];
@@ -180,7 +197,19 @@ fn preset(view: View, siege: &Siege, chosen: usize) -> Aim {
     let right = Vec3::new(towards.cos(), 0.0, towards.sin());
     let far = castle.distance(engine);
     let ram = siege.engines().get(chosen).and_then(|e| e.as_ram());
+    let tower = siege.engines().get(chosen).and_then(|e| e.as_tower());
     match view {
+        // Beside the siege tower and behind it, so that the wall it is bound for shows; once it
+        // has come up, along the wall, so that the bridge and those on it do.
+        View::Engine if let Some(tower) = tower => {
+            let up = has_come_up(tower);
+            Aim {
+                focus: watched_tower(tower),
+                yaw: -tower.stretch().route.to.yaw - if up { 1.1 } else { 0.75 },
+                pitch: if up { 0.68 } else { 0.3 },
+                distance: if up { 17.0 } else { 27.0 },
+            }
+        }
         // Beside the ram and a little behind it, so that the gate and the beam's swing show.
         View::Engine if let Some(ram) = ram => Aim {
             focus: vec3(ram.stand().0) + Vec3::Y * 2.0,
