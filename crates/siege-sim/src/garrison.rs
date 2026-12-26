@@ -78,7 +78,7 @@ impl GarrisonSpec {
         clippy::cast_precision_loss
     )]
     pub fn of(difficulty: Difficulty, stands: usize) -> Self {
-        let size = (stands as f32 / 75.0).clamp(0.8, 1.25);
+        let size = (stands as f32 / 75.0).clamp(0.8, 1.05);
         let some = |count: f32| (count * size).round() as u16;
         match difficulty {
             Difficulty::Easy => Self {

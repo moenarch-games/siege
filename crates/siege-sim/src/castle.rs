@@ -23,6 +23,8 @@ pub const MOST_BLOCKS: usize = 2000;
 /// Blocks that wake together, at most: one structure of a castle.
 pub const MOST_IN_A_SECTION: usize = 400;
 
+/// What the besiegers have brought to throw.
+const STONES: u16 = 8;
 /// How far the engine stands from the side it shoots at (metres).
 const RANGE: f32 = 66.0;
 /// Room left between what stands in the ward and the walls around it.
@@ -566,10 +568,10 @@ impl Castle {
         }
         let stations = stations(&structure);
         // What is brought along is the same whatever stands there: the castle decides what it does.
-        let (stones, company, daylight, doors) = match difficulty {
-            Difficulty::Easy => (8, 24, 480, 0.85),
-            Difficulty::Normal => (7, 20, 300, 1.0),
-            Difficulty::Hard => (8, 20, 270, 1.15),
+        let (company, daylight, doors) = match difficulty {
+            Difficulty::Easy => (24, 480, 0.85),
+            Difficulty::Normal => (20, 300, 1.0),
+            Difficulty::Hard => (20, 270, 1.15),
         };
         let gate_toughness = doors * if plan.strong.gate { 1.2 } else { 0.65 };
         Self {
@@ -581,7 +583,7 @@ impl Castle {
             stations,
             difficulty,
             strong: plan.strong,
-            stones,
+            stones: STONES,
             company,
             daylight,
             gate_toughness,
