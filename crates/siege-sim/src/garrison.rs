@@ -110,8 +110,8 @@ impl GarrisonSpec {
                 breaks: 0.46,
             },
             Difficulty::Hard => Self {
-                archers: some(16.0),
-                guards: some(8.0),
+                archers: some(15.0),
+                guards: some(7.0),
                 throwers: 2,
                 reach: 76.0,
                 spread: 3.4,

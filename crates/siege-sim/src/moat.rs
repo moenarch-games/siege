@@ -20,7 +20,7 @@ pub const LANE: f32 = 2.2;
 /// Seconds it takes a full band to lay one that bears a ram, and one that bears a siege tower, and how
 /// many kilograms of stone spare all of it.
 pub const LAYING: f32 = 45.0;
-pub const LAYING_FIRM: f32 = 80.0;
+pub const LAYING_FIRM: f32 = 120.0;
 pub const FULL: f32 = 16_000.0;
 
 /// Which sides of a ward have water before them.

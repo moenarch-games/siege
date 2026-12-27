@@ -7,7 +7,10 @@ use siege_sim::{
     Scenario, Side, Siege, Stance, WonBy,
 };
 
-/// Up the southern stretch of castle 3, over its battlements.
+/// A castle with level, dry ground before a wall.
+const LEVEL: u32 = 308;
+
+/// Up the southern stretch of a castle, over its battlements.
 const WELL: Approach = Approach {
     stretch: 0,
     bridge: 6.0,
@@ -59,7 +62,7 @@ fn best(siege: &Siege) -> Approach {
 
 #[test]
 fn a_tower_comes_up_to_a_wall_without_waking_it_and_its_party_takes_the_castle() {
-    let mut siege = castle(3, Difficulty::Easy, false);
+    let mut siege = castle(LEVEL, Difficulty::Easy, false);
     let way = best(&siege);
     let foretold = send(&mut siege, way);
     assert_eq!(foretold.lands, Lands::Well);
@@ -82,7 +85,7 @@ fn a_bridge_lies_as_it_was_foretold() {
     std::thread::scope(|scope| {
         for bridge in [3.6, 8.4] {
             scope.spawn(move || {
-                let mut siege = castle(3, Difficulty::Easy, false);
+                let mut siege = castle(LEVEL, Difficulty::Easy, false);
                 let way = Approach {
                     bridge,
                     ..best(&siege)
@@ -204,7 +207,7 @@ fn defenders_gather_where_a_tower_is_bound_for() {
 /// Whoever is on a wall when it comes down goes with it, whoever's they are.
 #[test]
 fn a_party_falls_with_the_wall_under_it() {
-    let mut siege = castle(3, Difficulty::Easy, false);
+    let mut siege = castle(LEVEL, Difficulty::Easy, false);
     let way = best(&siege);
     send(&mut siege, way);
     play(&mut siege, 120, |siege| {

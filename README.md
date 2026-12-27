@@ -58,7 +58,7 @@ engines draw on them.
   camp does not go. **B** sends an engine's people to rest and takes the ram or the tower back.
 - **Wounds** are bound up in camp, which takes a while. A crew sent back in time returns whole.
 - **Water** stops wheels. The people of a ram or a tower lay a way across where they stand, under the bows of
-  the wall; a tower needs a firmer one, which takes nearly twice as long. Masonry that has fallen in there does part of their work.
+  the wall; a tower needs a firmer one, which takes two minutes. Masonry that has fallen in there does part of their work.
 - **Daylight** runs down in the panel at the top. One engine after the other spares people and costs time.
 
 Castles differ in plan, size, height and stone: brick and sandstone break soonest, limestone holds
