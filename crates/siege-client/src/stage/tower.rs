@@ -65,15 +65,13 @@ pub fn show(
     let top = Mat4::from_translation(Vec3::Y * tower.height());
     let look = if burnt { "burnt" } else { "whole" };
     put(&format!("tower.top-{look}"), top);
-    // The bridge lies along +X from its hinge, a longer one drawn out of the same planks.
-    let plank = tower.plank().2;
-    let drawn = ahead() * Mat4::from_scale(Vec3::new(plank / PLANK.2, 1.0, 1.0));
+    // The bridge lies along +X from its hinge.
     if let Some(down) = motion.place(BRIDGE, share) {
-        let hinge = down * Mat4::from_translation(Vec3::NEG_Z * plank);
-        things.piece(world, kit, "tower.bridge", hinge * drawn);
+        let hinge = down * Mat4::from_translation(Vec3::NEG_Z * PLANK.2);
+        things.piece(world, kit, "tower.bridge", hinge * ahead());
     } else if tower.loss().is_none() {
         let hinge = Vec3::new(0.0, tower.height(), HINGE);
         let raised = Mat4::from_translation(hinge) * Mat4::from_rotation_x(-FRAC_PI_2);
-        things.piece(world, kit, "tower.bridge", place * raised * drawn);
+        things.piece(world, kit, "tower.bridge", place * raised * ahead());
     }
 }

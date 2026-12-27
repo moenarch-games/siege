@@ -53,7 +53,12 @@ impl Scenario {
     /// camps.
     #[must_use]
     pub fn castle(seed: u32, difficulty: Difficulty) -> Self {
-        let castle = Castle::generate(seed, difficulty);
+        Self::before(Castle::generate(seed, difficulty))
+    }
+
+    /// The same before any castle.
+    #[must_use]
+    pub fn before(castle: Castle) -> Self {
         let ram = castle.structure.gate.as_ref().map(|gate| {
             EngineSpec::Ram(RamSpec {
                 route: Route {
@@ -72,8 +77,8 @@ impl Scenario {
         let trebuchet = EngineSpec::Trebuchet(TrebuchetSpec::default());
         Self {
             name: castle.name,
-            seed: Some(seed),
-            difficulty,
+            seed: Some(castle.seed),
+            difficulty: castle.difficulty,
             structure: castle.structure,
             engines: std::iter::once(trebuchet).chain(ram).chain(tower).collect(),
             gate_toughness: castle.gate_toughness,

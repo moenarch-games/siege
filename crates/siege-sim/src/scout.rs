@@ -42,8 +42,12 @@ const FOR_A_DEFENDER: f32 = 0.3;
 const GUARDS: u16 = 9;
 const FOR_ONE_MORE: f32 = 7.0;
 const FEWEST_FOR_A_TOWER: f32 = 9.0;
-const FOR_WATER_THERE: f32 = 3.0;
+const FOR_WATER_THERE: f32 = 8.0;
+/// And for an engine on a tower that can turn on it: what is pushed slowly burns.
+const FOR_AN_ENGINE: f32 = 3.0;
 const FOR_A_SLOPE: f32 = 6.0;
+/// What is left of these for a party in mail.
+const IN_MAIL: f32 = 0.75;
 /// A trebuchet's crew, with some to take the places of those who fall.
 const FOR_A_TREBUCHET: f32 = 8.0;
 /// The stones that clear the way for ram and tower: some, and more for an engine that turns on it.
@@ -56,6 +60,8 @@ const ON_A_SLOPE: u16 = 7;
 const STEEP: f32 = 0.2;
 /// A gate that asks for more than this is not open before the day is half gone.
 const UNTIL_LATE: f32 = 16.0;
+/// With more blows than this the gate outlasts the day.
+const IN_A_DAY: f32 = 28.0;
 /// What is left of the stones a wall takes and of the bows that count, for crews of every skill.
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
 const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
@@ -219,8 +225,8 @@ pub struct Scout {
     pub wall: Option<ThroughAWall>,
     pub gate: Option<ThroughTheGate>,
     pub over: Option<OverAWall>,
-    /// How well the crews know their engines, by the way in.
-    pub skills: Skills,
+    /// What the besiegers have, with how well the crews know their engines, by the way in.
+    pub means: Means,
     /// The same ways for crews of every [`Skill`].
     known: [Ways; 3],
 }
@@ -258,7 +264,7 @@ impl Scout {
     pub fn with(mut self, means: Means) -> Self {
         let [stones, ram, tower] = means.skills.map(|skill| self.known[skill as usize]);
         (self.wall, self.gate, self.over) = (stones.wall, ram.gate, tower.over);
-        self.skills = means.skills;
+        self.means = means;
         if let Some(way) = &mut self.wall {
             way.takes = way.needs.of(means);
         }
@@ -334,8 +340,8 @@ impl Scout {
         let (people, stones, late) = match way {
             WayIn::Wall => (0, 7, false),
             WayIn::Gate => {
-                let people =
-                    (FALL_AT_THE_GATE[self.skills[way as usize] as usize] * asked).round() as u16;
+                let people = (FALL_AT_THE_GATE[self.means.skills[way as usize] as usize] * asked)
+                    .round() as u16;
                 (people, 6, asked > UNTIL_LATE)
             }
             WayIn::Over => {
@@ -350,13 +356,13 @@ impl Scout {
         }
     }
 
-    /// About how likely a way in is to be taken: nine in ten where it looks inviting, two in three where it
-    /// is just fair, soon less beyond. A gate is never sure.
+    /// About how likely a way in is to be taken: nearly surely where it looks inviting, three in five where
+    /// it is just fair, and soon hardly ever beyond. A gate and a storm are never sure.
     #[must_use]
     pub fn chance(&self, way: WayIn) -> f32 {
-        let most = if way == WayIn::Gate { 0.85 } else { 1.0 };
+        let most = if way == WayIn::Wall { 1.0 } else { 0.85 };
         let takes = self.takes(way);
-        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(5.0 * (takes - 1.1))))
+        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(9.0 * (takes - 1.0))))
     }
 
     /// How likely it is by the easiest way.
@@ -423,6 +429,7 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
     let shot_at = FOR_A_BOW * OF_THE_BOWS[skill as usize] * bows as f32 * aim(siege);
     let held_up = water && skill < Skill::Veteran;
     let people = shot_at + if held_up { FOR_WATER } else { 0.0 };
+    let people = if blows > IN_A_DAY { NO_WAY } else { people };
     Some(ThroughTheGate {
         water,
         portcullis,
@@ -487,7 +494,8 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
         return None;
     }
     let tower = &tower.known(skill);
-    let against = against(siege).max(FEWEST_FOR_A_TOWER);
+    let mail = if tower.has_mail() { IN_MAIL } else { 1.0 };
+    let against = (against(siege) * mail).max(FEWEST_FOR_A_TOWER);
     let ways = tower
         .stretches()
         .iter()
@@ -506,9 +514,11 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
             };
             let held_up = water && skill < Skill::Veteran;
             #[allow(clippy::cast_precision_loss)]
+            let count = engines as f32;
+            let fire = FOR_AN_ENGINE * count + if held_up { FOR_WATER_THERE } else { 0.0 };
             let needs = Needs {
-                people: against + slope + if held_up { FOR_WATER_THERE } else { 0.0 },
-                stones: TO_CLEAR + AT_AN_ENGINE * engines as f32,
+                people: against + slope + fire,
+                stones: TO_CLEAR + AT_AN_ENGINE * count,
             };
             let way = OverAWall {
                 stretch: index,
