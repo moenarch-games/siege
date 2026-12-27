@@ -23,7 +23,7 @@ const BEFORE_THE_GATE: f32 = 6.0;
 const BARRED: f32 = 0.75;
 /// So many people are enough for each engine, with some to take the places of those who fall.
 const ENOUGH_TO_THROW: u16 = 8;
-const ENOUGH_TO_RAM: u16 = 12;
+const ENOUGH_TO_RAM: u16 = 18;
 const ENOUGH_FOR_A_TOWER: u16 = 18;
 
 /// How a way in looks.
@@ -144,10 +144,11 @@ impl Scout {
             way.takes = way.stones / f32::from(stones).max(0.1) * short(ENOUGH_TO_THROW);
         }
         if let Some(way) = &mut self.gate {
-            way.takes = way.manned * short(ENOUGH_TO_RAM);
+            // Under the walls it counts twice: longer in reach of the bows, with fewer to spare.
+            way.takes = way.manned * short(ENOUGH_TO_RAM) * short(ENOUGH_TO_RAM);
         }
         if let Some(way) = &mut self.over {
-            way.takes = way.manned * short(ENOUGH_FOR_A_TOWER);
+            way.takes = way.manned * short(ENOUGH_FOR_A_TOWER) * short(ENOUGH_FOR_A_TOWER);
         }
         self
     }

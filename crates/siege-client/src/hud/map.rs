@@ -62,7 +62,7 @@ impl Hud {
             self.seat(march, Vec2::new(left, y), right - left);
             y += seat * s;
         }
-        self.choices(shown, march, Vec2::new(left, y + 6.0 * s), right);
+        self.choices(shown, march, Vec2::new(left, y + 6.0 * s));
     }
 
     /// Which march it is, how far it has come, who marches, and what the last castle came to.
@@ -180,10 +180,12 @@ impl Hud {
     }
 
     /// Another march or another difficulty; nothing is given up before one sets out.
-    fn choices(&mut self, shown: &Shown, march: &March, at: Vec2, right: f32) {
+    fn choices(&mut self, shown: &Shown, march: &March, at: Vec2) {
         let s = self.scale;
         let button = Vec2::new(118.0 * s, 30.0 * s);
-        let place = Vec2::new(right - button.x, at.y);
+        let begun = !march.campaign.past().is_empty();
+        // On the left: the page has a button of its own in the other corner.
+        let place = at + Vec2::X * if begun { 0.0 } else { 242.0 * s };
         self.push(
             "N New march",
             place,
@@ -192,7 +194,7 @@ impl Hud {
             shown.pointer,
             Button::NewCastle,
         );
-        if !march.campaign.past().is_empty() {
+        if begun {
             return;
         }
         let button = Vec2::new(71.0 * s, 30.0 * s);
@@ -311,7 +313,7 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; every castle left untaken sends it 4 people"),
+        0 => format!("{more}; every castle left untaken sends it 2 people"),
         1 => format!("{more}, with those of the castle you left untaken"),
         some => format!("{more}, with those of the {some} castles you left untaken"),
     }

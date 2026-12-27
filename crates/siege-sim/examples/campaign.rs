@@ -146,12 +146,15 @@ fn march(
             _ => "over",
         };
         let advice = halt.scout.plan();
-        let plan = if plan == Plan::Read { advice } else { plan };
+        let reads = plan == Plan::Read;
+        let plan = if reads { advice } else { plan };
         line += &format!("; {way} {:.2}", takes(halt));
         let scenario = campaign.scenario(castle).expect("it is ahead");
-        // Whatever the player, a company of a few waits for its hurt and lets a castle be.
+        // Whatever the player, a company of a few waits for its hurt and lets a castle be; one who reads
+        // the castles does so when both look hard.
         let company = campaign.company();
-        let passes = !last && company.fit < 13 && company.hurt[0] >= 4;
+        let few = company.fit < 13 || (reads && takes(halt) >= 0.95);
+        let passes = !last && few && company.hurt[0] >= 4;
         let how = (last, passes);
         let (report, _, ticks) = besiege((castle, scenario), plan, how, practice, known);
         campaign.choose(castle).expect("it is ahead");
