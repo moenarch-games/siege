@@ -189,3 +189,46 @@ What works today is described in the [README](../../README.md).
   strike at one place until it is through, and to go over the wall, where there is nothing to mend.
   Recommended to leave mending alone, and to let the panel say that timber has gone up, not that one should
   aim at it.
+- **Q37.i23** Do the engines share what they need (Q18.i6, Q21.i12, Q28.i17)? Interim: yes, one company of
+  people. A crew is called from the camp when its engine is first used, up to six for the trebuchet, eight
+  for the ram, sixteen for the tower, and goes back when the engine is taken back or sent to rest; wounds are
+  bound there. There are fewer people than all three crews need, so a second engine is had by leaving the
+  first alone or by working short-handed. Before, every engine came with its own full crew, and using all
+  three was right against every castle. Recommended to keep: it is the rule the others lean on.
+- **Q38.i23** How long may a siege take (Q2)? Interim: until dusk. A siege is over at nightfall
+  unless a way in or a wall is just being held. Without an end to the day, waiting for the wounded and
+  using one engine after the other cost nothing. Recommended to keep; the length of the day is the first thing to turn when it feels hurried.
+- **Q39.i23** What makes one castle ask for another plan than the next (Q10, Q33.i17)? Interim: a castle is
+  strong in two of three things and weak in the third. Its walls are half as thick again and of hard stone, or thin, low
+  and soft; its gate has a portcullis, tough doors and mostly water before it, or thin doors and an open way; the
+  ground before its walls is water or a steep hill, or level and dry on some sides. What the
+  besiegers bring no longer grows with the walls: eight stones, wherever they go (Q2). On 24 castles of
+  each difficulty that nothing was tuned on, the scripted gunner's best siege (fewest people, then
+  soonest) went through a wall, the gate and over a wall on 8, 7 and 9 on Easy, 9, 9 and 6 on Normal, 5, 10
+  and 9 on Hard; by all three engines at once it won 24, 17 and 15, against 24 of 24 on each before.
+  Recommended to keep two of three: when only one was strong, most plans won nearly everywhere.
+- **Q40.i23** What does water before a wall do (an interim answer to Q33.i17, which stays open)? Interim: ram and tower
+  cannot cross it. Whoever pushes them fills a lane first, by hand and within bowshot: three quarters
+  of a minute for a full crew of the ram and two minutes for the tower's, whose way has to be firmer, longer for a small one, and the lane stays. Water is drawn as a strip of the
+  ground, not as a dug ditch; stones and people on foot are not changed by it. Recommended to keep the rule and to give it
+  a real ditch when graphics are next.
+- **Q41.i23** What is the player told about a castle before anything is spent? Interim: how hard the way through a wall,
+  through the gate and over a wall is (inviting, fair, hard), each with the reasons that count: height, thickness and
+  stone of the lowest wall, portcullis, water, slope, engines on the towers. The judgement is worked
+  out from the same numbers the rules use. It names the stretch that looks best for the tower, but not how to
+  set an engine; after a lost siege
+  the page says which way would have been the easiest. Recommended to keep; if it feels as if it
+  plays the game for one, show the facts and leave the judgement out.
+- **Q42.i23** Which settings does an engine keep (replaces parts of Q3, Q16.i6, Q21.i12, Q28.i17)? Interim:
+  those for which a player can see that this castle wants another value. Gone are the length of the
+  trebuchet's sling (now 6 m), its mantlets (always all four), where the ram strikes (always the middle) and
+  the tower's 1.2 m aside. On eight Normal castles a scripted gunner did no better without mantlets or with a
+  sling of 5 m on any; striking aside helped on one and hurt on six; going up aside helped on some, hurt on others,
+  and nothing about the castle told which. Recommended to keep them out. The sling is the one a player may
+  miss, because it is a true part of the engine.
+- **Q43.i23** When does the garrison give up now (Q23.i12)? Interim: at the same losses as before, but only once
+  somebody can get in: a gap or the gate is open, or the besiegers are on a wall. Behind whole walls
+  they hold out until about one in seven is left. Before, shooting people off the battlements was the
+  cheapest way to win most hard castles, whatever had been planned. Recommended to keep: giving up is
+  what a way in earns early, not a way in of its own. Large castles are also held by a little fewer than
+  before, and Hard ones by 15 archers and 7 men-at-arms instead of 16 and 8 at middling size.

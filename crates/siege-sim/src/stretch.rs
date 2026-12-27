@@ -66,10 +66,12 @@ pub fn stretches(structure: &Blueprint) -> Vec<Stretch> {
                 section: near.section,
                 passage: index,
                 route: Route {
+                    // A thick wall is thicker behind.
                     to: Frame {
                         origin: passage.centre,
                         yaw: passage.yaw,
-                    },
+                    }
+                    .moved(crate::Vector(0.0, 0.0, passage.half_depth - FACE)),
                     camp: CAMP,
                     mound: structure.mound.clone(),
                 },

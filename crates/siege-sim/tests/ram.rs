@@ -2,15 +2,19 @@
 
 use siege_sim::gunner::{Crew, Heeds, Plan, carry_out};
 use siege_sim::{
-    Banner, Barrier, Blow, Command, Difficulty, EngineState, GarrisonSpec, Outcome, PassageKind,
-    Role, Scenario, Siege, WonBy,
+    Banner, Barrier, Blow, Castle, Command, Difficulty, EngineState, GarrisonSpec, Outcome,
+    PassageKind, Role, Scenario, Siege, WonBy,
 };
 
 /// The gate of a castle that nobody holds.
 fn at_the_gate(difficulty: Difficulty) -> Siege {
+    unheld(4, difficulty)
+}
+
+fn unheld(seed: u32, difficulty: Difficulty) -> Siege {
     Siege::new(Scenario {
         garrison: GarrisonSpec::NONE,
-        ..Scenario::castle(4, difficulty)
+        ..Scenario::castle(seed, difficulty)
     })
 }
 
@@ -26,7 +30,7 @@ fn ram(siege: &mut Siege, crew: Crew, enough: impl Fn(&Siege) -> bool) {
 fn first_blow(draw: f32, trunk: f32, heave: Option<f32>) -> Blow {
     let mut siege = at_the_gate(Difficulty::Normal);
     let crew = Crew {
-        ram: [draw, trunk, 0.0, 0.0],
+        ram: [draw, trunk, 0.0],
         heave,
     };
     ram(&mut siege, crew, |siege| !siege.blows().is_empty());
@@ -66,7 +70,7 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
     let (good, open) = opened(Crew::GOOD);
     assert!(open && (4..=10).contains(&good), "{good} good blows");
     let (bad, _) = opened(Crew {
-        ram: [0.6, 1.6, 0.0, 0.0],
+        ram: [0.6, 1.6, 0.0],
         heave: None,
     });
     assert!(bad >= 3 * good, "{bad} bad blows, {good} good ones");
@@ -75,7 +79,7 @@ fn doors_give_way_to_a_few_good_blows_and_to_many_more_bad_ones() {
 #[test]
 fn a_rammed_gate_is_a_breach() {
     let mut siege = at_the_gate(Difficulty::Easy);
-    carry_out(&mut siege, Plan::Ram, Crew::GOOD, Heeds::ALL, |_| [0.0; 4]);
+    carry_out(&mut siege, Plan::Ram, Crew::GOOD, Heeds::ALL, |_| [0.0; 3]);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Breach));
     let passages = &siege.scenario().structure.passages;
     let gate = passages
@@ -88,7 +92,9 @@ fn a_rammed_gate_is_a_breach() {
 
 #[test]
 fn a_portcullis_is_met_before_the_doors() {
-    let mut siege = at_the_gate(Difficulty::Hard);
+    let strong = |&seed: &u32| Castle::generate(seed, Difficulty::Hard).strong.gate;
+    let seed = (1..20).find(strong).expect("a strong gate");
+    let mut siege = unheld(seed, Difficulty::Hard);
     let meets = |siege: &Siege| siege.gate().and_then(|gate| gate.barrier()).map(|(b, _)| b);
     assert_eq!(meets(&siege), Some(Barrier::Portcullis));
     ram(&mut siege, Crew::GOOD, |siege| {

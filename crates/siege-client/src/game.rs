@@ -179,23 +179,19 @@ impl Game {
         self.hauled = true;
     }
 
-    /// Sets how many mantlets stand before the trebuchet and how far it stands back, for pictures.
+    /// Sets how far the trebuchet stands back (metres), for pictures.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn shelter(&mut self, [mantlets, back]: [Option<f32>; 2]) {
+    pub fn stand_back(&mut self, back: f32) {
         let settings = self.siege.engine().settings();
-        for (name, value) in [("Mantlets", mantlets), ("Stand back", back)] {
-            if let (Some(setting), Some(value)) =
-                (settings.iter().position(|s| s.name == name), value)
-            {
-                let known = settings[setting];
-                #[allow(clippy::cast_possible_truncation)]
-                let steps = ((value - known.value) / known.step).round() as i16;
-                self.commands.push(Command::Adjust {
-                    engine: 0,
-                    setting,
-                    steps,
-                });
-            }
+        if let Some(setting) = settings.iter().position(|s| s.name == "Stand back") {
+            let known = settings[setting];
+            #[allow(clippy::cast_possible_truncation)]
+            let steps = ((back - known.value) / known.step).round() as i16;
+            self.commands.push(Command::Adjust {
+                engine: 0,
+                setting,
+                steps,
+            });
         }
     }
 
@@ -262,14 +258,8 @@ impl Game {
             }
             Button::Engine(engine) => self.choose(engine),
             Button::Withdraw => {
-                // The chosen engine, or else the ram: the trebuchet has nowhere to go back to.
-                let engine = match self.chosen() {
-                    Engine::Trebuchet(_) => self.siege.ram().map(|(engine, _)| engine),
-                    _ => Some(self.engine),
-                };
-                if let Some(engine) = engine {
-                    self.commands.push(Command::Withdraw { engine });
-                }
+                let engine = self.engine;
+                self.commands.push(Command::Withdraw { engine });
             }
             Button::Level(difficulty) => self.besiege(world, (self.seed(), difficulty)),
             Button::Side(by) => {
@@ -707,7 +697,9 @@ impl Game {
                 let muster = siege.besiegers().muster(siege.people(), engine);
                 serde_json::json!([muster.fit, muster.wounded, muster.whole])
             }).collect::<Vec<_>>(),
-            "reserves": siege.besiegers().reserves(),
+            "camp": siege.besiegers().resting(siege.people()),
+            "daylight": siege.daylight(),
+            "crossing": (0..siege.engines().len()).map(|e| siege.crossing(e)).collect::<Vec<_>>(),
             "arrows": siege.missiles().flying().len() + siege.missiles().spent().count(),
         })
         .to_string()

@@ -3,14 +3,16 @@
 use siege_sim::field::TOWER;
 use siege_sim::gunner::Approach;
 use siege_sim::{
-    Command, Difficulty, EngineState, GarrisonSpec, Health, Lands, Loss, Outcome, Prospect,
+    Castle, Command, Difficulty, EngineState, GarrisonSpec, Health, Lands, Loss, Outcome, Prospect,
     Scenario, Side, Siege, Stance, WonBy,
 };
 
-/// Up the southern stretch of castle 3, over its battlements.
+/// A castle with level, dry ground before a wall.
+const LEVEL: u32 = 308;
+
+/// Up the southern stretch of a castle, over its battlements.
 const WELL: Approach = Approach {
     stretch: 0,
-    aside: 0.0,
     bridge: 6.0,
     party: 8.0,
     hides: 1.0,
@@ -60,7 +62,7 @@ fn best(siege: &Siege) -> Approach {
 
 #[test]
 fn a_tower_comes_up_to_a_wall_without_waking_it_and_its_party_takes_the_castle() {
-    let mut siege = castle(3, Difficulty::Easy, false);
+    let mut siege = castle(LEVEL, Difficulty::Easy, false);
     let way = best(&siege);
     let foretold = send(&mut siege, way);
     assert_eq!(foretold.lands, Lands::Well);
@@ -83,7 +85,7 @@ fn a_bridge_lies_as_it_was_foretold() {
     std::thread::scope(|scope| {
         for bridge in [3.6, 8.4] {
             scope.spawn(move || {
-                let mut siege = castle(3, Difficulty::Easy, false);
+                let mut siege = castle(LEVEL, Difficulty::Easy, false);
                 let way = Approach {
                     bridge,
                     ..best(&siege)
@@ -104,13 +106,30 @@ fn a_bridge_lies_as_it_was_foretold() {
 /// High, full of people and hung with hides, up a steep hill.
 #[test]
 fn a_top_heavy_tower_falls_over_where_it_was_foretold() {
-    let mut siege = castle(109, Difficulty::Hard, false);
     let way = Approach {
-        stretch: 1,
-        aside: 0.0,
+        stretch: 0,
         bridge: 8.4,
         party: 12.0,
         hides: 3.0,
+    };
+    let steep = |seed: &u32| {
+        let mound = Castle::generate(*seed, Difficulty::Hard).structure.mound;
+        mound.is_some_and(|mound| mound.height > 2.5)
+    };
+    let mut sieges = (1..100)
+        .filter(steep)
+        .map(|seed| castle(seed, Difficulty::Hard, false));
+    let tips = |siege: &mut Siege| {
+        let commands = way.commands(siege);
+        siege.order(&commands);
+        let foretold = siege.prospect();
+        foretold.is_some_and(|foretold| foretold.footing == Stance::Tips)
+    };
+    let mut siege = loop {
+        let mut siege = sieges.next().expect("a hill that steep");
+        if tips(&mut siege) {
+            break siege;
+        }
     };
     let foretold = send(&mut siege, way);
     assert_eq!(foretold.footing, Stance::Tips);
@@ -188,7 +207,7 @@ fn defenders_gather_where_a_tower_is_bound_for() {
 /// Whoever is on a wall when it comes down goes with it, whoever's they are.
 #[test]
 fn a_party_falls_with_the_wall_under_it() {
-    let mut siege = castle(3, Difficulty::Easy, false);
+    let mut siege = castle(LEVEL, Difficulty::Easy, false);
     let way = best(&siege);
     send(&mut siege, way);
     play(&mut siege, 120, |siege| {

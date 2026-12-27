@@ -1,6 +1,6 @@
 //! Sends the siege tower up to a wall and prints how it goes, second by second:
-//! `cargo run --release --example towering -- SEED DIFFICULTY [GARRISON] [STRETCH ASIDE BRIDGE PARTY
-//! HIDES]`, where GARRISON is `held` or `empty`. Ends with what a tick cost on the way.
+//! `cargo run --release --example towering -- SEED DIFFICULTY [GARRISON] [STRETCH BRIDGE PARTY HIDES]
+//! `, where GARRISON is `held` or `empty`. Ends with what a tick cost on the way.
 
 use siege_sim::field::TOWER;
 use siege_sim::{

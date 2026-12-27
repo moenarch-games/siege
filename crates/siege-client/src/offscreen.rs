@@ -29,8 +29,8 @@ pub struct Args {
     tower: Option<String>,
     /// How the gunner of the checks goes about it, if it plays ([`Script::plan`]).
     plan: Option<String>,
-    /// How many mantlets stand before the trebuchet, and how many metres it stands back.
-    shelter: [Option<u32>; 2],
+    /// How many metres the trebuchet stands back.
+    back: Option<u32>,
     /// The engine the HUD and the engine's view are about.
     engine: usize,
     /// Yaw and pitch (degrees), distance, and the point looked at (metres).
@@ -42,8 +42,8 @@ pub struct Args {
 }
 
 const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
-    [--shots HEADING:WEIGHT:SLING:RELEASE,...] [--ram DRAW:TRUNK:STRIKE[:HEAVE]] \
-    [--tower STRETCH:ASIDE:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|all] [--mantlets N] [--back METRES] [--side N] [--engine N] \
+    [--shots HEADING:WEIGHT:RELEASE,...] [--ram DRAW:TRUNK[:HEAVE]] \
+    [--tower STRETCH:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|cover|press|all|read] [--back METRES] [--side N] [--engine N] \
     [--look YAW:PITCH:DISTANCE:X:Y:Z] \
     [--panels on|off] [--frames N [--screenshot FILE [--every N]] [--view field|engine|castle|stone] [--size WxH]]";
 
@@ -61,8 +61,7 @@ impl Args {
                 "--ram" => parsed.ram = Some(value),
                 "--tower" => parsed.tower = Some(value),
                 "--plan" => parsed.plan = Some(value),
-                "--mantlets" => parsed.shelter[0] = Some(number()?),
-                "--back" => parsed.shelter[1] = Some(number()?),
+                "--back" => parsed.back = Some(number()?),
                 "--engine" => parsed.engine = number()? as usize,
                 "--look" => {
                     let numbers = value.split(':').map(str::parse::<f32>);
@@ -113,7 +112,9 @@ pub fn run(args: &Args) -> Result<(), String> {
         game.haul(side);
     }
     #[allow(clippy::cast_precision_loss)]
-    game.shelter(args.shelter.map(|value| value.map(|value| value as f32)));
+    if let Some(back) = args.back {
+        game.stand_back(back as f32);
+    }
     gpu.warm_up();
     if let Some(view) = args.view {
         game.look(view);

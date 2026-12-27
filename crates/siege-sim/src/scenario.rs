@@ -34,8 +34,11 @@ pub struct Scenario {
     /// Where the trebuchet may stand; it starts at the first.
     pub stations: Vec<Station>,
     pub stones: u16,
-    /// How many besiegers wait to take the place of the fallen.
-    pub reserves: u16,
+    /// How many besiegers there are, for all engines together.
+    pub company: u16,
+    /// How long the day lasts (seconds); a siege that is not over by then is lost. None if it does
+    /// not matter.
+    pub daylight: Option<u16>,
     /// Who holds the castle.
     pub garrison: GarrisonSpec,
 }
@@ -67,7 +70,8 @@ impl Scenario {
             gate_toughness: castle.gate_toughness,
             stations: castle.stations,
             stones: castle.stones,
-            reserves: castle.reserves,
+            company: castle.company,
+            daylight: Some(castle.daylight),
             garrison: castle.garrison,
         }
     }
@@ -89,7 +93,8 @@ impl Scenario {
                 passage: 0,
             }],
             stones: 8,
-            reserves: 0,
+            company: 6,
+            daylight: None,
             garrison: GarrisonSpec::NONE,
         }
     }

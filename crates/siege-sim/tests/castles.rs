@@ -23,7 +23,7 @@ fn every_seed_gives_a_whole_castle_and_always_the_same() {
         }
         let of = |part| structure.blocks.iter().filter(|b| b.part == part).count();
         assert_eq!(of(Part::Door), 2, "{seed}");
-        let grates = usize::from(difficulty == Difficulty::Hard);
+        let grates = usize::from(castle.strong.gate);
         assert_eq!(of(Part::Portcullis), grates, "{seed}");
         assert!(structure.carrier.is_some(), "{seed}");
         assert!(of(Part::Merlon) > 10, "{seed}");
@@ -52,7 +52,15 @@ fn seeds_differ_in_size_height_and_material() {
     assert_eq!(kinds(&|c| c.style.walls as usize).len(), 4);
     assert!(kinds(&|c| c.style.towers as usize).len() >= 3);
     assert!(kinds(&|c| c.stations.len()).len() >= 3);
-    assert!(kinds(&|c| usize::from(c.stones)).len() >= 5);
+    // Each of what makes one way in harder is at some of them, and not at others.
+    let share = |of: &dyn Fn(&Castle) -> bool| castles.iter().filter(|c| of(c)).count();
+    for some in [
+        share(&|c| c.structure.moat.is_some()),
+        share(&|c| c.structure.mound.is_some()),
+        share(&|c| c.structure.gate.is_some_and(|g| g.portcullis.is_some())),
+    ] {
+        assert!((8..=52).contains(&some), "{some} of 60");
+    }
     assert!(kinds(&|c| c.structure.blocks.len()).len() > 40);
 }
 
@@ -115,10 +123,10 @@ fn a_castle_falls_to_a_gunner_who_aims_and_not_to_one_who_does_not() {
     );
     let mut siege = Siege::new(Scenario::castle(3, Difficulty::Normal));
     carry_out(&mut siege, Plan::Both, Crew::POOR, Heeds::NONE, |_| {
-        [15.0, 12.0, 6.0, 10.0]
+        [15.0, 12.0, 10.0]
     });
-    // Its tower has not been used, so it is not over.
-    assert_eq!(siege.outcome(), Outcome::Playing);
+    // Its tower has not been used, but night falls all the same.
+    assert_eq!(siege.outcome(), Outcome::Lost);
 }
 
 /// On each difficulty a castle falls to stones and ram together, with what it gives the besiegers.
@@ -164,6 +172,7 @@ fn stones_break_a_gate_in_too_but_not_with_a_castle_s_budget() {
     let practice = Practice::new();
     let mut siege = Siege::new(Scenario {
         stones: 60,
+        daylight: None,
         garrison: GarrisonSpec::NONE,
         ..Scenario::castle(10, Difficulty::Normal)
     });

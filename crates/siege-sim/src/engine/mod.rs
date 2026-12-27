@@ -71,6 +71,8 @@ pub(crate) struct Shift {
     pub barrier: Option<f32>,
     /// The share of its hands at work, 0 to 1.
     pub hands: f32,
+    /// How far before its goal water bars its way.
+    pub water: Option<f32>,
 }
 
 /// See the module.
@@ -170,6 +172,16 @@ impl Engine {
             Self::Trebuchet(_) => {}
             Self::Ram(engine) => engine.withdraw(),
             Self::Tower(engine) => engine.withdraw(),
+        }
+    }
+
+    /// Whether it stands at the water before a wall and its people lay a causeway across.
+    #[must_use]
+    pub fn is_laying(&self) -> bool {
+        match self {
+            Self::Trebuchet(_) => false,
+            Self::Ram(engine) => engine.is_laying(),
+            Self::Tower(engine) => engine.is_laying(),
         }
     }
 

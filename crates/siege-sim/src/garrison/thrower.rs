@@ -70,7 +70,7 @@ pub struct Thrower {
 
 /// The best places for `count` engines: corner towers with an open deck, wide ones first, not
 /// side by side.
-pub(super) fn sites(structure: &Blueprint, count: usize) -> Vec<Thrower> {
+pub(crate) fn sites(structure: &Blueprint, count: usize) -> Vec<Thrower> {
     let mut decks: Vec<(usize, Vector, f32)> = structure
         .shafts
         .iter()

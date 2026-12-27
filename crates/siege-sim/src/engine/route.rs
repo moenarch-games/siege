@@ -47,6 +47,19 @@ impl Route {
         ((front + rear) * 0.5, climb)
     }
 
+    /// The steepest of the way from the camp to `near`, for wheels `axles` before and behind the
+    /// middle (radians).
+    #[must_use]
+    pub fn steepest(&self, aside: f32, near: f32, axles: f32) -> f32 {
+        let mut steepest = 0.0f32;
+        let mut far = near;
+        while far < self.camp {
+            steepest = steepest.max(self.rest(aside, far, axles).1);
+            far += 0.5;
+        }
+        steepest
+    }
+
     /// Drags the piece `id` off beside an engine that is `far` out, the `count`th so far; the
     /// ticks that takes.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

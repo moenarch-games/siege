@@ -84,8 +84,9 @@ impl Country {
             spots.push((Vec2::new(x, z), 1.0));
         }
         for (at, off) in spots {
-            // In clumps, and nowhere that men come and go.
-            if noise(lattice, at.x, at.y, 4.5) < dice.between(-0.7, 0.5)
+            // In clumps, and nowhere that men come and go or water lies.
+            if wet(&scenario.structure, at.x, at.y) > 0.0
+                || noise(lattice, at.x, at.y, 4.5) < dice.between(-0.7, 0.5)
                 || feet.distance(at) < 0.3
                 || track(lattice, at.x, at.y) > if off < 1.0 { 0.3 } else { 0.8 }
             {
@@ -184,6 +185,15 @@ impl Feet {
         }
         (nearest - 0.3).max(0.0)
     }
+}
+
+/// How deep in the water before a wall a place is, 0 to 1; its banks slope.
+fn wet(structure: &Blueprint, x: f32, z: f32) -> f32 {
+    let moat = structure.moat.as_ref();
+    moat.map_or(0.0, |moat| {
+        let within = moat.within(siege_sim::Vector(x, 0.0, z));
+        ((within + 0.4) / 0.9).clamp(0.0, 1.0)
+    })
 }
 
 /// Where the track to the gate runs, `z` metres before it.
@@ -286,10 +296,15 @@ fn lay(
         // Dry earth is pale, wet earth dark; both wear in patches.
         let dust = Vec3::new(0.44, 0.345, 0.235) * (1.0 + 0.16 * noise(x, z, 6.0) - 0.3 * rut);
         let mire = Vec3::new(0.205, 0.17, 0.12);
+        // Still water, a little paler where the sky lies on it.
+        let water = Vec3::new(0.035, 0.085, 0.105) * (1.0 + 0.25 * noise(x, z, 7.0));
+        let wet = wet(structure, x, z);
         let color = turf
             .lerp(dust, (earth * 1.15).min(0.95))
-            .lerp(mire, foot * (0.75 - 0.3 * track));
-        (Vec3::new(x, height, z), Vec2::new(x, z), color)
+            .lerp(mire, foot * (0.75 - 0.3 * track))
+            .lerp(mire, (3.0 * wet).min(1.0))
+            .lerp(water, (2.0 * wet - 1.0).max(0.0));
+        (Vec3::new(x, height - 0.08 * wet, z), Vec2::new(x, z), color)
     });
     let mesh = world.add_mesh(&ground.finish());
     let instance = world.add_instance(Instance {

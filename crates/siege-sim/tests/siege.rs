@@ -6,13 +6,12 @@ use siege_sim::{
 
 const HEADING: usize = 0;
 const WEIGHT: usize = 1;
-const SLING: usize = 2;
-const RELEASE: usize = 3;
+const RELEASE: usize = 2;
 
-/// Settings of a shot that hits the middle of the wall: heading 2°, 7 t, 6 m, 20°.
-const ON_THE_WALL: [f32; 4] = [2.0, 7.0, 6.0, 20.0];
+/// Settings of a shot that hits the middle of the wall: heading 2°, 7 t, 20°.
+const ON_THE_WALL: [f32; 3] = [2.0, 7.0, 20.0];
 /// One that goes far over it.
-const OVER: [f32; 4] = [6.0, 10.0, 6.0, 10.0];
+const OVER: [f32; 3] = [6.0, 10.0, 10.0];
 
 fn open_field() -> Siege {
     Siege::new(Scenario {
@@ -32,14 +31,14 @@ fn set(siege: &mut Siege, index: usize, value: f32) {
     }]);
 }
 
-fn aim(siege: &mut Siege, shot: [f32; 4]) {
+fn aim(siege: &mut Siege, shot: [f32; 3]) {
     for (index, value) in shot.into_iter().enumerate() {
         set(siege, index, value);
     }
 }
 
 /// Looses once the engine is ready and plays until the shot is down and still, or decided.
-fn shoot(siege: &mut Siege, shot: [f32; 4]) {
+fn shoot(siege: &mut Siege, shot: [f32; 3]) {
     let loaded = (0..1200).any(|_| {
         siege.tick(&[]);
         siege.engine().state() == EngineState::Ready
@@ -60,7 +59,7 @@ fn shoot(siege: &mut Siege, shot: [f32; 4]) {
 /// Plays like someone who looks: at the lowest stretch of the wall, low while it stands and then
 /// where it is still too high.
 fn besiege(siege: &mut Siege) {
-    let [mut heading, weight, sling, _] = ON_THE_WALL;
+    let [mut heading, weight, _] = ON_THE_WALL;
     for stone in 0..siege.scenario().stones {
         let breach = siege.breach().expect("a passage");
         if stone > 1 {
@@ -73,7 +72,7 @@ fn besiege(siege: &mut Siege) {
             high if high > 2.5 => 20.0,
             _ => 22.0,
         };
-        shoot(siege, [heading, weight, sling, release]);
+        shoot(siege, [heading, weight, release]);
         if siege.outcome() != Outcome::Playing {
             break;
         }
@@ -81,7 +80,7 @@ fn besiege(siege: &mut Siege) {
 }
 
 /// Where a stone comes down on an empty field: how far ahead along `heading` and how far aside.
-fn range(shot: [f32; 4]) -> (f32, f32) {
+fn range(shot: [f32; 3]) -> (f32, f32) {
     let mut siege = open_field();
     aim(&mut siege, shot);
     siege.tick(&[Command::Act { engine: 0 }]);
@@ -98,9 +97,8 @@ fn range(shot: [f32; 4]) -> (f32, f32) {
 
 #[test]
 fn a_heavier_counterweight_throws_farther() {
-    let [heading, _, sling, release] = ON_THE_WALL;
-    let ranges =
-        [6.0, 7.0, 8.0, 10.0, 12.0].map(|weight| range([heading, weight, sling, release]).0);
+    let [heading, _, release] = ON_THE_WALL;
+    let ranges = [6.0, 7.0, 8.0, 10.0, 12.0].map(|weight| range([heading, weight, release]).0);
     assert!(
         ranges.windows(2).all(|pair| pair[1] > pair[0] + 3.0),
         "{ranges:?}"
@@ -108,22 +106,20 @@ fn a_heavier_counterweight_throws_farther() {
 }
 
 #[test]
-fn the_sling_and_the_release_change_the_shot() {
-    let [heading, weight, sling, release] = ON_THE_WALL;
+fn a_later_release_throws_flatter() {
+    let [heading, weight, release] = ON_THE_WALL;
     let there = range(ON_THE_WALL).0;
-    let short = range([heading, weight, sling - 1.0, release]).0;
-    let late = range([heading, weight, sling, release + 10.0]).0;
-    assert!((there - short).abs() > 3.0, "{there} {short}");
+    let late = range([heading, weight, release + 10.0]).0;
     // Later is flatter, and here shorter; a single degree is only a small correction.
     assert!(late < there - 3.0, "{there} {late}");
-    let nudged = range([heading, weight, sling, release + 1.0]).0;
+    let nudged = range([heading, weight, release + 1.0]).0;
     assert!((there - nudged).abs() < 3.0, "{there} {nudged}");
 }
 
 #[test]
 fn the_stone_flies_where_the_engine_points() {
     for heading in [-20.0, -7.5, 0.0, 0.5, 20.0] {
-        let (far, aside) = range([heading, 8.0, 6.0, 25.0]);
+        let (far, aside) = range([heading, 8.0, 25.0]);
         assert!(far > 70.0, "{heading}°: {far} m");
         assert!(aside.abs() < 0.02 * far, "{heading}°: {aside} m aside");
     }
@@ -258,7 +254,6 @@ fn settings_stay_in_range_and_on_their_steps() {
             );
         }
     }
-    set(&mut siege, SLING, 5.0);
     set(&mut siege, WEIGHT, 6.0);
     set(&mut siege, RELEASE, 12.0);
     siege.tick(&[Command::Adjust {

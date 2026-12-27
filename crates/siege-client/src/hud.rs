@@ -11,8 +11,8 @@ use siege_sim::math::turn;
 use siege_sim::storm::HOLDERS;
 use siege_sim::structure::PassageKind;
 use siege_sim::{
-    Banner, Barrier, Blow, Difficulty, Engine, EngineState, Lands, Loss, Outcome, Ram, Scenario,
-    Setting, Shot, Siege, Stance, Tower, Vector, WonBy,
+    Banner, Barrier, Blow, Difficulty, Ease, Engine, EngineState, Lands, Loss, Outcome, Ram,
+    Scenario, Scout, Setting, Shot, Siege, Stance, Tower, Vector, WayIn, WonBy,
 };
 
 /// What a click does.
@@ -411,10 +411,11 @@ impl Hud {
             self.rect(place, Vec2::splat(dot), 5.5, color);
         }
         let driven = besiegers.bands().get(engine).is_some_and(|b| b.driven_off);
-        let text = match (driven, besiegers.reserves()) {
+        let text = match (driven, besiegers.resting(siege.people())) {
             (true, _) => "driven off".to_owned(),
-            (_, 0) => "no reserve".to_owned(),
-            (_, reserves) => format!("{reserves} in reserve"),
+            (_, (0, 0)) => "camp is empty".to_owned(),
+            (_, (fit, 0)) => format!("{fit} rest in camp"),
+            (_, (fit, hurt)) => format!("{fit} in camp, {hurt} hurt"),
         };
         self.text(&text, Vec2::new(right, at.y), 13.0, FADED, Side::Right);
     }
@@ -499,10 +500,11 @@ impl Hud {
         } else {
             let steep = prospect.steepest.to_degrees();
             let weight = tower.weight().0 / 1000.0;
-            let slope = if steep < 1.0 {
-                "level way".to_owned()
-            } else {
-                format!("way up to {steep:.0}°")
+            let water = siege.tower().and_then(|(engine, _)| siege.to_cross(engine));
+            let slope = match water {
+                Some(left) => format!("water, {left:.0} s to cross"),
+                None if steep < 1.0 => "level way".to_owned(),
+                None => format!("way up to {steep:.0}°"),
             };
             match prospect.footing {
                 Stance::Steady => (format!("{weight:.1} t, {slope}: steady"), true),
@@ -531,6 +533,12 @@ impl Hud {
         };
         self.share(name, holds, at + Vec2::Y * 12.0 * s, right, EMBER);
         let line = at.y + 32.0 * s;
+        let water = shown.siege.ram().and_then(|(e, _)| shown.siege.to_cross(e));
+        if let Some(left) = water {
+            let said = format!("Water before the gate: {left:.0} s to cross with all hands");
+            self.text(&said, Vec2::new(at.x, line), 13.0, EMBER_LIT, Side::Left);
+            return;
+        }
         self.text("In step", Vec2::new(at.x, line), 14.0, FADED, Side::Left);
         for i in 0..MOST_STEP {
             let place = Vec2::new(at.x + 74.0 * s + f32::from(i) * 16.0 * s, line - 5.0 * s);
@@ -568,7 +576,16 @@ impl Hud {
         let siege = shown.siege;
         let station = siege.scenario().stations[siege.station()];
         let middle = at.y + 17.0 * s;
-        self.text("Side", Vec2::new(at.x, middle), 15.0, FADED, Side::Left);
+        let rest = Vec2::new(66.0 * s, 28.0 * s);
+        let place = Vec2::new(at.x, at.y + 3.0 * s);
+        self.push(
+            "B Rest",
+            place,
+            rest,
+            false,
+            shown.pointer,
+            Button::Withdraw,
+        );
         let knob = Vec2::new(32.0 * s, 32.0 * s);
         let less = Vec2::new(right - knob.x - 138.0 * s, at.y + s);
         let more = Vec2::new(right - knob.x, at.y + s);
@@ -639,6 +656,12 @@ impl Hud {
         let line = at.y + 21.0 * s;
         self.text("STONES", Vec2::new(left, line), 14.0, FADED, Side::Left);
         let dot = 13.0 * s;
+        if let Some(left) = siege.daylight() {
+            let right = Vec2::new(at.x + panel.x - 14.0 * s, line);
+            let color = if left < 60.0 { EMBER_LIT } else { INK };
+            let text = format!("{} of daylight", clock(left));
+            self.text(&text, right, 13.0, color, Side::Right);
+        }
         for i in 0..siege.scenario().stones {
             let there = i < siege.stones();
             let place = Vec2::new(left + 72.0 * s + f32::from(i) * 18.0 * s, line - dot / 2.0);
@@ -667,7 +690,12 @@ impl Hud {
             return;
         };
         let whole = shown.whole[breach.passage].max(0.1);
-        self.banner(siege, at + Vec2::Y * (panel.y + 6.0 * s), panel.x);
+        let under = at + Vec2::Y * (panel.y + 6.0 * s);
+        if is_untouched(siege) {
+            self.scout(siege.scout(), under, panel.x);
+        } else {
+            self.banner(siege, under, panel.x);
+        }
         let what = match structure.passages[breach.passage].kind {
             PassageKind::Wall => "WALL",
             PassageKind::Tower => "TOWER",
@@ -697,6 +725,67 @@ impl Hud {
         self.text(&text, right, 13.0, INK, Side::Right);
     }
 
+    /// What a rider tells of the ways in before anything is spent: what each has against it, about
+    /// what it would take, and how that looks.
+    fn scout(&mut self, scout: &Scout, at: Vec2, width: f32) {
+        let s = self.scale;
+        let rows = [
+            scout.wall.map(|w| {
+                let thick = if w.depth > 1.5 { "thick " } else { "" };
+                let (stone, high, stones) = (w.stone.name(), w.height, w.stones);
+                let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
+                ("Through a wall", said, w.ease())
+            }),
+            scout.gate.map(|g| {
+                let bars = if g.portcullis {
+                    "portcullis and doors"
+                } else {
+                    "doors"
+                };
+                let said = format!(
+                    "{}{bars}: about {:.0} blows",
+                    way(g.water, g.steepest),
+                    g.blows
+                );
+                ("Through the gate", said, g.ease())
+            }),
+            scout.over.map(|o| {
+                let engines = match o.engines {
+                    0 => String::new(),
+                    1 => ", an engine near".to_owned(),
+                    n => format!(", {n} engines near"),
+                };
+                let said = format!(
+                    "{}{}, {:.0} m{engines}",
+                    way(o.water, o.steepest),
+                    o.name,
+                    o.height
+                );
+                ("Over a wall", said, o.ease())
+            }),
+        ];
+        let rows: Vec<_> = rows.into_iter().flatten().collect();
+        if rows.is_empty() {
+            return;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let height = (12.0 + 20.0 * rows.len() as f32) * s;
+        self.rect(at, Vec2::new(width, height), 6.0, PANEL);
+        let mut line = at + Vec2::new(16.0, 16.0) * s;
+        for (name, said, ease) in rows {
+            let (word, color) = match ease {
+                Ease::Inviting => ("inviting", GOLD),
+                Ease::Fair => ("fair", INK),
+                Ease::Hard => ("hard", EMBER_LIT),
+            };
+            self.text(name, line, 13.0, FADED, Side::Left);
+            self.text(&said, line + Vec2::X * 108.0 * s, 13.0, INK, Side::Left);
+            let end = Vec2::new(at.x + width - 14.0 * s, line.y);
+            self.text(word, end, 13.0, color, Side::Right);
+            line.y += 20.0 * s;
+        }
+    }
+
     /// How much fight is left in the garrison, with the mark at which it gives up, and what it has
     /// left to fight with.
     #[allow(clippy::cast_precision_loss)]
@@ -712,11 +801,14 @@ impl Hud {
         self.rect(bar, size, 3.0, Vec4::new(0.12, 0.11, 0.10, 1.0));
         let spirit = garrison.spirit(siege.people()).clamp(0.0, 1.0);
         self.rect(bar, Vec2::new(size.x * spirit, size.y), 3.0, GARRISON);
-        let mark = Vec2::new(bar.x + size.x * garrison.spec().breaks - s, bar.y - 4.0 * s);
+        let mark = Vec2::new(bar.x + size.x * garrison.breaks() - s, bar.y - 4.0 * s);
         self.rect(mark, Vec2::new(2.0 * s, 18.0 * s), 0.0, EMBER);
         let (up, whole) = garrison.strength(siege.people());
         let text = if garrison.has_yielded() {
             "given up".to_owned()
+        } else if spirit <= garrison.spec().breaks {
+            // Only whole walls keep them from it.
+            format!("{up} of {whole} up: get in!")
         } else {
             let timber = garrison.timber();
             format!("{up} of {whole} up, {timber} timbers")
@@ -788,7 +880,7 @@ impl Hud {
             ],
             None if self.split => return,
             None => [
-                "Open a way in and keep it open, or break the garrison.".to_owned(),
+                "Open a way in and keep it open, or hold a stretch of wall.".to_owned(),
                 "T for ram and tower, P to stop time. Drag turns, right-drag moves, wheel zooms"
                     .to_owned(),
             ],
@@ -839,7 +931,7 @@ impl Hud {
             }
             _ => ("THE CASTLE HOLDS", why_lost(siege).to_owned(), INK),
         };
-        let panel = Vec2::new(430.0 * s, 158.0 * s);
+        let panel = Vec2::new(480.0 * s, 182.0 * s);
         let at = Vec2::new((size.x - panel.x) / 2.0, 104.0 * s).round();
         self.rect(at, panel, 10.0, Vec4::new(0.012, 0.011, 0.010, 0.9));
         self.click(at, panel, Button::Select(usize::MAX));
@@ -858,6 +950,8 @@ impl Hud {
             INK,
             Side::Middle,
         );
+        let line = Vec2::new(middle, at.y + 93.0 * s);
+        self.text(&reckoning(siege), line, 13.0, FADED, Side::Middle);
         if self.split {
             return;
         }
@@ -866,7 +960,7 @@ impl Hud {
             ("AGAIN  ·  R", Button::Restart, -1.0),
             ("NEW CASTLE  ·  N", Button::NewCastle, 1.0),
         ] {
-            let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 96.0 * s);
+            let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 118.0 * s);
             let over =
                 shown.pointer.cmpge(place).all() && shown.pointer.cmplt(place + button).all();
             self.rect(place, button, 6.0, if over { EMBER_LIT } else { EMBER });
@@ -875,6 +969,33 @@ impl Hud {
             self.click(place, button, what);
         }
     }
+}
+
+/// Whether nothing has been thrown and nobody sent yet.
+fn is_untouched(siege: &Siege) -> bool {
+    let waits = |engine: &Engine| {
+        matches!(engine, Engine::Trebuchet(_)) || engine.state() == EngineState::Camped
+    };
+    siege.shots().is_empty() && siege.blows().is_empty() && siege.engines().iter().all(waits)
+}
+
+/// What an engine meets on its way up, to go before something else; nothing if the way is good.
+fn way(water: bool, steepest: f32) -> String {
+    let steep = steepest.to_degrees();
+    if water {
+        "water, ".to_owned()
+    } else if steep >= 1.0 {
+        format!("{steep:.0}° up, ")
+    } else {
+        String::new()
+    }
+}
+
+/// Minutes and seconds.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn clock(seconds: f32) -> String {
+    let whole = seconds.ceil() as u32;
+    format!("{}:{:02}", whole / 60, whole % 60)
 }
 
 /// What it took, in words: "after 3 stones and 7 blows".
@@ -894,9 +1015,32 @@ fn spent(siege: &Siege) -> String {
     }
 }
 
+/// What a siege has cost, and for a lost one which way in the scout had thought the easiest.
+fn reckoning(siege: &Siege) -> String {
+    let (up, whole) = siege.besiegers().strength(siege.people());
+    #[allow(clippy::cast_precision_loss)]
+    let took = clock(siege.ticks() as f32 * siege_sim::TICK);
+    let cost = format!("It cost {} of {whole} people and {took}.", whole - up);
+    let easiest = siege.scout().easiest();
+    match (siege.outcome(), easiest) {
+        (Outcome::Lost, Some(way)) => {
+            let way = match way {
+                WayIn::Wall => "through a wall",
+                WayIn::Gate => "through the gate",
+                WayIn::Over => "over a wall",
+            };
+            format!("{cost} The scout thought it easiest {way}.")
+        }
+        _ => cost,
+    }
+}
+
 /// What ended a siege that was lost.
 fn why_lost(siege: &Siege) -> &'static str {
     let gone = |engine| siege.besiegers().is_lost(siege.people(), engine);
+    if siege.daylight() == Some(0.0) {
+        return "Night falls, and relief is on its way to them.";
+    }
     if let Some((_, tower)) = siege.tower()
         && let Some(loss) = tower.loss()
     {
@@ -929,6 +1073,15 @@ fn work(siege: &Siege, number: usize) -> (String, String, bool) {
     }
     let muster = siege.besiegers().muster(siege.people(), number);
     let hands = siege.besiegers().hands(siege.people(), number);
+    let camped = engine.state() == EngineState::Camped;
+    let resting = siege.besiegers().is_stood_down(number);
+    if (camped || resting) && !engine.is_spent() && !siege.can_be_worked(number) {
+        let doing = format!("It takes {} to work it", muster.least);
+        return (doing, "Too few in camp".to_owned(), false);
+    }
+    if resting && !engine.is_spent() {
+        return said("Its crew rests in camp", "CALL ITS CREW  ·  SPACE", true);
+    }
     if siege.besiegers().is_lost(siege.people(), number) && !engine.is_spent() {
         return both("The crew is gone");
     }
@@ -941,10 +1094,8 @@ fn work(siege: &Siege, number: usize) -> (String, String, bool) {
     };
     if let Engine::Tower(tower) = engine {
         return match tower.state() {
-            EngineState::Camped if muster.wounded > 0 => {
-                said("In camp, binding up wounds", "ROLL OUT  ·  SPACE", true)
-            }
             EngineState::Camped => said("In camp, out of reach", "ROLL OUT  ·  SPACE", true),
+            EngineState::Rolling if tower.is_laying() => laying(siege, number),
             EngineState::Rolling if tower.is_clearing() => both("Clearing the way"),
             EngineState::Rolling if tower.is_going_back() => {
                 said("Going back", "TURN ROUND  ·  SPACE", true)
@@ -986,10 +1137,8 @@ fn work(siege: &Siege, number: usize) -> (String, String, bool) {
         };
     };
     match ram.state() {
-        EngineState::Camped if muster.wounded > 0 => {
-            said("In camp, binding up wounds", "ROLL UP  ·  SPACE", true)
-        }
         EngineState::Camped => said("In camp, out of reach", "ROLL UP  ·  SPACE", true),
+        EngineState::Rolling if ram.is_laying() => laying(siege, number),
         EngineState::Rolling if ram.is_clearing() => both("Clearing the way"),
         EngineState::Rolling if ram.is_going_back() => {
             said("Going back", "TURN ROUND  ·  SPACE", true)
@@ -1008,6 +1157,14 @@ fn work(siege: &Siege, number: usize) -> (String, String, bool) {
             }
         }
     }
+}
+
+/// An engine at the water, its people laying a causeway.
+fn laying(siege: &Siege, number: usize) -> (String, String, bool) {
+    let hands = siege.besiegers().hands(siege.people(), number).max(0.05);
+    let left = siege.to_cross(number).unwrap_or(0.0) / hands;
+    let doing = "Laying a way over the water".to_owned();
+    (doing, format!("{left:.0} s to cross"), false)
 }
 
 /// How the last blow went: how hard it was, and how the heave was timed.
@@ -1077,18 +1234,14 @@ fn hint(engine: &Engine, setting: &Setting) -> &'static str {
     match setting.name {
         "Hides" if engine.as_tower().is_some() => "Keep fire and arrows off; heavy, and high up.",
         "Stretch" => "Which wall it goes to; chosen in camp.",
-        "Aside" => "Beside the middle of the wall.",
         "Bridge" => "Over the battlements is best; higher tips sooner.",
         "Party" => "Go over the wall; the rest of the 16 push.",
         "Heading" => "Turns the engine: more is to the right.",
         "Counterweight" => "Heavier throws faster and farther.",
-        "Sling" => "Longer throws faster and lets go later.",
         "Draw" => "Farther back strikes harder and takes longer.",
         "Trunk" => "Heavier strikes harder; hung only in camp.",
-        "Strike" => "0 is the seam: both leaves and the bar.",
         "Release" => "Higher lets go later: a lower, flatter flight.",
         "Stand back" => "Fewer bows reach far out; moving takes a while.",
-        "Mantlets" => "Each stops arrows and takes a while to put up.",
         "Hides" => "Stop arrows and slow the ram; hung only in camp.",
         _ => "",
     }
@@ -1166,6 +1319,7 @@ mod tests {
                     .flat_map(|i| [Button::Turn(i, 1), Button::Turn(i, -1)])
                     .chain([
                         Button::Act,
+                        Button::Withdraw,
                         Button::Engine((engine + 1) % siege.engines().len()),
                         Button::Level(Difficulty::Easy),
                         Button::Restart,
@@ -1174,7 +1328,7 @@ mod tests {
                     ])
                     .chain(match engine {
                         0 => vec![Button::Side(1), Button::Side(-1)],
-                        _ => vec![Button::Withdraw],
+                        _ => vec![],
                     })
                 {
                     let region = hud.regions.iter().find(|r| r.button == button).unwrap();

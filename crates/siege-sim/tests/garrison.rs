@@ -31,8 +31,7 @@ fn turn(setting: usize, steps: i16) -> Command {
         steps,
     }
 }
-const BACK: usize = 4;
-const MANTLETS: usize = 5;
+const BACK: usize = 3;
 
 #[test]
 fn a_garrison_mans_its_castle_without_waking_a_stone() {
@@ -87,12 +86,10 @@ fn wounds(steps: &[Command]) -> usize {
 }
 
 #[test]
-fn mantlets_and_distance_keep_arrows_off_the_crew() {
-    let bare = wounds(&[turn(MANTLETS, -9)]);
-    let covered = wounds(&[turn(MANTLETS, 9)]);
-    let away = wounds(&[turn(MANTLETS, -9), turn(BACK, 9)]);
-    assert!(bare >= 6, "{bare}");
-    assert!(covered * 2 <= bare, "{covered} of {bare}");
+fn distance_keeps_arrows_off_the_crew() {
+    let near = wounds(&[turn(BACK, -9)]);
+    let away = wounds(&[turn(BACK, 9)]);
+    assert!(near >= 3, "{near}");
     assert_eq!(away, 0);
 }
 
@@ -238,19 +235,24 @@ fn a_battered_gate_is_propped_until_the_timber_is_gone() {
 }
 
 #[test]
-fn a_garrison_that_has_lost_its_people_gives_up() {
-    let mut siege = castle(5, Difficulty::Easy);
-    let (walls, whole) = siege.garrison().strength(siege.people());
-    assert_eq!(walls, whole);
-    // The walls go from under them, but no way in is open while they fall.
-    let all = siege.scenario().structure.sections.len();
-    for section in 0..all {
-        let range = siege.scenario().structure.sections[section].blocks.clone();
-        let upper = range.clone().skip(range.len() * 3 / 4);
-        for index in upper {
+fn a_garrison_gives_up_once_somebody_can_get_in_and_not_before() {
+    let mut scenario = Scenario::castle(5, Difficulty::Easy);
+    // A few lost would do.
+    scenario.garrison.breaks = 0.95;
+    let mut siege = Siege::new(scenario);
+    let section = siege.tower().expect("a tower").1.stretches()[0].section;
+    let blocks = siege.scenario().structure.sections[section].blocks.clone();
+    let knock = |siege: &mut Siege, blocks: std::ops::Range<usize>| {
+        for index in blocks {
             siege.knock_down(siege.blocks()[index]);
         }
-    }
+    };
+    // The walk goes from under them, but what is left of the wall is still a wall.
+    knock(&mut siege, blocks.start + blocks.len() * 3 / 4..blocks.end);
+    wait(&mut siege, 12);
+    assert!(siege.garrison().spirit(siege.people()) < 0.95);
+    assert_eq!(siege.outcome(), Outcome::Playing);
+    knock(&mut siege, blocks);
     wait(&mut siege, 12);
     assert_eq!(siege.outcome(), Outcome::Won(WonBy::Surrender));
     let yields = siege.people().all().iter();
@@ -260,7 +262,8 @@ fn a_garrison_that_has_lost_its_people_gives_up() {
 #[test]
 fn a_siege_is_lost_with_the_last_of_the_crews() {
     let mut scenario = Scenario::castle(4, Difficulty::Hard);
-    scenario.reserves = 0;
+    // Enough for all three to be tried, and no more.
+    scenario.company = 16;
     scenario.garrison.archers = 60;
     scenario.garrison.reach = 200.0;
     scenario.garrison.spread = 1.0;
@@ -268,7 +271,7 @@ fn a_siege_is_lost_with_the_last_of_the_crews() {
     let came = up(&siege, Side::Besiegers);
     // The ram and the tower go, the trebuchet's crew stands in the open.
     let acts = [1, 2].map(|engine| Command::Act { engine });
-    siege.tick(&[turn(MANTLETS, -9), acts[0], acts[1]]);
+    siege.tick(&[acts[0], acts[1]]);
     for _ in 0..240 {
         wait(&mut siege, 1);
         if siege.outcome() != Outcome::Playing {

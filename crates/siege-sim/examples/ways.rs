@@ -32,7 +32,6 @@ fn main() {
                 let bridge = 3.6 + 0.6 * f32::from(step);
                 let way = Approach {
                     stretch: index,
-                    aside: 0.0,
                     bridge,
                     party: 8.0,
                     hides: 2.0,

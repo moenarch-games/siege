@@ -17,6 +17,7 @@ use crate::field::{BRIDGE, Event, Field, Hit, Pose, Role, TOWER};
 use crate::hash::{Hasher, unit};
 use crate::material::Material;
 use crate::math::{Vector, compose, pitch, turn, undone};
+use crate::moat::MARGIN;
 use crate::stretch::{FACE, Lands, PARAPET, PARAPET_HEIGHT, Prospect, Stance, Stretch};
 
 /// A tower's build. What the player turns is in its [`Setting`]s.
@@ -27,10 +28,9 @@ pub struct TowerSpec {
 }
 
 pub const STRETCH: usize = 0;
-pub const ASIDE: usize = 1;
-pub const HEIGHT: usize = 2;
-pub const PARTY: usize = 3;
-pub const HIDES: usize = 4;
+pub const HEIGHT: usize = 1;
+pub const PARTY: usize = 2;
+pub const HIDES: usize = 3;
 /// How fast it goes at most (m/s).
 const PACE: f32 = 1.1;
 
@@ -126,7 +126,7 @@ pub enum Loss {
 #[derive(Clone, Debug)]
 pub struct Tower {
     spec: TowerSpec,
-    settings: [Setting; 5],
+    settings: [Setting; 4],
     stage: Stage,
     /// Where it stands: the frame's foot in the middle.
     pose: Pose,
@@ -139,6 +139,8 @@ pub struct Tower {
     lost: Option<Loss>,
     hinge: Option<JointId>,
     cleared: u16,
+    /// It stands at water that nobody can roll over yet.
+    laying: bool,
     /// Ticks it has not moved close to the wall.
     stuck: u16,
     /// How far each wheel has rolled (metres), for whoever draws them.
@@ -160,7 +162,6 @@ impl Tower {
         let mut tower = Self {
             settings: [
                 setting("Stretch", "", 1.0, [1.0, last], 1.0),
-                setting("Aside", "m", 0.0, [-1.2, 1.2], 1.2),
                 setting("Bridge", "m", 5.4, [3.6, 8.4], 0.6),
                 setting("Party", "", 8.0, [4.0, 12.0], 1.0),
                 setting("Hides", "", 1.0, [0.0, 3.0], 1.0),
@@ -177,6 +178,7 @@ impl Tower {
             lost: None,
             hinge: None,
             cleared: 0,
+            laying: false,
             stuck: 0,
             rolled: 0.0,
             spec,
@@ -214,12 +216,6 @@ impl Tower {
     #[must_use]
     pub fn stretches(&self) -> &[Stretch] {
         &self.spec.stretches
-    }
-
-    /// How far to the right of the stretch's middle it goes, seen from the castle.
-    #[must_use]
-    pub fn aside(&self) -> f32 {
-        self.settings[ASIDE].value
     }
 
     /// How high its bridge is hinged over its foot.
@@ -273,6 +269,12 @@ impl Tower {
     #[must_use]
     pub fn is_clearing(&self) -> bool {
         matches!(self.stage, Stage::Clearing { .. })
+    }
+
+    /// Whether it waits at the water while its people lay a causeway.
+    #[must_use]
+    pub fn is_laying(&self) -> bool {
+        self.laying
     }
 
     /// How far before the wall it is, and how far out its camp is.
@@ -489,7 +491,7 @@ impl Tower {
         let stretch = self.stretch();
         let route = &stretch.route;
         let foot = route.to.origin.1;
-        let (rest, lean) = route.rest(self.aside(), DOCK, AXLES);
+        let (rest, lean) = route.rest(0.0, DOCK, AXLES);
         // Seen from the side: how far before the wall's middle the hinge is and how high.
         let (sin, cos) = libm::sincosf(lean);
         let up = self.height();
@@ -510,13 +512,7 @@ impl Tower {
         } else {
             Lands::Well
         };
-        let mut steepest = 0.0f32;
-        let mut far = DOCK;
-        while far < route.camp {
-            let (_, climb) = route.rest(self.aside(), far, AXLES);
-            steepest = steepest.max(climb);
-            far += 0.5;
-        }
+        let steepest = route.steepest(0.0, DOCK, AXLES);
         // How far behind the middle the weight comes to be, beside what the wheels span.
         let (_, high, ahead) = self.weight();
         let spare = AXLES + ahead - high * libm::tanf(steepest);
@@ -535,8 +531,14 @@ impl Tower {
             hinge,
             steepest,
             lean,
-            climb: foot - route.ground(self.aside(), route.camp).1,
+            climb: foot - route.ground(0.0, route.camp).1,
         }
+    }
+
+    /// The steepest of the way to a stretch (radians).
+    #[must_use]
+    pub fn steepest(stretch: &Stretch) -> f32 {
+        stretch.route.steepest(0.0, DOCK, AXLES)
     }
 
     /// The same tower set up another way, to ask it for its [`Self::prospect`].
@@ -545,7 +547,7 @@ impl Tower {
         let mut tried = self.clone();
         #[allow(clippy::cast_precision_loss)]
         let stretch = way.stretch as f32 + 1.0;
-        let values = [stretch, way.aside, way.bridge, way.party, way.hides];
+        let values = [stretch, way.bridge, way.party, way.hides];
         for (setting, value) in tried.settings.iter_mut().zip(values) {
             setting.value = value.clamp(setting.min, setting.max);
         }
@@ -554,14 +556,8 @@ impl Tower {
 
     /// Stands it in its camp, asleep.
     fn pitch_camp(&mut self, field: &mut Field) {
-        let stretch = self.stretch();
-        let (route, room) = (stretch.route.clone(), stretch.half_length);
-        // Its whole width has to fit between the towers.
-        let steps = ((room - HALF.0 - 0.4) / 1.2).floor().max(0.0);
-        let aside = &mut self.settings[ASIDE];
-        (aside.min, aside.max) = (-1.2 * steps, 1.2 * steps);
-        aside.value = aside.value.clamp(aside.min, aside.max);
-        let (position, climb) = route.rest(self.aside(), route.camp, AXLES);
+        let route = self.stretch().route.clone();
+        let (position, climb) = route.rest(0.0, route.camp, AXLES);
         self.far = route.camp;
         self.pose = Pose {
             position,
@@ -642,6 +638,7 @@ impl Tower {
     /// The crew's work before the field moves on by a tick.
     pub(super) fn before(&mut self, field: &mut Field, shift: Shift) {
         self.hands = shift.hands;
+        self.laying = false;
         if let Some(pose) = field.tower_pose() {
             let was = self.pose;
             let to = self.stretch().route.to;
@@ -654,7 +651,10 @@ impl Tower {
         match self.stage {
             Stage::Rolling { back } => {
                 let route = self.stretch().route.clone();
+                let edge = shift.water.filter(|_| !back);
+                let edge = edge.map(|water| water + HALF.1 + MARGIN);
                 let goal = if back { route.camp } else { DOCK };
+                let goal = goal.max(edge.unwrap_or(0.0));
                 let left = goal - self.far;
                 if let Some(id) = in_the_way(field, self.pose, (HALF.0 + 0.1, HALF.1 + 0.2), back)
                     && self.hands > 0.0
@@ -665,12 +665,17 @@ impl Tower {
                     self.push(field, 0.0);
                     return;
                 }
+                if edge.is_some() && left > -0.15 {
+                    self.laying = true;
+                    self.chock(field);
+                    return;
+                }
                 // Ahead is towards the wall.
                 let speed = (left.abs() * 0.9).max(0.12).min(self.pace());
                 self.push(field, if back { -speed } else { speed });
                 // Rubble at the wall's foot may keep it from the last bit of its way.
                 let still = field.velocity(TOWER).is_none_or(|v| v.length() < 0.05);
-                let near = !back && left.abs() < 1.5 && self.hands > 0.0;
+                let near = !back && edge.is_none() && left.abs() < 1.5 && self.hands > 0.0;
                 self.stuck = if near && still { self.stuck + 1 } else { 0 };
                 if left.abs() < 0.03 || self.stuck > STUCK {
                     self.stuck = 0;
@@ -756,7 +761,7 @@ impl Tower {
                 let moves = velocity + spin.cross(at - centre);
                 // Steered back onto the line it is meant to take.
                 let axle = self.at(Vector(0.0, 0.0, z));
-                let off = (axle - route.to.origin).dot(castle) - self.aside();
+                let off = (axle - route.to.origin).dot(castle);
                 let steer = if speed.abs() > 0.01 {
                     (off * castle.dot(side) * -0.8).clamp(-0.25, 0.25)
                 } else {

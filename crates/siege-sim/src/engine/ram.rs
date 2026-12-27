@@ -21,6 +21,7 @@ use crate::TICK;
 use crate::field::{Event, Field, Hit, Pose, RAM_BEAM, RAM_FRAME, Role};
 use crate::hash::Hasher;
 use crate::math::{Vector, compose, pitch, turn};
+use crate::moat::MARGIN;
 use crate::parts::Part;
 
 /// A ram's build. What the player turns is in its [`Setting`]s.
@@ -31,8 +32,7 @@ pub struct RamSpec {
 
 const DRAW: usize = 0;
 const TRUNK: usize = 1;
-const STRIKE: usize = 2;
-const HIDES: usize = 3;
+const HIDES: usize = 2;
 
 /// The slings: how high they hang, how long they are, and where along the frame.
 pub const HANG_HEIGHT: f32 = 2.85;
@@ -47,6 +47,8 @@ pub const APART: f32 = 0.3;
 const REACH: f32 = 0.12;
 /// Half the distance between the axles.
 pub const AXLES: f32 = 1.9;
+/// Half its length.
+const LONG: f32 = 2.8;
 
 /// The crew's push on the beam (N), and for how many ticks they keep it up.
 const HEAVE: f32 = 11_000.0;
@@ -123,7 +125,7 @@ const OUT_OF_REACH: f32 = 84.0;
 #[derive(Clone, Debug)]
 pub struct Ram {
     spec: RamSpec,
-    settings: [Setting; 4],
+    settings: [Setting; 3],
     stage: Stage,
     /// How far before the gate its middle is.
     far: f32,
@@ -136,6 +138,8 @@ pub struct Ram {
     timing: Timing,
     slings: Vec<JointId>,
     cleared: u16,
+    /// It stands at water that nobody can roll over yet.
+    laying: bool,
 }
 
 /// The beam's half extents.
@@ -158,7 +162,6 @@ impl Ram {
             settings: [
                 setting("Draw", "m", 1.0, [0.3, 1.2], 0.1),
                 setting("Trunk", "t", 1.6, [1.2, 2.8], 0.2),
-                setting("Strike", "m", 0.0, [-0.9, 0.9], 0.1),
                 setting("Hides", "m", 0.4, [0.0, 1.6], 0.4),
             ],
             stage: Stage::Camp,
@@ -169,6 +172,7 @@ impl Ram {
             timing: Timing::None,
             slings: Vec::new(),
             cleared: 0,
+            laying: false,
             spec,
         };
         field.ram_frame(ram.frame_pose());
@@ -192,6 +196,13 @@ impl Ram {
             Stage::Done => EngineState::Empty,
             Stage::Wrecked => EngineState::Wrecked,
         }
+    }
+
+    /// The steepest of its way (radians).
+    #[must_use]
+    pub fn steepest(&self) -> f32 {
+        let near = AHEAD + trunk().2 + REACH;
+        self.spec.route.steepest(0.0, near, AXLES)
     }
 
     /// How far the hides hang down its sides (metres).
@@ -265,6 +276,12 @@ impl Ram {
         matches!(self.stage, Stage::Clearing { .. })
     }
 
+    /// Whether it waits at the water while its crew lays a causeway.
+    #[must_use]
+    pub fn is_laying(&self) -> bool {
+        self.laying
+    }
+
     #[must_use]
     pub fn is_going_back(&self) -> bool {
         matches!(
@@ -282,7 +299,7 @@ impl Ram {
     /// Where it stands and its heading.
     #[must_use]
     pub fn stand(&self) -> (Vector, f32) {
-        let foot = self.spec.route.ground(self.aside(), self.far);
+        let foot = self.spec.route.ground(0.0, self.far);
         (foot, -self.spec.route.to.yaw)
     }
 
@@ -302,16 +319,11 @@ impl Ram {
         Some(((strike - phase) / pace).max(0.0))
     }
 
-    /// The half of the ram's offset that the frame takes; the slings take the rest.
-    fn aside(&self) -> f32 {
-        self.settings[STRIKE].value * 0.5
-    }
-
     /// The frame on the ground, leaning with it.
     pub(crate) fn frame_pose(&self) -> Pose {
         let route = &self.spec.route;
         // It faces the gate: its own +Z looks along the route's −Z.
-        let (position, climb) = route.rest(self.aside(), self.far, AXLES);
+        let (position, climb) = route.rest(0.0, self.far, AXLES);
         let facing = turn(route.to.yaw + std::f32::consts::PI);
         let mut orientation = compose(facing, pitch(-climb));
         if self.stage == Stage::Wrecked {
@@ -327,9 +339,7 @@ impl Ram {
     /// Where the beam's middle hangs at rest, and which way it strikes.
     fn rest(&self) -> (Vector, Vector) {
         let frame = self.frame_pose();
-        // Seen from the ram, the castle's right is left.
-        let side = -(self.settings[STRIKE].value - self.aside());
-        let hang = frame.position + frame.orientation.rotate(Vector(side, HANG_HEIGHT, AHEAD));
+        let hang = frame.position + frame.orientation.rotate(Vector(0.0, HANG_HEIGHT, AHEAD));
         (
             hang - Vector(0.0, DROP, 0.0),
             frame.orientation.rotate(Vector::Z),
@@ -445,11 +455,17 @@ impl Ram {
     /// Does the crew's work before the field moves on by a tick. `barrier` is how far before the
     /// gate's middle the next thing to strike is.
     pub(super) fn before(&mut self, field: &mut Field, shift: Shift) {
-        let Shift { barrier, hands, .. } = shift;
+        let Shift {
+            barrier,
+            hands,
+            water,
+            ..
+        } = shift;
         self.hands = hands;
+        self.laying = false;
         let post = barrier.map(|face| face + AHEAD + trunk().2 + REACH);
         match self.stage {
-            Stage::Rolling { back } => self.roll(field, post, back),
+            Stage::Rolling { back } => self.roll(field, post, back, water),
             Stage::Clearing { ticks, back } => {
                 self.follow(field, 0.0, DRAWING);
                 if hands <= 0.0 {
@@ -571,7 +587,7 @@ impl Ram {
         DRAWING * (self.hands * 1.6 / self.settings[TRUNK].value).min(1.2)
     }
 
-    fn roll(&mut self, field: &mut Field, post: Option<f32>, back: bool) {
+    fn roll(&mut self, field: &mut Field, post: Option<f32>, back: bool, water: Option<f32>) {
         if self.hands <= 0.0 {
             field.move_ram(self.frame_pose());
             self.follow(field, 0.0, 2.0);
@@ -580,9 +596,10 @@ impl Ram {
         let goal = if back {
             self.spec.route.camp
         } else {
-            post.unwrap_or(self.far)
+            let edge = water.map_or(0.0, |water| water + LONG + MARGIN);
+            post.unwrap_or(self.far).max(edge)
         };
-        if let Some(id) = in_the_way(field, self.frame_pose(), (1.45, 2.8), back) {
+        if let Some(id) = in_the_way(field, self.frame_pose(), (1.45, LONG), back) {
             self.cleared += 1;
             let ticks = self.spec.route.clear(field, id, self.far, self.cleared);
             self.stage = Stage::Clearing { ticks, back };
@@ -606,6 +623,8 @@ impl Ram {
             if back {
                 self.stage = Stage::Camp;
                 self.hang(field, 0.0);
+            } else if water.is_some() {
+                self.laying = true;
             } else {
                 self.draw();
             }
