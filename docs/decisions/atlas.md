@@ -31,6 +31,11 @@ What works today is described in the [README](../../README.md).
   open below (Q19.i12 to Q27.i12).
 - **D8.i17** (owner, 2026-12-26: "start the siege tower milestone for Siege"): The besiegers have a siege
   tower. How it works, what it can do and what is done against it is open below (Q28.i17 to Q36.i17).
+- **D9.i26** (owner, 2026-12-27: "yes, make a campaign"): Siege has a campaign. This answered "Should there be a
+  campaign in this form at all?" and with it the first half of Q44.i24. The details of its form (five castles, the
+  last shown from the first day, the numbers) stay interim there.
+- **D10.i26** (owner, 2026-12-27: "yes, go on"): A march goes on after a castle that is not taken. This answers
+  Q47.i24, except what such a castle costs, which stays interim there.
 
 ## Questions
 
@@ -277,3 +282,15 @@ What works today is described in the [README](../../README.md).
   whoever follows it takes 3.4 of the five castles on Normal and 2.5 on Hard, stones and ram everywhere 1.9
   and 1.6. What it still gets wrong are walls of the seat: called inviting or fair, with a full company, and
   lost at dusk. Recommended to keep, and to look at the seat's walls when a march has been played by hand.
+- **Q50.i26** What should a siege leave behind for the next one (Q6, Q45.i24)? Asked that, the owner answered
+  "pick something cool" (2026-12-27): the choice is delegated, not made. Interim until something is picked: what
+  Q45.i24 describes, the dead, the hurt and the stones.
+- **Q51.i26** What makes the seat something to march towards (Q44.i24, D9.i26)? Interim: it is the hardest of six
+  castles that a whole company (22 people, 10 stones) can still take fairly, no longer simply the hardest, and the
+  seed decides which way in it is weakest in, so that some seats ask for stones and others for people. The map says
+  what makes each way fair and how it looks to the company as it is.
+- **Q52.i26** What does the map tell of a castle on the way (Q46.i24)? Interim: beside what taking it gives, the way in
+  that serves the seat best, what that usually costs, and how the seat would look to whoever is left. This may
+  be another way than the easiest.
+- **Q53.i26** What do the scout's words mean (Q41.i23, Q49.i24)? Interim: so many people and so many stones make a way
+  fair; whoever has them takes it more often than not, and whoever has fewer mostly does not.

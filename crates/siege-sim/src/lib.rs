@@ -43,7 +43,7 @@ pub use math::{Quaternion, Vector};
 pub use parts::Part;
 pub use people::{Doing, Health, People, Person, Side, Trade};
 pub use scenario::{EngineSpec, Scenario};
-pub use scout::{Ease, Scout, WayIn};
+pub use scout::{Asks, Costs, Ease, Scout, WayIn};
 pub use siege::{Banner, Command, Outcome, Shot, Siege, WonBy};
 pub use storm::Storm;
 pub use stretch::{Lands, Prospect, Stance, Stretch};

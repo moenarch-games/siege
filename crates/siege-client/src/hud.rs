@@ -771,7 +771,7 @@ impl Hud {
         let rows = [
             scout.wall.map(|w| {
                 let thick = if w.depth > 1.5 { "thick " } else { "" };
-                let (stone, high, stones) = (w.stone.name(), w.height, w.stones);
+                let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
                 let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
                 ("Through a wall", said, w.ease())
             }),
@@ -795,12 +795,12 @@ impl Hud {
                     1 => ", an engine near".to_owned(),
                     n => format!(", {n} engines near"),
                 };
-                let said = format!(
-                    "{}{}, {:.0} m{engines}",
-                    way(o.water, o.steepest),
-                    o.name,
-                    o.height
-                );
+                let (ground, name, high) = (way(o.water, o.steepest), o.name, o.height);
+                let said = match o.footing {
+                    Stance::Tips => format!("{ground}{name}: a tower would tip there"),
+                    Stance::TopHeavy => format!("{ground}{name}, {high:.0} m, top-heavy{engines}"),
+                    Stance::Steady => format!("{ground}{name}, {high:.0} m{engines}"),
+                };
                 ("Over a wall", said, o.ease())
             }),
         ];
@@ -813,11 +813,7 @@ impl Hud {
         self.rect(at, Vec2::new(width, height), 6.0, PANEL);
         let mut line = at + Vec2::new(16.0, 16.0) * s;
         for (name, said, ease) in rows {
-            let (word, color) = match ease {
-                Ease::Inviting => ("inviting", GOLD),
-                Ease::Fair => ("fair", INK),
-                Ease::Hard => ("hard", EMBER_LIT),
-            };
+            let (word, color) = judged(ease);
             self.text(name, line, 13.0, FADED, Side::Left);
             self.text(&said, line + Vec2::X * 108.0 * s, 13.0, INK, Side::Left);
             let end = Vec2::new(at.x + width - 14.0 * s, line.y);
@@ -1033,6 +1029,15 @@ fn is_untouched(siege: &Siege) -> bool {
 }
 
 /// What an engine meets on its way up, to go before something else; nothing if the way is good.
+/// How a way in looks, as a word and its colour.
+fn judged(ease: Ease) -> (&'static str, Vec4) {
+    match ease {
+        Ease::Inviting => ("inviting", GOLD),
+        Ease::Fair => ("fair", INK),
+        Ease::Hard => ("hard", EMBER_LIT),
+    }
+}
+
 fn way(water: bool, steepest: f32) -> String {
     let steep = steepest.to_degrees();
     if water {

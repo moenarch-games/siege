@@ -28,6 +28,9 @@ pub struct Breach {
     pub along: f32,
     /// The top of what bars the way there, above the wall's foot.
     pub height: f32,
+    /// Where in the stretch that stands, along the wall from the passage's centre: in the middle of it
+    /// where all of it is as high.
+    pub bar: f32,
 }
 
 impl Breach {
@@ -147,10 +150,16 @@ impl Reading {
                     .fold((0, f32::INFINITY), |best, (at, height)| {
                         if height < best.1 { (at, height) } else { best }
                     });
+                let place = |column: f32| column * COLUMN - half_length;
+                let bars = (at..at + wide).filter(|&column| heights[column] > height - 0.1);
+                let (count, sum) = bars.fold((0.0, 0.0), |(count, sum), at| {
+                    (count + 1.0, sum + at as f32)
+                });
                 Breach {
                     passage: index,
-                    along: (at as f32 + wide as f32 / 2.0) * COLUMN - half_length,
+                    along: place(at as f32 + wide as f32 / 2.0),
                     height,
+                    bar: place(sum / count + 0.5),
                 }
             })
             .collect()

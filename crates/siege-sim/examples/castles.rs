@@ -382,7 +382,7 @@ fn scouted(seed: u32, difficulty: Difficulty) -> String {
         let (stone, takes) = (way.stone.name(), way.takes);
         format!(
             "{takes:.2} {stone} {:.1} m, {:.1} stones",
-            way.height, way.stones
+            way.height, way.needs.stones
         )
     });
     let ground = |water: bool, steepest: f32| match water {
@@ -552,6 +552,9 @@ fn watch(seed: u32, side: usize, difficulty: Difficulty) {
     });
     println!("{}", describe(&Castle::generate(seed, difficulty)));
     siege.tick(&[Command::Haul { station: side }]);
+    while siege.engine().state() != EngineState::Ready && siege.outcome() == Outcome::Playing {
+        siege.tick(&[]);
+    }
     while siege.outcome() == Outcome::Playing {
         let aim = next_shot(&siege, &practice, Heeds::NONE);
         let mut commands = turns(&siege, aim);

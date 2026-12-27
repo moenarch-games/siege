@@ -488,6 +488,12 @@ impl Siege {
         &self.breaches
     }
 
+    /// How high a passage was at first.
+    #[must_use]
+    pub fn whole(&self, passage: usize) -> f32 {
+        self.whole.get(passage).copied().unwrap_or_default()
+    }
+
     /// The lowest stretch of all passages, if there are any.
     #[must_use]
     pub fn breach(&self) -> Option<Breach> {

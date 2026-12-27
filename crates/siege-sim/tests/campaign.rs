@@ -2,7 +2,7 @@
 //! next. `cargo run --release -p siege-sim --example campaign` has the gunner play whole ones.
 
 use siege_sim::campaign::{Company, FEWEST, Gives, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage};
-use siege_sim::{Campaign, Castle, Command, Difficulty, EngineState, Outcome, Siege};
+use siege_sim::{Campaign, Castle, Command, Difficulty, Ease, EngineState, Outcome, Siege, WayIn};
 
 /// Taken in the morning with whole walls, nobody lost.
 const CLEAN: Report = Report {
@@ -160,6 +160,60 @@ fn the_hurt_come_back_and_an_abbey_heals_at_once() {
     assert_eq!(march.company().hurt, [0, 0]);
     assert_eq!(march.past().last().unwrap().back, 4);
     assert!(march.company().fit <= MOST_PEOPLE && march.company().stones <= MOST_STONES);
+}
+
+#[test]
+fn the_seat_can_be_taken_by_a_company_that_lost_little() {
+    for seed in 0..24u32 {
+        let march = Campaign::new(seed, Difficulty::ALL[seed as usize % 3]);
+        let seat = &march.seat().scout;
+        let whole = seat.with(10, 22);
+        assert_ne!(whole.ease(), Some(Ease::Hard), "{seed}: {seat:?}");
+        // What it asks for is what makes it fair, and no less is enough.
+        for way in WayIn::ALL {
+            let Some(asks) = seat.asks(way) else {
+                continue;
+            };
+            let takes = |people, stones| seat.with(stones, people).takes(way).unwrap();
+            let fair = takes(asks.people, asks.stones);
+            assert!(fair <= 0.95, "{seed}, {way:?}: {asks:?} make it {fair}");
+            assert!(
+                takes(asks.people - 1, asks.stones) > 0.95,
+                "{seed}, {way:?}"
+            );
+            assert!(
+                takes(asks.people, asks.stones - 1) > 0.95,
+                "{seed}, {way:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_map_tells_what_a_castle_means_for_the_seat() {
+    for seed in 0..9u32 {
+        let mut march = Campaign::new(seed, Difficulty::ALL[seed as usize % 3]);
+        for leg in 1..LEGS {
+            let castle = march.ahead().len() - 1;
+            let halt = &march.ahead()[castle];
+            let then = halt.then.expect("a castle on the way");
+            let costs = halt.scout.costs(then.way);
+            // Taken for just what it usually costs.
+            let report = Report {
+                castle,
+                fell: costs.people,
+                stones: march.company().stones.saturating_sub(costs.stones),
+                early: !costs.late,
+                broken: then.way == WayIn::Wall,
+                ..CLEAN
+            };
+            on(&mut march, report);
+            assert_eq!(march.people_for_the_seat(), then.people, "{seed}, {leg}");
+            assert_eq!(march.company().stones, then.stones, "{seed}, {leg}");
+            assert_eq!(march.seat().scout, then.seat, "{seed}, {leg}");
+        }
+        assert_eq!(march.ahead()[0].then, None);
+    }
 }
 
 #[test]

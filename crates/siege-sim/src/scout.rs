@@ -3,14 +3,14 @@
 //! use. The panel shows it to the player, and [`crate::gunner::Plan::Read`] chooses by it, which is how
 //! the checks tell whether it is worth reading.
 
+use crate::campaign::{MOST_PEOPLE, MOST_STONES};
 use crate::engine::EngineState;
 use crate::gate::{BAR, LEAF, PORTCULLIS};
-use crate::gunner::Plan;
+use crate::gunner::{Approach, Plan};
 use crate::material::Material;
 use crate::math::{Vector, turn};
-use crate::moat::LAYING;
 use crate::siege::Siege;
-use crate::stretch::{PARAPET_HEIGHT, Stretch};
+use crate::stretch::{Lands, PARAPET_HEIGHT, Stance};
 use crate::structure::{PassageKind, UNIT};
 
 /// How far an engine on a tower rakes a wall (metres).
@@ -19,15 +19,38 @@ pub const RAKES: f32 = 26.0;
 const BLOW: f32 = 6_000.0;
 /// Where a ram's crew is shot at for longest (metres before the gate).
 const BEFORE_THE_GATE: f32 = 6.0;
-/// What a bow over the gate counts for (seconds of work). The people it hits are most of what a gate
-/// costs: four to six of twenty even at weak doors, as many as going over a wall that looks fair.
-const BOW: f32 = 6.0;
-/// Stones it takes more for every timber beyond an ordinary garrison's, which bars the breach again.
-const BARRED: f32 = 0.75;
-/// So many people are enough for each engine, with some to take the places of those who fall.
-const ENOUGH_TO_THROW: u16 = 8;
-const ENOUGH_TO_RAM: u16 = 18;
-const ENOUGH_FOR_A_TOWER: u16 = 18;
+
+// What follows was measured with the gunner on some hundred castles with different companies: what a way
+// asks for is what it was taken with two times in three. See `examples/campaign.rs`, `castle` and `seat`.
+
+/// The archers of an ordinary garrison, by how far off (degrees) and how often (seconds) they shoot.
+const ORDINARY: f32 = 4.0 * 8.0;
+/// People it takes for every such bow over the gate, and more where there is water before it; and the
+/// fewest who bring a ram up under nobody's eyes. What closes the gate hardly matters beside them: the
+/// blows it takes more are struck in the time that is left.
+const FOR_A_BOW: f32 = 1.35;
+const FOR_WATER: f32 = 7.0;
+const FOR_A_RAM: f32 = 9.0;
+/// Those a siege tower needs against an ordinary garrison (archers, and men-at-arms twice), and more for
+/// every one it is stronger by, for water, and for a slope on which it is top-heavy.
+const FOR_A_TOWER: f32 = 15.0;
+const AGAINST: f32 = 25.0;
+const FOR_A_DEFENDER: f32 = 0.7;
+const FOR_WATER_THERE: f32 = 3.0;
+const FOR_A_SLOPE: f32 = 6.0;
+/// A trebuchet's crew, with some to take the places of those who fall.
+const FOR_A_TREBUCHET: f32 = 8.0;
+/// The stones that clear the way for ram and tower: some, and more for an engine that turns on it.
+const TO_CLEAR: f32 = 3.0;
+const AT_AN_ENGINE: f32 = 1.0;
+/// Of the people a gate asks for, so many fall before it.
+const FALL_AT_THE_GATE: f32 = 0.45;
+/// A gate that asks for so many is not open before the day is half gone.
+const UNTIL_LATE: f32 = 16.0;
+/// More than any company has.
+const NO_WAY: f32 = 99.0;
+/// Where what is asked for is all there is, a way looks just fair.
+const FAIR: f32 = 0.95;
 
 /// How a way in looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,11 +65,27 @@ impl Ease {
     fn of(share: f32) -> Self {
         if share < 0.62 {
             Self::Inviting
-        } else if share < 0.95 {
+        } else if share <= FAIR {
             Self::Fair
         } else {
             Self::Hard
         }
+    }
+}
+
+/// The people and the stones that make a way in fair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Needs {
+    pub people: f32,
+    pub stones: f32,
+}
+
+impl Needs {
+    /// How much of what there is that takes, by what is scarcer.
+    fn of(self, stones: u16, people: u16) -> f32 {
+        let people = self.people / f32::from(people.max(1));
+        let stones = self.stones / f32::from(stones).max(0.1);
+        FAIR * people.max(stones)
     }
 }
 
@@ -57,8 +96,8 @@ pub struct ThroughAWall {
     pub height: f32,
     /// How thick it is (metres).
     pub depth: f32,
-    /// About how many good stones a breach takes.
-    pub stones: f32,
+    /// So many people and stones make it fair.
+    pub needs: Needs,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -74,8 +113,8 @@ pub struct ThroughTheGate {
     pub blows: f32,
     /// How many archers reach whoever works there.
     pub bows: usize,
-    /// How much of the means it takes with all the hands an engine can use.
-    pub manned: f32,
+    /// So many people and stones make it fair.
+    pub needs: Needs,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -92,8 +131,10 @@ pub struct OverAWall {
     pub height: f32,
     /// How many engines on towers rake it.
     pub engines: usize,
-    /// How much of the means it takes with all the hands an engine can use.
-    pub manned: f32,
+    /// How the best tower for it would stand on the steepest ground before it.
+    pub footing: Stance,
+    /// So many people and stones make it fair.
+    pub needs: Needs,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -116,6 +157,37 @@ pub enum WayIn {
     Wall,
     Gate,
     Over,
+}
+
+impl WayIn {
+    pub const ALL: [Self; 3] = [Self::Wall, Self::Gate, Self::Over];
+
+    /// The plan that goes there, with stones to help it.
+    #[must_use]
+    pub fn plan(self) -> Plan {
+        match self {
+            Self::Wall => Plan::Stones(1),
+            Self::Gate => Plan::Both,
+            Self::Over => Plan::Cover,
+        }
+    }
+}
+
+/// What a way in asks for before it looks fair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asks {
+    pub people: u16,
+    pub stones: u16,
+}
+
+/// What a way in usually costs those who take it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Costs {
+    /// Besiegers who fall.
+    pub people: u16,
+    pub stones: u16,
+    /// Whether half of the day is gone by then.
+    pub late: bool,
 }
 
 /// See the module.
@@ -141,29 +213,51 @@ impl Scout {
     /// The same castle for besiegers with so many stones and people.
     #[must_use]
     pub fn with(mut self, stones: u16, people: u16) -> Self {
-        // A crew too small works slower, and those it loses are not replaced.
-        let short = |enough: u16| f32::from(enough.max(people)) / f32::from(people.max(1));
         if let Some(way) = &mut self.wall {
-            way.takes = way.stones / f32::from(stones).max(0.1) * short(ENOUGH_TO_THROW);
+            way.takes = way.needs.of(stones, people);
         }
         if let Some(way) = &mut self.gate {
-            // Under the walls it counts twice: longer in reach of the bows, with fewer to spare.
-            way.takes = way.manned * short(ENOUGH_TO_RAM) * short(ENOUGH_TO_RAM);
+            way.takes = way.needs.of(stones, people);
         }
         if let Some(way) = &mut self.over {
-            way.takes = way.manned * short(ENOUGH_FOR_A_TOWER) * short(ENOUGH_FOR_A_TOWER);
+            way.takes = way.needs.of(stones, people);
         }
         self
     }
 
+    /// How much of the means a way in takes, 1 for all of them; none if there is no such way.
+    #[must_use]
+    pub fn takes(&self, way: WayIn) -> Option<f32> {
+        match way {
+            WayIn::Wall => self.wall.map(|way| way.takes),
+            WayIn::Gate => self.gate.map(|way| way.takes),
+            WayIn::Over => self.over.map(|way| way.takes),
+        }
+    }
+
+    /// The fewest people and stones with which a way in looks fair; none if there is no such way, or if
+    /// no company could bring them.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn asks(&self, way: WayIn) -> Option<Asks> {
+        let Needs { people, stones } = match way {
+            WayIn::Wall => self.wall?.needs,
+            WayIn::Gate => self.gate?.needs,
+            WayIn::Over => self.over?.needs,
+        };
+        let asks = Asks {
+            people: people.ceil() as u16,
+            stones: stones.ceil() as u16,
+        };
+        (asks.people <= MOST_PEOPLE && asks.stones <= MOST_STONES).then_some(asks)
+    }
+
     /// The way in that takes the least, and how much of the means that is.
     fn best(&self) -> Option<(f32, WayIn)> {
-        let ways = [
-            self.wall.map(|way| (way.takes, WayIn::Wall)),
-            self.gate.map(|way| (way.takes, WayIn::Gate)),
-            self.over.map(|way| (way.takes, WayIn::Over)),
-        ];
-        let ways = ways.into_iter().flatten();
+        let ways = WayIn::ALL.map(|way| (self.takes(way), way));
+        let ways = ways
+            .into_iter()
+            .filter_map(|(takes, way)| Some((takes?, way)));
         ways.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
@@ -179,14 +273,51 @@ impl Scout {
         self.best().map(|(takes, _)| takes)
     }
 
-    /// The plan that goes there, with stones to help it.
+    /// How the easiest way in looks.
+    #[must_use]
+    pub fn ease(&self) -> Option<Ease> {
+        self.least().map(Ease::of)
+    }
+
+    /// What a way in usually costs those who take it.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn costs(&self, way: WayIn) -> Costs {
+        let asked = self.gate.map_or(0.0, |way| way.needs.people);
+        let (people, stones, late) = match way {
+            WayIn::Wall => (0, 7, false),
+            WayIn::Gate => {
+                let people = (FALL_AT_THE_GATE * asked).round() as u16;
+                (people, 6, asked >= UNTIL_LATE)
+            }
+            WayIn::Over => (1, 5, false),
+        };
+        Costs {
+            people,
+            stones,
+            late,
+        }
+    }
+
+    /// About how likely a way in is to be taken: nine in ten where it looks inviting, two in three where it
+    /// is just fair, soon less beyond. A gate is never sure.
+    #[must_use]
+    pub fn chance(&self, way: WayIn) -> f32 {
+        let most = if way == WayIn::Gate { 0.85 } else { 1.0 };
+        let takes = self.takes(way);
+        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(5.0 * (takes - 1.1))))
+    }
+
+    /// How likely it is by the easiest way.
+    #[must_use]
+    pub fn best_chance(&self) -> f32 {
+        self.easiest().map_or(0.0, |way| self.chance(way))
+    }
+
+    /// The plan that goes the easiest way.
     #[must_use]
     pub fn plan(&self) -> Plan {
-        match self.easiest() {
-            Some(WayIn::Wall) => Plan::Stones(1),
-            Some(WayIn::Gate) | None => Plan::Both,
-            Some(WayIn::Over) => Plan::Cover,
-        }
+        self.easiest().map_or(Plan::Both, WayIn::plan)
     }
 }
 
@@ -203,21 +334,24 @@ fn wall(siege: &Siege) -> Option<ThroughAWall> {
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
     let depth = 2.0 * passage.half_depth;
-    let timber = siege.garrison().timber();
-    let stones = stones_for(stone, height, depth) + BARRED * f32::from(timber.saturating_sub(4));
     Some(ThroughAWall {
         stone,
         height,
         depth,
-        stones,
+        needs: Needs {
+            people: FOR_A_TREBUCHET,
+            stones: stones_for(stone, height, depth),
+        },
         takes: 0.0,
     })
 }
 
-/// About how many good stones open a wall.
+/// The stones that open a wall two times in three, with the men-at-arms barring it again. A thick wall
+/// takes them one layer after the other, and what falls from behind fills the gap.
 fn stones_for(stone: Material, height: f32, depth: f32) -> f32 {
     let tough = stone.properties().toughness / Material::Limestone.properties().toughness;
-    1.5 + 0.8 * height * tough * depth / (2.0 * UNIT)
+    let layers = depth / (2.0 * UNIT);
+    3.0 + 0.8 * height * libm::sqrtf(tough) * layers * layers
 }
 
 fn gate(siege: &Siege) -> Option<ThroughTheGate> {
@@ -229,31 +363,58 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
     let blows = (harm / BLOW).ceil();
     let water = siege.is_wet(gate.frame.origin);
     let steepest = ram.steepest();
-    // A blow every six seconds, the water, and what a way up costs a crew; and what the bows over the
-    // gate cost it, who shoot at nobody as well as at the ram.
+    // It is the bows over the gate that cost the crew, who shoot at nobody as well as at the ram.
     let at = gate.frame.origin + turn(gate.frame.yaw).rotate(Vector::Z * BEFORE_THE_GATE);
     let bows = siege.garrison().archers_on(siege.people(), at);
     #[allow(clippy::cast_precision_loss)]
-    let shot_at = BOW * bows as f32;
-    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest + shot_at;
+    let shot_at = FOR_A_BOW * bows as f32 * aim(siege);
+    let people = shot_at + if water { FOR_WATER } else { 0.0 };
     Some(ThroughTheGate {
         water,
         portcullis,
         steepest,
         blows,
         bows,
-        manned: seconds / 110.0,
+        needs: Needs {
+            people: people.max(FOR_A_RAM),
+            stones: TO_CLEAR,
+        },
         takes: 0.0,
     })
 }
 
-/// How much is against a stretch, 0 to about 1: water, a way up, engines that rake it.
-fn against(siege: &Siege, stretch: &Stretch, steepest: f32) -> f32 {
-    let to = stretch.route.to.origin;
-    let water = if siege.is_wet(to) { 0.5 } else { 0.0 };
-    #[allow(clippy::cast_precision_loss)]
-    let engines = 0.35 * raking(siege, to) as f32;
-    water + engines + steepest
+/// What an archer of the garrison is worth beside an ordinary one.
+fn aim(siege: &Siege) -> f32 {
+    let spec = siege.garrison().spec();
+    ORDINARY / (spec.spread * spec.rest).max(1.0)
+}
+
+/// The people a tower needs against this garrison on level ground.
+fn against(siege: &Siege) -> f32 {
+    let spec = siege.garrison().spec();
+    let strength = f32::from(spec.archers) * aim(siege) + 2.0 * f32::from(spec.guards);
+    FOR_A_TOWER + FOR_A_DEFENDER * (strength - AGAINST)
+}
+
+/// How a tower would stand on its way to a stretch, with a bridge that lies well there and as much on it
+/// as it needs: it tips where there is none that does.
+fn footing(tower: &crate::Tower, stretch: usize) -> Stance {
+    let top = tower.stretches()[stretch].walk + PARAPET_HEIGHT;
+    let bridges = (0..9u8).map(|step| 3.6 + 0.6 * f32::from(step));
+    let ways = bridges.flat_map(|bridge| {
+        [8.0, 6.0].map(|party| Approach {
+            stretch,
+            bridge,
+            party,
+            hides: 2.0,
+        })
+    });
+    let prospects = ways.map(|way| tower.tried(way).prospect(top, true));
+    let stand = prospects.filter(|prospect| prospect.lands == Lands::Well);
+    let stand = stand.map(|prospect| prospect.footing);
+    stand
+        .min_by_key(|stance| *stance as u8)
+        .unwrap_or(Stance::Tips)
 }
 
 /// The engines on towers that can turn on whoever comes to a wall.
@@ -270,6 +431,7 @@ fn over(siege: &Siege) -> Option<OverAWall> {
     if tower.state() != EngineState::Camped {
         return None;
     }
+    let against = against(siege).max(FOR_A_RAM);
     let ways = tower
         .stretches()
         .iter()
@@ -277,18 +439,33 @@ fn over(siege: &Siege) -> Option<OverAWall> {
         .map(|(index, stretch)| {
             let steepest = crate::Tower::steepest(stretch);
             let to = stretch.route.to.origin;
-            let share = 0.4 + against(siege, stretch, steepest);
+            let footing = footing(tower, index);
+            let engines = raking(siege, to);
+            let water = siege.is_wet(to);
+            let slope = match footing {
+                Stance::Steady => 0.0,
+                // A push or a bolt tips it.
+                Stance::TopHeavy => FOR_A_SLOPE,
+                Stance::Tips => NO_WAY,
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let needs = Needs {
+                people: against + slope + if water { FOR_WATER_THERE } else { 0.0 },
+                stones: TO_CLEAR + AT_AN_ENGINE * engines as f32,
+            };
             let way = OverAWall {
                 stretch: index,
                 name: stretch.name,
-                water: siege.is_wet(to),
+                water,
                 steepest,
                 height: stretch.walk + PARAPET_HEIGHT,
-                engines: raking(siege, to),
-                manned: share,
+                engines,
+                footing,
+                needs,
                 takes: 0.0,
             };
-            (share, way)
+            // Of equals the gentlest, away from the engines.
+            (needs.people + needs.stones + 10.0 * steepest, way)
         });
     ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
 }

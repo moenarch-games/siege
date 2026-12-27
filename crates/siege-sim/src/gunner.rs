@@ -148,6 +148,12 @@ pub fn next_shot(siege: &Siege, practice: &Practice, heeds: Heeds) -> Aim {
     {
         return aim;
     }
+    aim_at(siege, practice, at_the_wall(siege, heeds))
+}
+
+/// What the next stone is for where the engine stands: whoever bars the way, what they have barred it
+/// with, or the lowest stretch of what is ahead.
+fn at_the_wall(siege: &Siege, heeds: Heeds) -> Vector {
     let station = siege.scenario().stations[siege.station()];
     let passages = &siege.scenario().structure.passages;
     let passage = &passages[station.passage];
@@ -161,7 +167,7 @@ pub fn next_shot(siege: &Siege, practice: &Practice, heeds: Heeds) -> Aim {
     if heeds.mending
         && let Some(work) = mending
     {
-        return aim_at(siege, practice, work.at + Vector(0.0, 1.0, 0.0));
+        return work.at + Vector(0.0, 1.0, 0.0);
     }
     // …and what they have barred, itself.
     let barred = siege.garrison().barricades().iter();
@@ -179,14 +185,20 @@ pub fn next_shot(siege: &Siege, practice: &Practice, heeds: Heeds) -> Aim {
         (_, PassageKind::Gate) if breach.height > 3.0 => {
             (passage.centre, 1.7 + over / 2.0, -passage.half_depth / 2.0)
         }
-        _ => (
-            breach.position(passages),
-            (breach.height * 0.55 + over).max(1.0),
-            passage.half_depth,
-        ),
+        _ => {
+            // Into the middle of a wall that is whole, for its ends lean on the towers; then at what
+            // still bars the gap, not through where nothing is left.
+            let whole = breach.height > 0.97 * siege.whole(station.passage);
+            let along = if whole { 0.0 } else { breach.bar };
+            let mark = passage.centre + turned.rotate(Vector(along, 0.0, 0.0));
+            (
+                mark,
+                (breach.height * 0.55 + over).max(1.0),
+                passage.half_depth,
+            )
+        }
     };
-    let mark = mark + turned.rotate(Vector(beside, 0.0, depth));
-    aim_at(siege, practice, mark + Vector(0.0, height, 0.0))
+    mark + turned.rotate(Vector(beside, 0.0, depth)) + Vector(0.0, height, 0.0)
 }
 
 /// The shot from where the engine stands that comes down on `mark`.
@@ -476,6 +488,12 @@ fn side(siege: &Siege, heeds: Heeds) -> usize {
         .unwrap_or(0)
 }
 
+/// Whether there are more stones than the wall is said to take.
+fn spares_stones(siege: &Siege) -> bool {
+    let takes = siege.scout().wall.map_or(0.0, |way| way.needs.stones);
+    f32::from(siege.stones()) > takes + 1.0
+}
+
 /// Whether the ram should go back while it still can: more of its people are hurt than fit, and it
 /// is not at the gate yet.
 fn spares(siege: &Siege, engine: usize) -> bool {
@@ -607,7 +625,11 @@ impl Captain {
         if matches!(plan, Plan::Stones(_) | Plan::Both)
             || matches!(plan, Plan::All | Plan::Cover) && tower.is_none()
         {
-            commands.extend(throw(siege, &mut self.loosed, heeds.mending, None, lay));
+            // Whoever goes through a wall has stones for that, and hardly any for the engines on the
+            // towers, which do little to a crew behind its mantlets.
+            let wall = matches!(plan, Plan::Stones(station) if station > 0);
+            let mark = (wall && !spares_stones(siege)).then(|| at_the_wall(siege, heeds));
+            commands.extend(throw(siege, &mut self.loosed, heeds.mending, mark, lay));
         } else if matches!(plan, Plan::All | Plan::Sweep | Plan::Cover) {
             let mark = self.mark(siege);
             if mark.is_some() || plan == Plan::Sweep {
