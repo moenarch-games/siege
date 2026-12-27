@@ -31,8 +31,6 @@ pub const REACH: f32 = 1.5;
 /// Seconds one fit fighter needs to break another's guard, and how fast it is up again (1/s).
 const BREAKS: f32 = 5.0;
 const RECOVERS: f32 = 0.08;
-/// The guard of whoever goes over in mail: it bears one blow more.
-const IN_MAIL: f32 = 2.0;
 /// What a press is worth on the end of a bridge, and just after the jump down from it.
 const ON_THE_BRIDGE: f32 = 0.75;
 /// Ticks between two on the bridge, how far from its middle they run, and how fast (m/s).
@@ -220,7 +218,7 @@ impl Storm {
             tick,
         );
         self.spread(field, people, garrison, stretch, tick);
-        self.fight(field, people, garrison, tower, tick);
+        self.fight(field, people, garrison, stretch, tick);
         let foes = foes(people, garrison, stretch).count();
         if self.on_the_wall(people) >= HOLDERS && foes == 0 {
             self.held += TICK;
@@ -365,10 +363,9 @@ impl Storm {
         field: &mut Field,
         people: &mut People,
         garrison: &Garrison,
-        tower: &Tower,
+        stretch: &Stretch,
         tick: u64,
     ) {
-        let stretch = tower.stretch();
         let ours: Vec<(usize, Vector, bool)> = (self.over.iter())
             .filter(|one| people.get(one.who).is_able())
             .map(|one| {
@@ -401,13 +398,11 @@ impl Storm {
         }
         for (&who, guard) in &mut self.guard {
             if !pressed.contains_key(&who) {
-                *guard = (*guard + RECOVERS * TICK).min(guard.max(1.0));
+                *guard = (*guard + RECOVERS * TICK).min(1.0);
             }
         }
         for (who, press) in pressed {
-            let mail = tower.has_mail() && people.get(who).side == Side::Besiegers;
-            let fresh = if mail { IN_MAIL } else { 1.0 };
-            let guard = self.guard.entry(who).or_insert(fresh);
+            let guard = self.guard.entry(who).or_insert(1.0);
             *guard -= press;
             if *guard > 0.0 {
                 continue;

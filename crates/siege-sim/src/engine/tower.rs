@@ -61,6 +61,8 @@ pub const PUSHERS: f32 = 8.0;
 const WHEEL_MASS: f32 = 180.0;
 const CHASSIS: f32 = 1500.0;
 const METRE: f32 = 330.0;
+/// How much longer the bridge of a tower is whose crew knows slopes: there it leans back from the wall.
+const LONGER: f32 = 1.0;
 const FLOOR: f32 = 220.0;
 const BRIDGE_MASS: f32 = 320.0;
 const HIDE: f32 = 320.0;
@@ -335,16 +337,14 @@ impl Tower {
         BASE + (self.height() - BASE) * floor as f32 / STOREYS as f32
     }
 
-    /// Half the extents of its bridge.
+    /// Half the extents of its bridge: a crew that knows slopes builds a longer one.
     #[must_use]
     pub fn plank(&self) -> Vector {
-        PLANK
-    }
-
-    /// Whether its party goes over in mail: a crew that has been on a wall knows what for.
-    #[must_use]
-    pub fn has_mail(&self) -> bool {
-        self.spec.skill >= Skill::Seasoned
+        let longer = match self.spec.skill {
+            Skill::Green => 0.0,
+            _ => LONGER,
+        };
+        PLANK + Vector(0.0, 0.0, longer / 2.0)
     }
 
     /// Which storey a height over the foot is in.

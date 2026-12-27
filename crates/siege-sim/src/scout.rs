@@ -46,8 +46,6 @@ const FOR_WATER_THERE: f32 = 8.0;
 /// And for an engine on a tower that can turn on it: what is pushed slowly burns.
 const FOR_AN_ENGINE: f32 = 3.0;
 const FOR_A_SLOPE: f32 = 6.0;
-/// What is left of these for a party in mail.
-const IN_MAIL: f32 = 0.75;
 /// A trebuchet's crew, with some to take the places of those who fall.
 const FOR_A_TREBUCHET: f32 = 8.0;
 /// The stones that clear the way for ram and tower: some, and more for an engine that turns on it.
@@ -494,8 +492,7 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
         return None;
     }
     let tower = &tower.known(skill);
-    let mail = if tower.has_mail() { IN_MAIL } else { 1.0 };
-    let against = (against(siege) * mail).max(FEWEST_FOR_A_TOWER);
+    let against = against(siege).max(FEWEST_FOR_A_TOWER);
     let ways = tower
         .stretches()
         .iter()

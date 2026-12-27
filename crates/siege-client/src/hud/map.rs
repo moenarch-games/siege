@@ -489,7 +489,7 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; each castle left untaken sends 2"),
+        0 => format!("{more}; each castle left untaken sends 2 archers"),
         1 => format!("{more}, with those of the castle you left"),
         some => format!("{more}, with those of the {some} castles you left"),
     }

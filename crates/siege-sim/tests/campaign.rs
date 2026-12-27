@@ -92,8 +92,12 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
         let [one, other] = march.ahead() else {
             panic!("a choice")
         };
-        let takes = |halt: &Halt| halt.scout.takes(asked).unwrap_or(9.0);
-        let (suits, not) = if takes(one) <= takes(other) {
+        let is_weak = |halt: &Halt| {
+            let castle = Castle::generate(halt.seed, Difficulty::Normal);
+            !castle.strong.against(asked)
+        };
+        assert_ne!(is_weak(one), is_weak(other), "{seed}: one is for that crew");
+        let (suits, not) = if is_weak(one) {
             (one, other)
         } else {
             (other, one)
@@ -354,8 +358,7 @@ fn castles_left_behind_stand_at_the_seat() {
     let way = clean.asked().unwrap();
     let own = Castle::seat(clean.seat().seed, Difficulty::Normal, way).garrison;
     assert!(garrison(&clean).archers > own.archers);
-    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 4);
-    assert!(garrison(&skipped).guards >= garrison(&clean).guards + 4);
+    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 8);
     assert_eq!(skipped.left_behind(), 4);
     let siege = Siege::new(skipped.scenario(0).unwrap());
     assert_eq!(

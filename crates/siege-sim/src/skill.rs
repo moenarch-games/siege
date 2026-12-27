@@ -44,7 +44,7 @@ impl Skill {
             (Self::Veteran, WayIn::Wall) => "throws stones of 600 kg",
             (Self::Seasoned, WayIn::Gate) => "hangs screens around the ram",
             (Self::Veteran, WayIn::Gate) => "brings planks over the water",
-            (Self::Seasoned, WayIn::Over) => "goes over the wall in mail",
+            (Self::Seasoned, WayIn::Over) => "builds a longer bridge, for slopes",
             (Self::Veteran, WayIn::Over) => "brings planks over the water",
         })
     }

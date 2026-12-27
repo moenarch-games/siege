@@ -32,8 +32,9 @@ const RANGE: f32 = 66.0;
 const YARD: f32 = 1.6;
 /// Level ground before the gate of a castle on a mound: a ram's length and a little.
 const FORECOURT: f32 = 7.2;
-/// The hill of a castle that is to be out of a tower's reach (metres).
-const STEEP: f32 = 3.0;
+/// The hill of a march's last castle, which leans a tower back so far that only the longer bridge of a crew
+/// that has learned reaches the wall (metres).
+const HILL: f32 = 2.5;
 /// How low the walls are of one that stones are to have a chance at (courses); one less on Hard, where the
 /// day is shorter.
 const LOW: u16 = 6;
@@ -355,7 +356,7 @@ impl Plan {
             ground: way != WayIn::Over,
         };
         self = self.hardened(difficulty);
-        self.mound = if self.strong.ground { STEEP } else { 0.0 };
+        self.mound = HILL;
         if way != WayIn::Wall {
             self.style.walls = Material::Granite;
             self.style.towers = Material::Granite;
@@ -609,7 +610,9 @@ impl Castle {
             // Room for the corner towers; before the gate, for a ram and those who work it.
             let margin = plan.corner.reach() + 1.2;
             let mut margins = vec![margin; corners.len()];
-            margins[0] = margin.max(FORECOURT);
+            if but_for.is_none_or(|way| way == WayIn::Gate) {
+                margins[0] = margin.max(FORECOURT);
+            }
             structure.mound = Some(Mound {
                 height: plan.mound,
                 run: plan.mound * 2.4,
