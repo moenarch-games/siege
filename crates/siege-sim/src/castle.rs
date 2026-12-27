@@ -32,12 +32,10 @@ const RANGE: f32 = 66.0;
 const YARD: f32 = 1.6;
 /// Level ground before the gate of a castle on a mound: a ram's length and a little.
 const FORECOURT: f32 = 7.2;
-/// The hill of a march's last castle, which leans a tower back so far that only the longer bridge of a crew
-/// that has learned reaches the wall (metres).
-const HILL: f32 = 2.5;
-/// How low the walls are of one that stones are to have a chance at (courses); one less on Hard, where the
-/// day is shorter.
-const LOW: u16 = 6;
+/// The hill of a castle that is to be out of a tower's reach (metres).
+const HILL: f32 = 3.0;
+/// How low the walls are of one that heavy stones are to have a chance at (courses).
+const LOW: u16 = 5;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -353,19 +351,15 @@ impl Plan {
         self.strong = Strong {
             walls: true,
             gate: way != WayIn::Gate,
-            ground: way != WayIn::Over,
+            ground: true,
         };
         self = self.hardened(difficulty);
         self.mound = HILL;
-        if way != WayIn::Wall {
-            self.style.walls = Material::Granite;
-            self.style.towers = Material::Granite;
-        } else {
-            // Thick, but low and of a stone that gives.
-            self.style.walls = Material::Limestone;
-            self.style.towers = Material::Limestone;
-            let low = LOW - u16::from(difficulty == Difficulty::Hard);
-            let by = self.wall_courses - low;
+        // Light stones only crack it.
+        self.style.walls = Material::Granite;
+        self.style.towers = Material::Granite;
+        if way == WayIn::Wall {
+            let by = self.wall_courses - LOW;
             self.wall_courses -= by;
             self.flank_courses -= by;
             self.inner_courses -= by;
@@ -610,9 +604,7 @@ impl Castle {
             // Room for the corner towers; before the gate, for a ram and those who work it.
             let margin = plan.corner.reach() + 1.2;
             let mut margins = vec![margin; corners.len()];
-            if but_for.is_none_or(|way| way == WayIn::Gate) {
-                margins[0] = margin.max(FORECOURT);
-            }
+            margins[0] = margin.max(FORECOURT);
             structure.mound = Some(Mound {
                 height: plan.mound,
                 run: plan.mound * 2.4,

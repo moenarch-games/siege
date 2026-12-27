@@ -34,7 +34,8 @@ const FOR_A_BOW: f32 = 1.35;
 const FOR_WATER: f32 = 7.0;
 const FOR_A_RAM: [f32; 3] = [16.0, 9.0, 9.0];
 /// Those a siege tower needs against an ordinary garrison (archers, and men-at-arms twice), and more for
-/// every one it is stronger by, for water, and for a slope on which it is top-heavy.
+/// every one it is stronger by, for water, and for a hill: there it leans back, and those who come over its
+/// bridge one by one find everybody waiting.
 const FOR_A_TOWER: f32 = 15.0;
 const AGAINST: f32 = 25.0;
 const FOR_A_DEFENDER: f32 = 0.3;
@@ -45,7 +46,7 @@ const FEWEST_FOR_A_TOWER: f32 = 9.0;
 const FOR_WATER_THERE: f32 = 8.0;
 /// And for an engine on a tower that can turn on it: what is pushed slowly burns.
 const FOR_AN_ENGINE: f32 = 3.0;
-const FOR_A_SLOPE: f32 = 6.0;
+const FOR_A_SLOPE: f32 = 10.0;
 /// A trebuchet's crew, with some to take the places of those who fall.
 const FOR_A_TREBUCHET: f32 = 8.0;
 /// The stones that clear the way for ram and tower: some, and more for an engine that turns on it.
@@ -504,10 +505,11 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
             let engines = raking(siege, to);
             let water = siege.is_wet(to);
             let slope = match footing {
-                Stance::Steady => 0.0,
+                Stance::Tips => NO_WAY,
                 // A push or a bolt tips it.
                 Stance::TopHeavy => FOR_A_SLOPE,
-                Stance::Tips => NO_WAY,
+                Stance::Steady if steepest > STEEP => FOR_A_SLOPE,
+                Stance::Steady => 0.0,
             };
             let held_up = water && skill < Skill::Veteran;
             #[allow(clippy::cast_precision_loss)]

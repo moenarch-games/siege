@@ -39,16 +39,19 @@ after: five castles, one company, and nothing is done over.
   fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
 - **Your crews learn.** The crew by whose engine you came in is seasoned from the next castle on, and after a second one
   veteran. See below.
-- **The last castle is the seat**, strong in everything but one: only the crew of one engine, and only one that has
-  learned, has a good chance there. The march is won if it falls, and over if it holds or fewer than three people are left.
+- **The last castle is the seat**, strong in everything but one: only the crew of one engine, the trebuchet
+  or the ram, and only one that has learned, has a good chance there. The march is won if it falls, and over if it holds or
+  fewer than three people are left.
 
 The seat is what you march towards, and the map tells from the first day which crew it asks for:
 
 | It falls | Because | What its lord has prepared against the others |
 | --- | --- | --- |
-| **through a wall** | its walls are thick, but low and of a stone that gives | a gate bound with iron, which outlasts a day; many men-at-arms on the walls, who throw a storm back |
-| **through the gate** | it is a plain one, under many bows | granite, and timber to bar every breach with; the men-at-arms |
-| **over a wall** | it is held by few and has no engines, but stands on a hill, where only the longer bridge of a crew that has learned reaches the wall | the granite and the timber; the iron |
+| **through a wall** | its walls are low, though of granite: heavy stones break them, light ones only crack them | a gate bound with iron, which outlasts a day |
+| **through the gate** | it is a plain one, under many bows | high walls of granite, and timber to bar every breach with |
+
+It stands on a hill, where a tower leans back and those who come over its bridge one by one find everybody waiting: a tower
+is for the castles on the way.
 
 So a march is a plan: that crew has to take a castle on the way, better two, and to come to the seat with its people
 alive. Whoever takes what is easier or gives more comes there with more people and stones and the wrong crew. Under each

@@ -258,7 +258,7 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             );
         }
     }
-    assert!(!asked.contains(&0), "{asked:?}");
+    assert!(asked[0] > 0 && asked[1] > 0, "{asked:?}");
 }
 
 #[test]

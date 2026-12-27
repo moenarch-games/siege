@@ -43,10 +43,13 @@ const UNPREPARED: More = More {
     timber: 0,
     ironbound: false,
 };
-/// And elsewhere, by the crew it asks for: he has prepared against the two others, timber to bar breaches
-/// against stones, an ironbound gate against the ram, men-at-arms against the tower. Of what stops the crew
-/// it asks for, as much as it takes to look hard to one that has learned nothing; to a tower's the hill is.
-const PREPARED: [&[More]; 3] = {
+/// The ways in the seat may be open to. Not over a wall: a storm there is won or lost by how long stones have
+/// worked on the wall before it, and hardly by who pushes the tower.
+const ASKED: [WayIn; 2] = [WayIn::Wall, WayIn::Gate];
+/// And elsewhere, by that way: its lord has prepared against the others, with an ironbound gate against the
+/// ram, or granite and timber to bar breaches with against stones. Of what stops the crew it asks for he has
+/// as much as it takes to look hard to one that has learned nothing.
+const PREPARED: [[More; 4]; 2] = {
     const fn more(archers: u16, guards: u16, timber: u16, ironbound: bool) -> More {
         More {
             archers,
@@ -56,19 +59,18 @@ const PREPARED: [&[More]; 3] = {
         }
     }
     [
-        &[
-            more(5, 6, 0, true),
-            more(5, 6, 2, true),
-            more(5, 6, 3, true),
-            more(5, 6, 4, true),
+        [
+            more(5, 3, 0, true),
+            more(5, 3, 2, true),
+            more(5, 3, 3, true),
+            more(5, 3, 4, true),
         ],
-        &[
-            more(5, 6, 9, false),
-            more(8, 6, 9, false),
-            more(11, 6, 9, false),
-            more(15, 6, 9, false),
+        [
+            more(5, 3, 9, false),
+            more(8, 3, 9, false),
+            more(11, 3, 9, false),
+            more(15, 3, 9, false),
         ],
-        &[more(2, 1, 9, true)],
     ]
 };
 /// The archers and men-at-arms its lord has called from every castle on the way, where he has prepared: so
@@ -78,7 +80,8 @@ const CALLED: (u16, u16) = (2, 1);
 const FROM_BEHIND: u16 = 2;
 /// What a gate bears that is bound with iron: more blows than a day holds.
 const IRON: f32 = 8.0;
-/// The seat is drawn from so many castles, or twice as many where it has to ask for a crew, and the first castle is the gentlest of so many.
+/// The seat is drawn from so many castles, or twice as many where it has to ask for a crew, and the first
+/// castle is the gentlest of so many.
 const SEATS: u64 = 8;
 /// How many work each engine, by the way in it is for.
 const BANDS: [u16; 3] = [6, 8, 16];
@@ -374,7 +377,7 @@ fn drawn(seed: u32, stream: u64) -> u32 {
 /// The people and stones of a company that has lost little on the way: the seat has to look fair to it.
 const WHOLE: (u16, u16) = (22, 11);
 /// And those of one that has gained much: without the crew the seat asks for it has to look hard to them too.
-const MANY: (u16, u16) = (27, 12);
+const MANY: (u16, u16) = (24, 12);
 
 /// How much of ordinary means the easiest way into a castle takes.
 fn hardness(scout: &Scout) -> f32 {
@@ -489,10 +492,6 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
     if more.ironbound {
         scenario.gate_toughness = IRON;
     }
-    if asked == Some(WayIn::Over) {
-        // What would burn a tower on its way up; that is what its lord has not thought of.
-        scenario.garrison.throwers = 0;
-    }
     scenario
 }
 
@@ -500,9 +499,10 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
 /// crew: hard to a company that has learned nothing and to one whose other crews have learned all there is, and
 /// fair to one that has seasoned this crew. If none does, the one that comes nearest.
 fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More) {
+    #[allow(clippy::type_complexity)]
     let mut best: Option<((bool, usize, f32), (Siege, u32, More))> = None;
     for castle in (0..2 * SEATS).map(|index| drawn(seed, 100 + index)) {
-        for &more in PREPARED[way as usize] {
+        for more in PREPARED[way as usize] {
             let siege = Siege::new(seat(castle, difficulty, Some(way), more));
             let scout = *siege.scout();
             let shut = shut(&scout, way);
@@ -529,7 +529,7 @@ impl Campaign {
     #[must_use]
     pub fn new(seed: u32, difficulty: Difficulty) -> Self {
         // The crew the seat asks for is what the march is about.
-        let way = WayIn::ALL[drawn(seed, 99) as usize % WayIn::ALL.len()];
+        let way = ASKED[drawn(seed, 99) as usize % ASKED.len()];
         let asked = (difficulty != Difficulty::Easy).then_some(way);
         let (siege, castle, more) = asked.map_or_else(
             || {
