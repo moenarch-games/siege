@@ -1,8 +1,12 @@
 //! The HUD: the engine's settings as buttons and bars, the stones left, how far the wall is
 //! down, where the last stone went, and how the siege ended. It is laid out anew every frame
-//! from the siege; the engine panel shows whatever [`siege_sim::Engine::settings`] lists.
+//! from the siege; the engine panel shows whatever [`siege_sim::Engine::settings`] lists. The map of
+//! a campaign is in [`map`].
+
+mod map;
 
 use crate::camera::View;
+use crate::march::March;
 use crate::ui::{self, CAP_HEIGHT, Item, advance};
 use render_engine::glam::{Vec2, Vec4};
 use siege_sim::breach::{Breach, CLIMBABLE};
@@ -41,6 +45,14 @@ pub enum Button {
     Pause,
     /// Show or hide how far the garrison's bows reach.
     Reach,
+    /// Go on a campaign, or leave the one there is for a single siege; it is kept.
+    Campaign,
+    /// Set out for one of the castles ahead.
+    March(usize),
+    /// Go on from a siege that is over to the map.
+    MarchOn,
+    /// Leave this castle untaken; asked twice.
+    Raise,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +78,8 @@ pub struct Shown<'a> {
     pub whole: &'a [f32],
     /// The seed being typed.
     pub typed: Option<&'a str>,
+    /// The campaign this siege is part of.
+    pub march: Option<&'a March>,
 }
 
 #[derive(Default)]
@@ -105,6 +119,11 @@ impl Hud {
             split,
             ..Self::default()
         }
+    }
+
+    /// One of several views on a screen, which the page around them governs.
+    pub fn is_split(&self) -> bool {
+        self.split
     }
 
     pub fn items(&self) -> &[Item] {
@@ -172,6 +191,10 @@ impl Hud {
         // stands beside it.
         let above = self.engine_height(shown) + CASTLE.y * self.scale + 40.0 * self.scale;
         self.beside = above > size.y;
+        if let Some(march) = shown.march.filter(|march| march.mapped) {
+            self.map(shown, march, size);
+            return;
+        }
         if !self.split {
             self.castle_panel(shown);
         }
@@ -602,7 +625,9 @@ impl Hud {
         let scenario = shown.siege.scenario();
         let aside = if self.beside { 338.0 * s } else { 0.0 };
         let at = Vec2::new(16.0 * s + aside, 16.0 * s);
-        let panel = CASTLE * s;
+        // On a march there is no other castle to choose.
+        let less = if shown.march.is_some() { 60.0 } else { 0.0 };
+        let panel = (CASTLE - Vec2::Y * less) * s;
         self.rect(at, panel, 8.0, PANEL);
         self.click(at, panel, Button::Select(usize::MAX));
         let left = at.x + 14.0 * s;
@@ -610,6 +635,10 @@ impl Hud {
         self.text(&scenario.name, title, 20.0, INK, Side::Left);
         let built = Vec2::new(left, at.y + 45.0 * s);
         self.text(&built_of(scenario), built, 13.0, FADED, Side::Left);
+        if let Some(march) = shown.march {
+            self.on_the_march(shown, march, Vec2::new(left, at.y + 63.0 * s));
+            return;
+        }
         let button = Vec2::new(107.0 * s, 30.0 * s);
         let place = Vec2::new(left, at.y + 63.0 * s);
         let seed = match (shown.typed, scenario.seed) {
@@ -629,6 +658,16 @@ impl Hud {
             Button::NewCastle,
         );
         self.levels(shown, Vec2::new(left, at.y + 101.0 * s));
+        let place = Vec2::new(left, at.y + 137.0 * s);
+        let button = Vec2::new(222.0 * s, 30.0 * s);
+        self.push(
+            "C  March on five castles",
+            place,
+            button,
+            false,
+            shown.pointer,
+            Button::Campaign,
+        );
     }
 
     /// How hard the castle is to take, to choose; the castle is set up anew.
@@ -743,9 +782,10 @@ impl Hud {
                     "doors"
                 };
                 let said = format!(
-                    "{}{bars}: about {:.0} blows",
+                    "{}{bars}: about {:.0} blows, {} bows",
                     way(g.water, g.steepest),
-                    g.blows
+                    g.blows,
+                    g.bows
                 );
                 ("Through the gate", said, g.ease())
             }),
@@ -853,12 +893,16 @@ impl Hud {
         y += 6.0 * s;
         let sound = if shown.sound { "M Sound" } else { "M Muted" };
         let pause = if shown.paused { "P Go on" } else { "P Pause" };
+        // On a march nothing is done over.
+        let again = shown.march.is_none();
         for (label, on, what) in [
             (pause, shown.paused, Button::Pause),
             ("V Reach", shown.reach, Button::Reach),
             (sound, false, Button::Sound),
-            ("R Restart", false, Button::Restart),
-        ] {
+        ]
+        .into_iter()
+        .chain(again.then_some(("R Restart", false, Button::Restart)))
+        {
             self.push(label, Vec2::new(x, y), button, on, shown.pointer, what);
             y += button.y + 5.0 * s;
         }
@@ -931,7 +975,8 @@ impl Hud {
             }
             _ => ("THE CASTLE HOLDS", why_lost(siege).to_owned(), INK),
         };
-        let panel = Vec2::new(480.0 * s, 182.0 * s);
+        let wide = if shown.march.is_some() { 560.0 } else { 480.0 };
+        let panel = Vec2::new(wide * s, 182.0 * s);
         let at = Vec2::new((size.x - panel.x) / 2.0, 104.0 * s).round();
         self.rect(at, panel, 10.0, Vec4::new(0.012, 0.011, 0.010, 0.9));
         self.click(at, panel, Button::Select(usize::MAX));
@@ -951,6 +996,19 @@ impl Hud {
             Side::Middle,
         );
         let line = Vec2::new(middle, at.y + 93.0 * s);
+        // On a march it says who of them lives, and what the castle leaves.
+        let account = shown.march.and_then(|march| march.campaign.past().last());
+        if let Some(account) = account {
+            let (people, leaves) = map::told(account);
+            self.text(&people, line, 13.0, INK, Side::Middle);
+            let line = line + Vec2::Y * 18.0 * s;
+            self.text(&leaves, line, 13.0, INK, Side::Middle);
+            let button = Vec2::new(260.0 * s, 44.0 * s);
+            let place = Vec2::new(middle - button.x / 2.0, at.y + 128.0 * s);
+            let label = "MARCH ON  ·  SPACE";
+            self.go(label, place, button, shown.pointer, Button::MarchOn);
+            return;
+        }
         self.text(&reckoning(siege), line, 13.0, FADED, Side::Middle);
         if self.split {
             return;
@@ -961,12 +1019,7 @@ impl Hud {
             ("NEW CASTLE  ·  N", Button::NewCastle, 1.0),
         ] {
             let place = Vec2::new(middle + side * 100.0 * s - button.x / 2.0, at.y + 118.0 * s);
-            let over =
-                shown.pointer.cmpge(place).all() && shown.pointer.cmplt(place + button).all();
-            self.rect(place, button, 6.0, if over { EMBER_LIT } else { EMBER });
-            let centre = place + button / 2.0;
-            self.text(label, centre, 17.0, Vec4::ONE, Side::Middle);
-            self.click(place, button, what);
+            self.go(label, place, button, shown.pointer, what);
         }
     }
 }
@@ -1275,7 +1328,7 @@ fn whereabouts(siege: &Siege, shot: &Shot) -> String {
 }
 
 /// The size of the castle's panel.
-const CASTLE: Vec2 = Vec2::new(250.0, 142.0);
+const CASTLE: Vec2 = Vec2::new(250.0, 177.0);
 
 /// The rows of the engine that needs most: a siege tower says as much again about its way.
 fn most_rows(siege: &Siege) -> usize {
@@ -1286,7 +1339,8 @@ fn most_rows(siege: &Siege) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use siege_sim::Scenario;
+    use siege_sim::campaign::Report;
+    use siege_sim::{Campaign, Scenario};
 
     #[test]
     fn every_setting_can_be_turned_at_every_size() {
@@ -1311,6 +1365,7 @@ mod tests {
                         reach: true,
                         whole: &whole,
                         typed: None,
+                        march: None,
                     },
                     size,
                     density,
@@ -1325,6 +1380,7 @@ mod tests {
                         Button::Restart,
                         Button::NewCastle,
                         Button::Seed,
+                        Button::Campaign,
                     ])
                     .chain(match engine {
                         0 => vec![Button::Side(1), Button::Side(-1)],
@@ -1336,6 +1392,84 @@ mod tests {
                     assert!(region.from.cmpge(Vec2::ZERO).all() && region.to.cmple(size).all());
                     assert_eq!(hud.button(middle), Some(button), "{size}");
                 }
+            }
+        }
+    }
+
+    /// Every button of `hud` lies in the frame and can be pressed.
+    fn can_be_pressed(hud: &Hud, buttons: &[Button], size: Vec2) {
+        for &button in buttons {
+            let region = hud.regions.iter().find(|r| r.button == button);
+            let region = region.unwrap_or_else(|| panic!("no {button:?} at {size}"));
+            let inside = region.from.cmpge(Vec2::ZERO).all() && region.to.cmple(size).all();
+            assert!(inside, "{button:?} at {size}");
+            let middle = (region.from + region.to) / 2.0;
+            assert_eq!(hud.button(middle), Some(button), "{size}");
+        }
+    }
+
+    #[test]
+    fn a_march_can_be_gone_on_at_every_size() {
+        let taken = Report {
+            taken: true,
+            fell: 7,
+            stones: 2,
+            early: true,
+            ..Report::default()
+        };
+        let campaign = Campaign::after(4, Difficulty::Hard, &[taken]).unwrap();
+        let siege = Siege::new(campaign.scenario(1).unwrap());
+        let whole = vec![5.0; siege.breaches().len()];
+        let mut march = March {
+            campaign,
+            mapped: true,
+            raising: false,
+            note: None,
+        };
+        for mapped in [true, false] {
+            if !mapped {
+                march.mapped = false;
+                march.campaign.choose(1).unwrap();
+            }
+            for (size, density) in [
+                (Vec2::new(1280.0, 720.0), 1.0),
+                (Vec2::new(844.0 * 3.0, 390.0 * 3.0), 3.0),
+                (Vec2::new(390.0 * 3.0, 844.0 * 3.0), 3.0),
+            ] {
+                let mut hud = Hud::default();
+                hud.lay_out(
+                    &Shown {
+                        siege: &siege,
+                        engine: 0,
+                        selected: 0,
+                        pointer: Vec2::ZERO,
+                        view: None,
+                        sound: true,
+                        paused: false,
+                        reach: true,
+                        whole: &whole,
+                        typed: None,
+                        march: Some(&march),
+                    },
+                    size,
+                    density,
+                );
+                let buttons: &[Button] = if mapped {
+                    &[
+                        Button::March(0),
+                        Button::March(1),
+                        Button::NewCastle,
+                        Button::Campaign,
+                    ]
+                } else {
+                    &[Button::Raise, Button::Campaign]
+                };
+                // An upright phone has no room for the panels of a siege side by side.
+                if mapped || size.x > size.y {
+                    can_be_pressed(&hud, buttons, size);
+                }
+                let again = [Button::Restart, Button::Seed];
+                assert!(!hud.regions.iter().any(|r| again.contains(&r.button)));
             }
         }
     }

@@ -23,6 +23,8 @@ pub struct Args {
     /// The castle, and the side the engine starts at.
     pub seed: Option<u32>,
     pub difficulty: Difficulty,
+    /// The seed of a march to go on.
+    pub campaign: Option<u32>,
     /// How the ram's crew works, if by itself ([`Script::man_the_ram`]).
     ram: Option<String>,
     /// How the siege tower is set up, and that it goes at once ([`Script::send_the_tower`]).
@@ -41,7 +43,7 @@ pub struct Args {
     size: Option<(u32, u32)>,
 }
 
-const USAGE: &str = "usage: siege-client [--seed N] [--difficulty easy|normal|hard] \
+const USAGE: &str = "usage: siege-client [--seed N] [--campaign N] [--difficulty easy|normal|hard] \
     [--shots HEADING:WEIGHT:RELEASE,...] [--ram DRAW:TRUNK[:HEAVE]] \
     [--tower STRETCH:BRIDGE:PARTY:HIDES] [--plan both|ram|stones|tower|cover|press|all|read] [--back METRES] [--side N] [--engine N] \
     [--look YAW:PITCH:DISTANCE:X:Y:Z] \
@@ -55,6 +57,7 @@ impl Args {
             let number = || value.parse::<u32>().map_err(|_| USAGE.to_owned());
             match name.as_str() {
                 "--seed" => parsed.seed = Some(number()?),
+                "--campaign" => parsed.campaign = Some(number()?),
                 "--difficulty" => {
                     parsed.difficulty = Difficulty::named(&value).ok_or(USAGE)?;
                 }
@@ -106,6 +109,9 @@ pub fn run(args: &Args) -> Result<(), String> {
         args.shots.clone(),
         (args.seed.unwrap_or(1), args.difficulty),
     );
+    if let Some(seed) = args.campaign {
+        game.go_on_a_march(&mut gpu.world, Some((seed, args.difficulty)));
+    }
     game.choose(args.engine);
     game.bare = args.bare;
     if let Some(side) = args.side {

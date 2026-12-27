@@ -1,0 +1,382 @@
+//! The map between two castles of a campaign: what the last one came to, the company, the castles
+//! ahead as the scout sees them with what taking them gives, and the seat at the end of the road. And
+//! what the panels of a siege say of the march it is part of.
+
+use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side};
+use crate::march::March;
+use render_engine::glam::{Vec2, Vec4};
+use siege_sim::Difficulty;
+use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, Stage};
+
+/// The room the scout's three ways take.
+const WAYS: f32 = 72.0;
+const CARD: f32 = WAYS + 112.0;
+const SEAT: f32 = WAYS + 56.0;
+const HEAD: f32 = 188.0;
+/// As wide as a card has to be for what the scout says.
+const NARROWEST: f32 = 440.0;
+
+impl Hud {
+    /// The map, over everything else.
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn map(&mut self, shown: &Shown, march: &March, size: Vec2) {
+        let s = self.scale;
+        self.click(Vec2::ZERO, size, Button::Select(usize::MAX));
+        self.rect(Vec2::ZERO, size, 0.0, Vec4::new(0.0, 0.0, 0.0, 0.45));
+        let campaign = &march.campaign;
+        let cards = campaign.ahead().len();
+        let room = size.x / s - 24.0;
+        let beside = room >= 2.0 * NARROWEST + 42.0;
+        let width = if beside {
+            room.min(1000.0)
+        } else {
+            room.min(NARROWEST + 60.0)
+        };
+        let rows = if beside { cards.min(1) } else { cards };
+        let over = matches!(campaign.stage(), Stage::Won | Stage::Lost);
+        let seat = if over || campaign.is_at_the_seat() {
+            0.0
+        } else {
+            SEAT + 10.0
+        };
+        let height = HEAD + rows as f32 * (CARD + 10.0) + seat + 52.0;
+        let panel = Vec2::new(width, height) * s;
+        let at = ((size - panel) / 2.0).max(Vec2::splat(8.0 * s)).round();
+        self.rect(at, panel, 10.0, Vec4::new(0.012, 0.011, 0.010, 0.93));
+        let (left, right) = (at.x + 16.0 * s, at.x + panel.x - 16.0 * s);
+        self.head(shown, march, at, (left, right));
+        let mut y = at.y + HEAD * s;
+        let gap = 10.0 * s;
+        let across = if beside && cards > 1 { 2.0 } else { 1.0 };
+        let card = Vec2::new((right - left - gap * (across - 1.0)) / across, CARD * s);
+        for (index, halt) in campaign.ahead().iter().enumerate() {
+            let place = if across > 1.0 {
+                Vec2::new(left + index as f32 * (card.x + gap), y)
+            } else {
+                Vec2::new(left, y + index as f32 * (card.y + gap))
+            };
+            self.card(shown, march, (index, halt), place, card);
+        }
+        y += rows as f32 * (card.y + gap);
+        if seat > 0.0 {
+            self.seat(march, Vec2::new(left, y), right - left);
+            y += seat * s;
+        }
+        self.choices(shown, march, Vec2::new(left, y + 6.0 * s));
+    }
+
+    /// Which march it is, how far it has come, who marches, and what the last castle came to.
+    #[allow(clippy::cast_precision_loss)]
+    fn head(&mut self, shown: &Shown, march: &March, at: Vec2, (left, right): (f32, f32)) {
+        let s = self.scale;
+        let campaign = &march.campaign;
+        let past = campaign.past();
+        let line = |y: f32| Vec2::new(left, at.y + y * s);
+        let (title, color) = match campaign.stage() {
+            Stage::Won => ("THE MARCH IS WON", GOLD),
+            Stage::Lost => ("THE MARCH IS OVER", EMBER_LIT),
+            _ if past.is_empty() => ("A MARCH OF FIVE CASTLES", INK),
+            _ => ("ON THE MARCH", INK),
+        };
+        self.text(title, line(24.0), 24.0, color, Side::Left);
+        let which = format!(
+            "March {}, {}",
+            campaign.seed(),
+            campaign.difficulty().name()
+        );
+        let leave = Vec2::new(82.0 * s, 28.0 * s);
+        let place = Vec2::new(right - leave.x, at.y + 10.0 * s);
+        self.push(
+            "C Leave",
+            place,
+            leave,
+            false,
+            shown.pointer,
+            Button::Campaign,
+        );
+        let beside = Vec2::new(place.x - 12.0 * s, at.y + 24.0 * s);
+        self.text(&which, beside, 13.0, FADED, Side::Right);
+        // One mark a castle: taken, left behind, to come.
+        let step = (right - left) / LEGS as f32;
+        for leg in 0..LEGS {
+            let x = left + step * leg as f32;
+            let (name, color) = match past.get(leg) {
+                Some(it) if it.report.taken => (it.name.as_str(), GOLD),
+                Some(it) => (it.name.as_str(), EMBER),
+                None if leg + 1 == LEGS => (campaign.seat().name.as_str(), RAISED),
+                None if leg == past.len() => ("next", INK),
+                None => ("", RAISED),
+            };
+            let bar = Vec2::new(step - 6.0 * s, 5.0 * s);
+            self.rect(Vec2::new(x, at.y + 46.0 * s), bar, 2.0, color);
+            let ink = if leg < past.len() { INK } else { FADED };
+            self.text(name, Vec2::new(x, at.y + 63.0 * s), 12.0, ink, Side::Left);
+        }
+        let (first, second) = match past.last() {
+            _ if matches!(campaign.stage(), Stage::Won | Stage::Lost) => verdict(march),
+            Some(account) => told(account),
+            None => (
+                "One company, five castles. Whoever is lost stays lost, and stones that are thrown are gone."
+                    .to_owned(),
+                "Between castles you choose the next. The last one, the seat, is the hardest.".to_owned(),
+            ),
+        };
+        self.text(&first, line(92.0), 14.0, INK, Side::Left);
+        self.text(&second, line(113.0), 14.0, INK, Side::Left);
+        let company = campaign.company();
+        self.text("COMPANY", line(142.0), 14.0, FADED, Side::Left);
+        let there = Vec2::new(left + 78.0 * s, at.y + 142.0 * s);
+        self.text(&people(company), there, 16.0, GOLD, Side::Left);
+        if let Some(note) = march.note {
+            self.text(note, line(166.0), 13.0, EMBER_LIT, Side::Left);
+        } else {
+            let hurt = "Of those who fall two in three live if you take the castle or leave it with half of \
+                        the day left, later one in three; if you are beaten, none.";
+            self.text(hurt, line(166.0), 12.0, FADED, Side::Left);
+        }
+    }
+
+    fn card(
+        &mut self,
+        shown: &Shown,
+        march: &March,
+        (index, halt): (usize, &Halt),
+        at: Vec2,
+        size: Vec2,
+    ) {
+        let s = self.scale;
+        self.rect(at, size, 8.0, PANEL);
+        let left = at.x + 14.0 * s;
+        let name = Vec2::new(left, at.y + 18.0 * s);
+        self.text(&halt.name, name, 19.0, INK, Side::Left);
+        self.scout(&halt.scout, at + Vec2::Y * 32.0 * s, size.x);
+        let gives = match halt.gives {
+            Some(gives) => gain(gives),
+            None => garrison(march),
+        };
+        let line = at.y + (32.0 + WAYS + 18.0) * s;
+        self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
+        let button = Vec2::new(size.x - 28.0 * s, 34.0 * s);
+        let place = Vec2::new(left, at.y + size.y - button.y - 10.0 * s);
+        let label = if march.campaign.ahead().len() > 1 {
+            format!("MARCH THERE  ·  {}", index + 1)
+        } else {
+            "MARCH THERE  ·  SPACE".to_owned()
+        };
+        self.go(&label, place, button, shown.pointer, Button::March(index));
+    }
+
+    /// The seat, from the first day on: what the march has to bring.
+    fn seat(&mut self, march: &March, at: Vec2, width: f32) {
+        let s = self.scale;
+        let seat = march.campaign.seat();
+        self.rect(at, Vec2::new(width, SEAT * s), 8.0, PANEL);
+        let name = at + Vec2::new(14.0, 17.0) * s;
+        let title = format!("At the end: {}, the seat", seat.name);
+        self.text(&title, name, 16.0, INK, Side::Left);
+        self.scout(&seat.scout, at + Vec2::Y * 28.0 * s, width);
+        let line = at + Vec2::new(14.0, 28.0 + WAYS + 12.0) * s;
+        self.text(&garrison(march), line, 13.0, FADED, Side::Left);
+    }
+
+    /// Another march or another difficulty; nothing is given up before one sets out.
+    fn choices(&mut self, shown: &Shown, march: &March, at: Vec2) {
+        let s = self.scale;
+        let button = Vec2::new(118.0 * s, 30.0 * s);
+        let begun = !march.campaign.past().is_empty();
+        // On the left: the page has a button of its own in the other corner.
+        let place = at + Vec2::X * if begun { 0.0 } else { 242.0 * s };
+        self.push(
+            "N New march",
+            place,
+            button,
+            false,
+            shown.pointer,
+            Button::NewCastle,
+        );
+        if begun {
+            return;
+        }
+        let button = Vec2::new(71.0 * s, 30.0 * s);
+        for (level, x) in Difficulty::ALL.into_iter().zip([0.0, 75.5, 151.0]) {
+            let on = march.campaign.difficulty() == level;
+            let place = at + Vec2::new(x * s, 0.0);
+            self.push(
+                level.name(),
+                place,
+                button,
+                on,
+                shown.pointer,
+                Button::Level(level),
+            );
+        }
+    }
+
+    /// A button that goes on.
+    pub(super) fn go(&mut self, label: &str, at: Vec2, size: Vec2, pointer: Vec2, what: Button) {
+        let over = pointer.cmpge(at).all() && pointer.cmplt(at + size).all();
+        self.rect(at, size, 6.0, if over { EMBER_LIT } else { EMBER });
+        self.text(label, at + size / 2.0, 17.0, Vec4::ONE, Side::Middle);
+        self.click(at, size, what);
+    }
+
+    /// In the castle's panel, instead of the ways to another castle: where on the march this is, what
+    /// it is for, and the ways out of it.
+    pub(super) fn on_the_march(&mut self, shown: &Shown, march: &March, at: Vec2) {
+        let s = self.scale;
+        let campaign = &march.campaign;
+        // The report of this siege is in as soon as it is over.
+        let over = !matches!(campaign.stage(), Stage::Besieging(_));
+        let leg = campaign.past().len() + usize::from(!over);
+        let halt = match campaign.stage() {
+            Stage::Besieging(castle) => campaign.ahead().get(castle),
+            _ => None,
+        };
+        let gives = halt.and_then(|halt| halt.gives);
+        let gives = gives.map_or("the seat".to_owned(), |gives| short(gives).to_owned());
+        let said = if over {
+            format!("Castle {leg} of {LEGS}")
+        } else {
+            format!("Castle {leg} of {LEGS}: {gives}")
+        };
+        self.text(&said, at + Vec2::Y * 14.0 * s, 13.0, GOLD, Side::Left);
+        let button = Vec2::new(107.0 * s, 30.0 * s);
+        let place = at + Vec2::Y * 32.0 * s;
+        self.push(
+            "C Leave",
+            place,
+            button,
+            false,
+            shown.pointer,
+            Button::Campaign,
+        );
+        if !over {
+            let label = if march.raising {
+                "Sure? Raise"
+            } else {
+                "Raise siege"
+            };
+            let place = place + Vec2::X * (button.x + 8.0 * s);
+            self.push(
+                label,
+                place,
+                button,
+                march.raising,
+                shown.pointer,
+                Button::Raise,
+            );
+        }
+    }
+}
+
+/// Who marches and what they carry.
+pub(super) fn people(company: Company) -> String {
+    let Company { fit, hurt, stones } = company;
+    let mut said = format!("{fit} people");
+    match hurt {
+        [0, 0] => {}
+        [soon, 0] => said += &format!(", {soon} hurt (back after the next castle)"),
+        [0, later] => said += &format!(", {later} hurt (back after two castles)"),
+        [soon, later] => {
+            said += &format!(
+                ", {} hurt ({soon} back after the next castle, {later} after two)",
+                soon + later
+            );
+        }
+    }
+    format!("{said}, {stones} of {MOST_STONES} stones")
+}
+
+fn gain(gives: Gives) -> String {
+    match gives {
+        Gives::People(some) => format!("Taking it: {some} people join you"),
+        Gives::Stones(some) => format!("Taking it: {some} stones from its quarry"),
+        Gives::Abbey => {
+            "Taking it: an abbey. Nobody who falls is lost, all the hurt get well".to_owned()
+        }
+    }
+}
+
+fn short(gives: Gives) -> String {
+    match gives {
+        Gives::People(some) => format!("{some} people"),
+        Gives::Stones(some) => format!("{some} stones"),
+        Gives::Abbey => "an abbey".to_owned(),
+    }
+}
+
+fn garrison(march: &March) -> String {
+    let (archers, guards) = march.campaign.at_the_seat();
+    let guards = match guards {
+        1 => "a man-at-arms".to_owned(),
+        some => format!("{some} men-at-arms"),
+    };
+    let more = format!("{archers} archers and {guards} more than elsewhere");
+    match march.campaign.left_behind() {
+        0 => format!("{more}; every castle left untaken sends it 2 people"),
+        1 => format!("{more}, with those of the castle you left untaken"),
+        some => format!("{more}, with those of the {some} castles you left untaken"),
+    }
+}
+
+/// What a castle came to: the people first, then what it leaves.
+pub(super) fn told(account: &Account) -> (String, String) {
+    let Account {
+        name,
+        report,
+        found,
+        back,
+        cut,
+        gives,
+    } = account;
+    let how = match (report.taken, report.raised) {
+        (true, _) => format!("{name} is taken"),
+        (_, true) => format!("You left {name} untaken"),
+        _ => format!("{name} holds"),
+    };
+    let people = match (report.fell, *found) {
+        (0, _) => "nobody fell".to_owned(),
+        (fell, 0) => format!("{fell} fell, all of them are lost"),
+        (fell, found) if fell == found => format!("{fell} fell, all of them live"),
+        (fell, found) => format!("{fell} fell, {found} live, {} are lost", fell - found),
+    };
+    let first = format!("{how}: {people}.");
+    let mut parts = Vec::new();
+    if report.taken {
+        let abbey = *gives == Some(Gives::Abbey);
+        parts.push(match (report.broken, abbey) {
+            (false, false) => format!("Its walls stand: a roof for the hurt, {cut} stones"),
+            (true, false) => format!("Its walls are rubble: {cut} stones, no roof for the hurt"),
+            (_, true) => format!("The abbey's monks have made everyone well; {cut} stones"),
+        });
+        match gives {
+            Some(Gives::People(some)) => parts.push(format!("{some} people join")),
+            Some(Gives::Stones(some)) => parts.push(format!("{some} more from the quarry")),
+            _ => {}
+        }
+    } else {
+        parts.push(format!(
+            "Its people go to the seat; {cut} stones from its fields"
+        ));
+    }
+    if *back > 0 {
+        parts.push(format!("{back} who were hurt are back"));
+    }
+    (first, format!("{}.", parts.join(". ")))
+}
+
+/// How a march ended.
+fn verdict(march: &March) -> (String, String) {
+    let campaign = &march.campaign;
+    let past = campaign.past();
+    let taken = past.iter().filter(|account| account.report.taken).count();
+    let lost: u16 = past.iter().map(|a| a.report.fell - a.found).sum();
+    let seat = &campaign.seat().name;
+    let first = match campaign.stage() {
+        Stage::Won => format!("{seat}, the seat, is yours."),
+        _ if past.len() == LEGS => format!("{seat}, the seat, holds."),
+        _ => "Too few are left to work an engine.".to_owned(),
+    };
+    let second = format!("{taken} of {LEGS} castles taken, {lost} people lost on the way.");
+    (first, second)
+}

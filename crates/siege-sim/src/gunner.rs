@@ -547,6 +547,8 @@ pub struct Captain {
     /// How the tower goes, and whether it has been sent.
     approach: Option<Approach>,
     sent: bool,
+    /// The plan has been set up.
+    begun: bool,
 }
 
 /// So many bows are worth standing back from.
@@ -569,6 +571,7 @@ impl Captain {
             busy: 0,
             approach: None,
             sent: false,
+            begun: false,
         }
     }
 
@@ -581,7 +584,7 @@ impl Captain {
         if siege.outcome() != Outcome::Playing {
             return None;
         }
-        if siege.ticks() == 0 {
+        if !std::mem::replace(&mut self.begun, true) {
             if self.plan == Plan::Read {
                 self.plan = siege.scout().plan();
             }

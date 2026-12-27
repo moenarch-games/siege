@@ -232,3 +232,48 @@ What works today is described in the [README](../../README.md).
   cheapest way to win most hard castles, whatever had been planned. Recommended to keep: giving up is
   what a way in earns early, not a way in of its own. Large castles are also held by a little fewer than
   before, and Hard ones by 15 archers and 7 men-at-arms instead of 16 and 8 at middling size.
+- **Q44.i24** Is there a campaign, and what is it (Q6, Q12)? Interim: a march of five castles with one
+  company, beside the single siege, which stays as it was. A seed decides the castles; the last is the
+  hardest of six drawn and is shown from the first day. A siege alone counts its dead and forgets them; here
+  "spare your people" and "take the cheap way in" have a price. Before these rules, five castles in a row
+  with one company ended at the first to third castle on Normal and Hard. Now, on seeds the rules of the
+  march were not tuned on, the gunner wins every march on Easy (12 seeds), and on Normal and Hard (24 seeds
+  each) 13 and 6 when it follows the scout, 9 and 5 when it uses stones and ram everywhere (on the twelve of
+  them that the scout had not been mended by either, Q49: 6 and 3, 4 and 2). All marches come to the seat,
+  and the ones that are lost are lost there: with 16 people or more 27 of 44 are won on Normal and 16 of 32
+  on Hard, with fewer 10 of 33 and 6 of 43. Easy asks nothing of a player who plans; that is the
+  difficulty's own numbers (Q39), which a march leaves alone. Recommended to keep it, short, and to make it
+  the first thing a new player is offered once it has been played by hand.
+- **Q45.i24** What does a siege leave for the next (Q6, which stays open)? Interim: of those who fell, two
+  in three live if the castle is taken, or the siege raised, with half of the day left, one in three if
+  later, none if it is lost; the others are gone for good. Whole walls give the hurt a roof (they miss one
+  castle) and five stones; a breached castle gives eight stones and no roof (they miss two). So broken
+  castles matter afterwards by what they leave, but nobody comes back to one: the rubble of a siege is not
+  kept. Recommended to keep the shares in thirds, which can be counted in the head; keeping the ruins
+  themselves would need a march that returns to a castle.
+- **Q46.i24** What is chosen between two castles? Interim: one of two castles that are not weak in the same
+  thing, by what the scout tells and by what taking it gives: three or six people, three or six stones, or
+  an abbey, where nobody who falls is lost and all the hurt are well at once. What looks harder gives more.
+  There is no shop and no other resource; timber, engines and the length of the day are the same at every
+  castle. On the same 24 seeds always taking what looks easiest won 12 marches on Normal and 7 on Hard,
+  always what looks hardest 14 and 9; which of the two it was changed the end of 6 and of 10 marches. So the
+  gains pay for the harder castle, neither habit is the answer, and the scout does not say which castle is
+  the right one. Recommended to keep it at one choice of two.
+- **Q47.i24** What if a castle is not taken? Interim: the march goes on without it. It gives nothing but
+  three stones from its fields, and an archer and a man-at-arms of it are at the last castle. The player may
+  raise the siege at any time and look for the fallen like one who has taken it; at dusk or with the last
+  engine all of them are lost. The march is over when the seat holds or fewer than three people are left.
+  Recommended to keep: it makes leaving a castle a decision instead of a defeat. The alternative is that one
+  lost siege ends the march.
+- **Q48.i24** May a siege of a march be done over? Interim: no; but one that is left in the middle, by
+  closing the page or with C, begins again with its morning, because the state of a siege is not kept.
+  Whoever wants to can undo a bad siege so. Recommended to leave it: closing it would mean keeping a
+  thousand moving blocks, or punishing a closed browser.
+- **Q49.i24** What does the scout count (Q41.i23)? Interim: also the archers who reach the ram before the
+  gate, the timber that bars a breach again, and a company too small for an engine, which counts twice for
+  ram and tower. It had called gates inviting that cost four to six of twenty people and beat off one attack
+  in five, as many as walls to go over that it called fair. In a single siege this changes little (twelve
+  castles each: Normal 10 won and 31 lost people instead of 11 and 37, Hard 9 and 23 as before); on a march
+  whoever follows it takes 3.4 of the five castles on Normal and 2.5 on Hard, stones and ram everywhere 1.9
+  and 1.6. What it still gets wrong are walls of the seat: called inviting or fair, with a full company, and
+  lost at dusk. Recommended to keep, and to look at the seat's walls when a march has been played by hand.

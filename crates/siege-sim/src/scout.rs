@@ -7,7 +7,7 @@ use crate::engine::EngineState;
 use crate::gate::{BAR, LEAF, PORTCULLIS};
 use crate::gunner::Plan;
 use crate::material::Material;
-use crate::math::Vector;
+use crate::math::{Vector, turn};
 use crate::moat::LAYING;
 use crate::siege::Siege;
 use crate::stretch::{PARAPET_HEIGHT, Stretch};
@@ -17,6 +17,17 @@ use crate::structure::{PassageKind, UNIT};
 pub const RAKES: f32 = 26.0;
 /// What a blow of a good crew in step does to what it strikes (N·s).
 const BLOW: f32 = 6_000.0;
+/// Where a ram's crew is shot at for longest (metres before the gate).
+const BEFORE_THE_GATE: f32 = 6.0;
+/// What a bow over the gate counts for (seconds of work). The people it hits are most of what a gate
+/// costs: four to six of twenty even at weak doors, as many as going over a wall that looks fair.
+const BOW: f32 = 6.0;
+/// Stones it takes more for every timber beyond an ordinary garrison's, which bars the breach again.
+const BARRED: f32 = 0.75;
+/// So many people are enough for each engine, with some to take the places of those who fall.
+const ENOUGH_TO_THROW: u16 = 8;
+const ENOUGH_TO_RAM: u16 = 18;
+const ENOUGH_FOR_A_TOWER: u16 = 18;
 
 /// How a way in looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +72,10 @@ pub struct ThroughTheGate {
     pub steepest: f32,
     /// About how many good blows it takes.
     pub blows: f32,
+    /// How many archers reach whoever works there.
+    pub bows: usize,
+    /// How much of the means it takes with all the hands an engine can use.
+    pub manned: f32,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -77,6 +92,8 @@ pub struct OverAWall {
     pub height: f32,
     /// How many engines on towers rake it.
     pub engines: usize,
+    /// How much of the means it takes with all the hands an engine can use.
+    pub manned: f32,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -113,23 +130,53 @@ impl Scout {
     /// Rides around the castle.
     #[must_use]
     pub(crate) fn of(siege: &Siege) -> Self {
-        Self {
+        let scout = Self {
             wall: wall(siege),
             gate: gate(siege),
             over: over(siege),
-        }
+        };
+        scout.with(siege.scenario().stones, siege.scenario().company)
     }
 
-    /// The way in that takes the least.
+    /// The same castle for besiegers with so many stones and people.
     #[must_use]
-    pub fn easiest(&self) -> Option<WayIn> {
+    pub fn with(mut self, stones: u16, people: u16) -> Self {
+        // A crew too small works slower, and those it loses are not replaced.
+        let short = |enough: u16| f32::from(enough.max(people)) / f32::from(people.max(1));
+        if let Some(way) = &mut self.wall {
+            way.takes = way.stones / f32::from(stones).max(0.1) * short(ENOUGH_TO_THROW);
+        }
+        if let Some(way) = &mut self.gate {
+            // Under the walls it counts twice: longer in reach of the bows, with fewer to spare.
+            way.takes = way.manned * short(ENOUGH_TO_RAM) * short(ENOUGH_TO_RAM);
+        }
+        if let Some(way) = &mut self.over {
+            way.takes = way.manned * short(ENOUGH_FOR_A_TOWER) * short(ENOUGH_FOR_A_TOWER);
+        }
+        self
+    }
+
+    /// The way in that takes the least, and how much of the means that is.
+    fn best(&self) -> Option<(f32, WayIn)> {
         let ways = [
             self.wall.map(|way| (way.takes, WayIn::Wall)),
             self.gate.map(|way| (way.takes, WayIn::Gate)),
             self.over.map(|way| (way.takes, WayIn::Over)),
         ];
         let ways = ways.into_iter().flatten();
-        ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
+        ways.min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// The way in that takes the least.
+    #[must_use]
+    pub fn easiest(&self) -> Option<WayIn> {
+        self.best().map(|(_, way)| way)
+    }
+
+    /// How much of the means the easiest way in takes.
+    #[must_use]
+    pub fn least(&self) -> Option<f32> {
+        self.best().map(|(takes, _)| takes)
     }
 
     /// The plan that goes there, with stones to help it.
@@ -156,13 +203,14 @@ fn wall(siege: &Siege) -> Option<ThroughAWall> {
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
     let depth = 2.0 * passage.half_depth;
-    let stones = stones_for(stone, height, depth);
+    let timber = siege.garrison().timber();
+    let stones = stones_for(stone, height, depth) + BARRED * f32::from(timber.saturating_sub(4));
     Some(ThroughAWall {
         stone,
         height,
         depth,
         stones,
-        takes: stones / f32::from(siege.scenario().stones.max(1)),
+        takes: 0.0,
     })
 }
 
@@ -181,14 +229,21 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
     let blows = (harm / BLOW).ceil();
     let water = siege.is_wet(gate.frame.origin);
     let steepest = ram.steepest();
-    // A blow every six seconds, the water, and what a way up costs a crew.
-    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest;
+    // A blow every six seconds, the water, and what a way up costs a crew; and what the bows over the
+    // gate cost it, who shoot at nobody as well as at the ram.
+    let at = gate.frame.origin + turn(gate.frame.yaw).rotate(Vector::Z * BEFORE_THE_GATE);
+    let bows = siege.garrison().archers_on(siege.people(), at);
+    #[allow(clippy::cast_precision_loss)]
+    let shot_at = BOW * bows as f32;
+    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest + shot_at;
     Some(ThroughTheGate {
         water,
         portcullis,
         steepest,
         blows,
-        takes: seconds / 110.0,
+        bows,
+        manned: seconds / 110.0,
+        takes: 0.0,
     })
 }
 
@@ -230,7 +285,8 @@ fn over(siege: &Siege) -> Option<OverAWall> {
                 steepest,
                 height: stretch.walk + PARAPET_HEIGHT,
                 engines: raking(siege, to),
-                takes: share,
+                manned: share,
+                takes: 0.0,
             };
             (share, way)
         });

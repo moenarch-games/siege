@@ -13,6 +13,7 @@ pub struct Script {
     tower: Option<Vec<f32>>,
     /// The gunner of the checks, playing by a plan.
     captain: Option<Box<(Captain, Practice)>>,
+    planned: Option<Plan>,
 }
 
 impl Script {
@@ -90,7 +91,15 @@ impl Script {
         };
         let captain = Captain::new(plan, Crew::GOOD, Heeds::ALL);
         self.captain = Some(Box::new((captain, Practice::new())));
+        self.planned = Some(plan);
         Ok(())
+    }
+
+    /// The gunner begins his plan anew, before another castle.
+    pub fn renew(&mut self) {
+        if let Some((captain, plan)) = self.captain.as_deref_mut().zip(self.planned) {
+            captain.0 = Captain::new(plan, Crew::GOOD, Heeds::ALL);
+        }
     }
 
     /// The commands for the next tick.

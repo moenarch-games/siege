@@ -12,6 +12,7 @@ mod gpu;
 mod hud;
 mod kit;
 mod load;
+mod march;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 mod script;
@@ -34,7 +35,7 @@ use winit::event_loop::EventLoop;
 /// If the platform has no event loop.
 pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
-    let (shots, castle) = match offscreen::Args::parse(std::env::args().skip(1)) {
+    let (shots, castle, campaign) = match offscreen::Args::parse(std::env::args().skip(1)) {
         Ok(args) if args.frames.is_some() => {
             if let Err(error) = offscreen::run(&args) {
                 fail(&error);
@@ -44,7 +45,7 @@ pub fn run() {
         }
         Ok(args) => {
             let castle = (args.seed.unwrap_or_else(any_seed), args.difficulty);
-            (args.shots, castle)
+            (args.shots, castle, args.campaign)
         }
         Err(error) => {
             fail(&error);
@@ -68,18 +69,25 @@ pub fn run() {
         let seed = web::query("seed").and_then(|seed| seed.parse().ok());
         let difficulty = web::query("difficulty");
         let difficulty = difficulty.and_then(|name| siege_sim::Difficulty::named(&name));
-        let castle = (
+        (
             seed.unwrap_or_else(any_seed),
             difficulty.unwrap_or_default(),
-        );
-        web::remember(castle);
-        castle
+        )
     };
+    // The address of a march leads to it: to the one kept here, if it is that one.
+    #[cfg(target_arch = "wasm32")]
+    let campaign = web::query("campaign")
+        .filter(|_| web::query("seat").is_none())
+        .and_then(|seed| seed.parse().ok());
+    #[cfg(target_arch = "wasm32")]
+    if campaign.is_none() {
+        web::remember("seed", castle);
+    }
     let event_loop = EventLoop::<app::GpuReady>::with_user_event()
         .build()
         .expect("an event loop");
     #[allow(unused_mut)]
-    let mut app = app::App::new(event_loop.create_proxy(), shots, castle);
+    let mut app = app::App::new(event_loop.create_proxy(), shots, castle, campaign);
     #[cfg(not(target_arch = "wasm32"))]
     if let Err(error) = event_loop.run_app(&mut app) {
         fail(&error.to_string());
