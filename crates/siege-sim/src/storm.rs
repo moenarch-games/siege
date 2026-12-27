@@ -71,9 +71,8 @@ pub struct Storm {
 }
 
 /// The bridge from its hinge to its end, on top.
-fn planks(field: &Field) -> Option<(Vector, Vector)> {
+fn planks(field: &Field, half: Vector) -> Option<(Vector, Vector)> {
     let pose = field.pose(BRIDGE)?;
-    let half = crate::engine::tower::PLANK;
     // Upright it looks at the wall with its underside.
     let top = pose.orientation.rotate(Vector::Y) * half.1;
     let along = pose.orientation.rotate(Vector::Z) * half.2;
@@ -139,8 +138,9 @@ impl Storm {
     }
 
     /// Reads whether one can run over the bridge as it lies.
-    fn read(field: &Field, garrison: &Garrison, stretch: &Stretch) -> Option<Lands> {
-        let (hinge, tip) = planks(field)?;
+    fn read(field: &Field, garrison: &Garrison, tower: &Tower) -> Option<Lands> {
+        let stretch = tower.stretch();
+        let (hinge, tip) = planks(field, tower.plank())?;
         if field.velocity(BRIDGE).is_some_and(|v| v.length() > 0.6) {
             return None;
         }
@@ -184,7 +184,7 @@ impl Storm {
         }
         if down && (self.lands.is_none() || tick.is_multiple_of(10)) {
             // One that lies badly may still be swinging.
-            if let Some(lands) = Self::read(field, garrison, stretch)
+            if let Some(lands) = Self::read(field, garrison, tower)
                 && (lands == Lands::Well || self.down > SWINGS)
             {
                 self.lands = Some(lands);
@@ -192,7 +192,7 @@ impl Storm {
         } else if !down {
             self.lands = None;
         }
-        let bridge = planks(field).filter(|_| down);
+        let bridge = planks(field, tower.plank()).filter(|_| down);
         let passable = self.lands == Some(Lands::Well);
         if let Some((hinge, _)) = bridge
             && passable

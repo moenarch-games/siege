@@ -103,6 +103,9 @@ pub struct Person {
     pub since: u64,
     /// The body they fall as.
     pub body: Option<PieceId>,
+    /// The engines they knew in the morning and those they have worked, a bit for each by its number.
+    pub knows: u8,
+    pub worked: u8,
     /// How high they stood when they began to fall.
     from: f32,
 }
@@ -152,6 +155,8 @@ impl People {
             doing: Doing::Watch,
             since: 0,
             body: None,
+            knows: 0,
+            worked: 0,
             from: at.1,
         });
         self.all.len() - 1

@@ -10,12 +10,13 @@ use crate::castle::Difficulty;
 use crate::hash::unit;
 use crate::people::{Health, Side};
 use crate::scenario::Scenario;
-use crate::scout::{Ease, Scout, WayIn};
+use crate::scout::{Ease, Means, Scout, WayIn};
 use crate::siege::{Banner, Outcome, Siege};
+use crate::skill::{Crew, ENOUGH, Skill, Skills};
 use crate::structure::PassageKind;
 
 /// Raised whenever a kept campaign would come out as another one.
-pub const RULES: u32 = 2;
+pub const RULES: u32 = 3;
 /// Castles on a march, with the seat.
 pub const LEGS: usize = 5;
 /// The largest company: a crew for each of the three engines.
@@ -33,12 +34,16 @@ const FROM_BROKEN: u16 = 8;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
 const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
-/// Archers and men-at-arms the seat has beside its own, and gets from every castle left untaken.
-const AT_THE_SEAT: (u16, u16) = (2, 1);
+/// Archers and men-at-arms the seat has beside its own: on Easy the first of these, else as many as it
+/// takes to look hard to the company that sets out, and no more men-at-arms than a tower can meet. And those
+/// it gets from every castle left untaken.
+const AT_THE_SEAT: [(u16, u16); 5] = [(2, 1), (5, 2), (7, 3), (9, 3), (12, 3)];
 const FROM_BEHIND: (u16, u16) = (1, 1);
-/// The seat is the hardest of so many castles that a whole company can take, and the first castle the
-/// gentlest of so many.
-const SEATS: u64 = 6;
+/// The seat is the one of so many castles that asks most for a crew, and the first castle the gentlest of
+/// so many.
+const SEATS: u64 = 8;
+/// How many work each engine, by the way in it is for.
+const BANDS: [u16; 3] = [6, 8, 16];
 const FIRSTS: u64 = 3;
 
 /// What taking a castle gives.
@@ -59,6 +64,8 @@ pub struct Company {
     /// The hurt: those who miss one more castle, and those who miss two.
     pub hurt: [u16; 2],
     pub stones: u16,
+    /// Those of them who know an engine, by the way in it is for.
+    pub crews: [Crew; 3],
 }
 
 /// What of a company's change after a siege is not in its [`Report`]: as in an [`Account`].
@@ -69,6 +76,53 @@ struct Aftermath {
 }
 
 impl Company {
+    /// How well each engine is worked: a crew of which too few are left or fit works like any other.
+    #[must_use]
+    pub fn skills(&self) -> Skills {
+        let mut skills = Skills::default();
+        for ((skill, crew), enough) in skills.iter_mut().zip(self.crews).zip(ENOUGH) {
+            if crew.fit >= enough {
+                *skill = crew.skill;
+            }
+        }
+        skills
+    }
+
+    /// What the scout judges a castle by.
+    #[must_use]
+    pub fn means(&self) -> Means {
+        Means {
+            people: self.fit,
+            stones: self.stones,
+            skills: self.skills(),
+        }
+    }
+
+    /// The crews after a siege in which `found` of all who fell live, and who mends in a castle that is
+    /// `broken` or an abbey.
+    fn crews_after(&mut self, report: Report, found: u16, abbey: bool) {
+        for (way, crew) in self.crews.iter_mut().enumerate() {
+            let fell = report.fell_of[way].min(crew.fit);
+            let live = (fell * found + report.fell / 2) / report.fell.max(1);
+            let [soon, later] = crew.hurt;
+            crew.fit = crew.fit - fell + if abbey { soon + later + live } else { soon };
+            crew.hurt = if abbey { [0; 2] } else { [later, 0] };
+            if !abbey {
+                crew.hurt[usize::from(report.broken)] += live;
+            }
+            if let Some(won) = report.through
+                && WayIn::ALL[way] == won
+            {
+                // Who was new to it has learned it from the others.
+                crew.fit = crew.fit.max(report.learned).min(self.fit);
+                crew.skill = crew.skill.next();
+            }
+            if crew.fit + crew.hurt[0] + crew.hurt[1] < ENOUGH[way] {
+                *crew = Crew::default();
+            }
+        }
+    }
+
     /// The company that goes on after a siege, with what taking the castle gives.
     fn after(mut self, report: Report, gives: Option<Gives>) -> (Self, Aftermath) {
         let abbey = gives == Some(Gives::Abbey);
@@ -94,6 +148,7 @@ impl Company {
             // Under a roof they mend sooner than in tents.
             (_, whole) => self.hurt[usize::from(whole)] += found,
         }
+        self.crews_after(report, found, abbey);
         self.stones = report.stones + cut;
         match gives {
             Some(Gives::People(some)) => self.fit += some,
@@ -127,10 +182,9 @@ pub struct Prospect {
     /// The way in it comes from: likely to be taken, and leaving the company fit for the seat. It may be
     /// another one than the easiest.
     pub way: WayIn,
-    /// The people that come to the seat, with the hurt who are well by then, if nobody else is lost, and
-    /// the stones there are now.
-    pub people: u16,
-    pub stones: u16,
+    /// The people that come to the seat, with the hurt who are well by then, if nobody else is lost, what
+    /// their crews have learned, and the stones there are now.
+    pub means: Means,
     /// How the seat looks to them.
     pub seat: Scout,
     /// About how likely the seat is to fall in the end to whoever goes there now, with what it means if the
@@ -139,11 +193,20 @@ pub struct Prospect {
 }
 
 impl Company {
-    /// Those who are fit once so many castles more are behind them, if nobody else is lost.
+    /// The company once so many castles more are behind it and the hurt are well, if nobody else is lost.
     #[must_use]
-    pub fn after_castles(&self, castles: usize) -> u16 {
-        let back = self.hurt.iter().take(castles).sum::<u16>();
-        (self.fit + back).min(MOST_PEOPLE)
+    pub fn after_castles(mut self, castles: usize) -> Self {
+        for _ in 0..castles {
+            let [soon, later] = self.hurt;
+            self.fit = (self.fit + soon).min(MOST_PEOPLE);
+            self.hurt = [later, 0];
+            for crew in &mut self.crews {
+                let [soon, later] = crew.hurt;
+                crew.fit += soon;
+                crew.hurt = [later, 0];
+            }
+        }
+        self
     }
 }
 
@@ -162,14 +225,31 @@ pub struct Report {
     pub early: bool,
     /// A wall lies open or the banner's tower is down.
     pub broken: bool,
+    /// The way in it was taken by.
+    pub through: Option<WayIn>,
+    /// Those who worked the engine for it and are up.
+    pub learned: u16,
+    /// Of those who knew an engine, how many are out of the fight.
+    pub fell_of: [u16; 3],
 }
 
 impl Report {
     /// Of a siege that is over, or that the besiegers give up as it stands.
     #[must_use]
     pub fn of(castle: usize, siege: &Siege) -> Self {
-        let fell = siege.people().all().iter();
-        let fell = fell.filter(|p| p.side == Side::Besiegers && p.health == Health::Down);
+        let ours = siege.people().all().iter();
+        let ours = ours.filter(|p| p.side == Side::Besiegers);
+        let fell = ours.clone().filter(|p| p.health == Health::Down);
+        let through = siege.won_through();
+        let count = |some: usize| u16::try_from(some).unwrap_or(u16::MAX);
+        let learned = through.map_or(0, |way| {
+            let up = ours.filter(|p| p.health != Health::Down);
+            up.filter(|p| p.worked & 1 << way as u8 != 0).count()
+        });
+        let fell_of = [0, 1, 2].map(|engine| {
+            let knew = fell.clone().filter(|p| p.knows & 1 << engine != 0);
+            count(knew.count())
+        });
         let passages = &siege.scenario().structure.passages;
         let open = siege
             .breaches()
@@ -180,10 +260,13 @@ impl Report {
             castle,
             taken: matches!(siege.outcome(), Outcome::Won(_)),
             raised: siege.outcome() == Outcome::Playing,
-            fell: u16::try_from(fell.count()).unwrap_or(u16::MAX),
+            fell: count(fell.count()),
             stones: siege.stones(),
             early: siege.daylight() > half,
             broken: open || siege.banner() == Some(Banner::Fallen),
+            through,
+            learned: count(learned),
+            fell_of,
         }
     }
 }
@@ -224,6 +307,8 @@ pub struct Campaign {
     past: Vec<Account>,
     ahead: Vec<Halt>,
     seat: Halt,
+    /// One of [`AT_THE_SEAT`].
+    more: (u16, u16),
 }
 
 /// Draws the seed of a castle of a campaign.
@@ -250,17 +335,28 @@ fn gentleness(scout: &Scout) -> f32 {
     WayIn::ALL.into_iter().map(by).fold(f32::MIN, f32::max)
 }
 
-/// How well a castle does for a seat that is to be weakest in a way in: the harder the better, but no
-/// harder than a whole company can take. Another weakness will do if none of those drawn has this one.
-fn as_a_seat(scout: &Scout, weakest: WayIn) -> f32 {
+/// From here on a castle asks for a crew, by [`as_a_seat`].
+const ASKS: f32 = 2.0;
+
+/// How well a castle does for a seat that asks for a crew: the harder the better, but fair to a whole
+/// company that has seasoned this crew, and hard to the one that sets out. If none of those drawn is so,
+/// one that is fair by it will do, or one that is fair at all.
+fn as_a_seat(green: &Scout, asks: WayIn) -> f32 {
+    let mut skills = Skills::default();
+    skills[asks as usize] = Skill::Seasoned;
     let (people, stones) = WHOLE;
-    let whole = scout.with(stones, people);
-    match whole.ease() {
-        Some(Ease::Inviting | Ease::Fair) if whole.easiest() == Some(weakest) => {
-            1.0 + hardness(&whole)
-        }
-        Some(Ease::Inviting | Ease::Fair) => hardness(&whole),
-        _ => -hardness(&whole),
+    let seasoned = green.with(Means {
+        people,
+        stones,
+        skills,
+    });
+    let seasoned = seasoned.takes(asks).unwrap_or(f32::INFINITY);
+    let is_hard = green.ease().is_none_or(|ease| ease == Ease::Hard);
+    match (Ease::of(seasoned) != Ease::Hard, is_hard) {
+        (true, true) => ASKS + seasoned,
+        (true, false) => 1.0 + hardness(green),
+        (false, false) => hardness(green),
+        _ => -hardness(green),
     }
 }
 
@@ -298,11 +394,26 @@ impl Campaign {
     /// The march of `seed` at `difficulty`, before its first castle.
     #[must_use]
     pub fn new(seed: u32, difficulty: Difficulty) -> Self {
-        let seats = |castle| seat(castle, difficulty, AT_THE_SEAT);
-        // What the seat asks for is what the march is about: stones, or people.
-        let weakest = WayIn::ALL[drawn(seed, 99) as usize % WayIn::ALL.len()];
-        let fit = |scout: &Scout| as_a_seat(scout, weakest);
-        let (siege, castle) = most(seed, (100, SEATS), seats, fit);
+        // The crew the seat asks for is what the march is about.
+        let asked = WayIn::ALL[drawn(seed, 99) as usize % WayIn::ALL.len()];
+        let fit = |scout: &Scout| as_a_seat(scout, asked);
+        let with = |more| {
+            let seats = |castle| seat(castle, difficulty, more);
+            (most(seed, (100, SEATS), seats, fit), more)
+        };
+        let [few, strong @ ..] = AT_THE_SEAT;
+        let ((siege, castle), more) = if difficulty == Difficulty::Easy {
+            with(few)
+        } else {
+            let asks = |siege: &Siege| fit(siege.scout()) >= ASKS;
+            let mut tried = strong.into_iter().map(with);
+            let first = tried.next().expect("there are four");
+            if asks(&first.0.0) {
+                first
+            } else {
+                tried.find(|it| asks(&it.0.0)).unwrap_or(first)
+            }
+        };
         let scenario = siege.scenario();
         let mut this = Self {
             seed,
@@ -312,6 +423,7 @@ impl Campaign {
                 fit: scenario.company,
                 hurt: [0; 2],
                 stones: scenario.stones,
+                crews: [Crew::default(); 3],
             },
             past: Vec::new(),
             ahead: Vec::new(),
@@ -322,6 +434,7 @@ impl Campaign {
                 gives: None,
                 then: None,
             },
+            more,
         };
         this.look_ahead();
         this
@@ -347,9 +460,8 @@ impl Campaign {
     /// then the seat.
     fn look_ahead(&mut self) {
         let leg = self.past.len();
-        let mut there = self.at_the_gates(&self.seat, true);
-        there.company = self.people_for_the_seat();
-        self.seat.scout = *Siege::new(there).scout();
+        let there = self.at_the_gates(&self.seat, true);
+        self.seat.scout = Siege::new(there).scout().with(self.for_the_seat());
         if self.is_at_the_seat() {
             self.ahead = vec![self.seat.clone()];
             return;
@@ -382,7 +494,7 @@ impl Campaign {
             let one = (draw(0) * 3.0) as usize;
             [one, (one + 1 + (draw(1) * 2.0) as usize) % 3]
         };
-        let Company { fit, stones, .. } = self.company;
+        let means = self.company.means();
         self.ahead = halts
             .iter()
             .enumerate()
@@ -393,7 +505,7 @@ impl Campaign {
                     1 => Gives::Stones(STONES[much]),
                     _ => Gives::Abbey,
                 };
-                let scout = siege.scout().with(stones, fit);
+                let scout = siege.scout().with(means);
                 Halt {
                     seed: *castle,
                     name: siege.scenario().name.clone(),
@@ -417,20 +529,29 @@ impl Campaign {
     fn after_way(&self, scout: &Scout, way: WayIn, gives: Gives) -> Prospect {
         let costs = scout.costs(way);
         let Company { fit, stones, .. } = self.company;
+        let engine = way as usize;
+        let band = BANDS[engine].min(fit);
+        let fell = costs.people.min(fit);
+        let mut fell_of = [0; 3];
+        // Those who know the engine are called to it first.
+        fell_of[engine] = (fell * self.company.crews[engine].fit).div_ceil(band.max(1));
         let report = Report {
             castle: 0,
             taken: true,
             raised: false,
-            fell: costs.people.min(fit),
+            fell,
             stones: stones.saturating_sub(costs.stones),
             early: !costs.late,
             broken: way == WayIn::Wall,
+            through: Some(way),
+            learned: band - fell.min(band),
+            fell_of,
         };
         let at_the_seat = |report, gives| {
             let (company, _) = self.company.after(report, gives);
-            let people = company.after_castles(LEGS - 2 - self.past.len());
-            let seat = self.seat.scout.with(company.stones, people);
-            (people, company.stones, seat)
+            let company = company.after_castles(LEGS - 2 - self.past.len());
+            let means = company.means();
+            (means, self.seat.scout.with(means))
         };
         // Whoever raises a siege in time still has lost half of the company to it.
         let held = Report {
@@ -439,15 +560,16 @@ impl Campaign {
             fell: fit / 2,
             early: false,
             broken: false,
+            through: None,
+            fell_of: self.company.crews.map(|crew| crew.fit / 2),
             ..report
         };
-        let (_, _, beaten) = at_the_seat(held, None);
-        let (people, stones, seat) = at_the_seat(report, Some(gives));
+        let (_, beaten) = at_the_seat(held, None);
+        let (means, seat) = at_the_seat(report, Some(gives));
         let chance = scout.chance(way);
         Prospect {
             way,
-            people,
-            stones,
+            means,
             seat,
             hopes: chance * seat.best_chance() + (1.0 - chance) * beaten.best_chance(),
         }
@@ -485,15 +607,14 @@ impl Campaign {
         &self.ahead
     }
 
-    /// The people that come to the seat if nobody else is lost: the fit, and the hurt who are well by
-    /// then.
+    /// What comes to the seat if nobody else is lost: the fit, and the hurt who are well by then.
     #[must_use]
-    pub fn people_for_the_seat(&self) -> u16 {
+    pub fn for_the_seat(&self) -> Means {
         let between = (LEGS - 1).saturating_sub(self.past.len());
-        self.company.after_castles(between)
+        self.company.after_castles(between).means()
     }
 
-    /// The last castle, as it looks to [`Self::people_for_the_seat`] and with the people it has by now.
+    /// The last castle, as it looks to [`Self::for_the_seat`] and with the people it has by now.
     #[must_use]
     pub fn seat(&self) -> &Halt {
         &self.seat
@@ -511,8 +632,8 @@ impl Campaign {
     pub fn at_the_seat(&self) -> (u16, u16) {
         let behind = self.left_behind();
         (
-            AT_THE_SEAT.0 + FROM_BEHIND.0 * behind,
-            AT_THE_SEAT.1 + FROM_BEHIND.1 * behind,
+            self.more.0 + FROM_BEHIND.0 * behind,
+            self.more.1 + FROM_BEHIND.1 * behind,
         )
     }
 
@@ -543,6 +664,8 @@ impl Campaign {
         };
         scenario.company = self.company.fit;
         scenario.stones = self.company.stones;
+        scenario.skills = self.company.skills();
+        scenario.crews = self.company.crews.map(|crew| crew.fit);
         scenario
     }
 

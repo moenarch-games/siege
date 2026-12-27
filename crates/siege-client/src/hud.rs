@@ -16,7 +16,7 @@ use siege_sim::storm::HOLDERS;
 use siege_sim::structure::PassageKind;
 use siege_sim::{
     Banner, Barrier, Blow, Difficulty, Ease, Engine, EngineState, Lands, Loss, Outcome, Ram,
-    Scenario, Scout, Setting, Shot, Siege, Stance, Tower, Vector, WayIn, WonBy,
+    Scenario, Scout, Setting, Shot, Siege, Skill, Stance, Tower, Vector, WayIn, WonBy,
 };
 
 /// What a click does.
@@ -768,22 +768,28 @@ impl Hud {
     /// what it would take, and how that looks.
     fn scout(&mut self, scout: &Scout, at: Vec2, width: f32) {
         let s = self.scale;
+        let planks = |way| scout.skills[way as usize] == Skill::Veteran;
         let rows = [
             scout.wall.map(|w| {
                 let thick = if w.depth > 1.5 { "thick " } else { "" };
                 let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
                 let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
-                ("Through a wall", said, w.ease())
+                (WayIn::Wall, "Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {
                 let bars = if g.portcullis { "portcullis" } else { "doors" };
                 let said = format!(
-                    "{}{bars}: {:.0} blows, {} bows",
-                    way(g.water, g.steepest),
+                    "{}{bars}: {:.0} blows, {} bows{}",
+                    way(g.water, planks(WayIn::Gate), g.steepest),
                     g.blows,
-                    g.bows
+                    g.bows,
+                    if scout.skills[WayIn::Gate as usize] > Skill::Green {
+                        " screened"
+                    } else {
+                        ""
+                    }
                 );
-                ("Through the gate", said, g.ease())
+                (WayIn::Gate, "Through the gate", said, g.ease())
             }),
             scout.over.map(|o| {
                 let engines = match o.engines {
@@ -791,13 +797,14 @@ impl Hud {
                     1 => ", an engine near".to_owned(),
                     n => format!(", {n} engines near"),
                 };
-                let (ground, name, high) = (way(o.water, o.steepest), o.name, o.height);
+                let ground = way(o.water, planks(WayIn::Over), o.steepest);
+                let (name, high) = (o.name, o.height);
                 let said = match o.footing {
-                    Stance::Tips => format!("{ground}{name}: a tower would tip there"),
+                    Stance::Tips => format!("{ground}{name}: too steep for a tower"),
                     Stance::TopHeavy => format!("{ground}{name}, {high:.0} m, top-heavy{engines}"),
                     Stance::Steady => format!("{ground}{name}, {high:.0} m{engines}"),
                 };
-                ("Over a wall", said, o.ease())
+                (WayIn::Over, "Over a wall", said, o.ease())
             }),
         ];
         let rows: Vec<_> = rows.into_iter().flatten().collect();
@@ -808,9 +815,21 @@ impl Hud {
         let height = (12.0 + 20.0 * rows.len() as f32) * s;
         self.rect(at, Vec2::new(width, height), 6.0, PANEL);
         let mut line = at + Vec2::new(16.0, 16.0) * s;
-        for (name, said, ease) in rows {
+        for (way, name, said, ease) in rows {
             let (word, color) = judged(ease);
-            self.text(name, line, 13.0, FADED, Side::Left);
+            // Whoever knows the engine is named instead of the way.
+            match scout.skills[way as usize] {
+                Skill::Green => self.text(name, line, 13.0, FADED, Side::Left),
+                skill => {
+                    let name = match way {
+                        WayIn::Wall => "Wall",
+                        WayIn::Gate => "Gate",
+                        WayIn::Over => "Tower",
+                    };
+                    let name = format!("{name}, {}", skill.name());
+                    self.text(&name, line, 13.0, GOLD, Side::Left);
+                }
+            }
             self.text(&said, line + Vec2::X * 108.0 * s, 13.0, INK, Side::Left);
             let end = Vec2::new(at.x + width - 14.0 * s, line.y);
             self.text(word, end, 13.0, color, Side::Right);
@@ -1034,9 +1053,11 @@ fn judged(ease: Ease) -> (&'static str, Vec4) {
     }
 }
 
-fn way(water: bool, steepest: f32) -> String {
+fn way(water: bool, planks: bool, steepest: f32) -> String {
     let steep = steepest.to_degrees();
-    if water {
+    if water && planks {
+        "planks, ".to_owned()
+    } else if water {
         "water, ".to_owned()
     } else if steep >= 1.0 {
         format!("{steep:.0}° up, ")

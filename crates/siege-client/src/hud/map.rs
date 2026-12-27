@@ -6,13 +6,13 @@ use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Show
 use crate::march::March;
 use render_engine::glam::{Vec2, Vec4};
 use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, Stage};
-use siege_sim::{Difficulty, Ease, Scout, WayIn};
+use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
 const WAYS: f32 = 72.0;
 const CARD: f32 = WAYS + 140.0;
-const SEAT: f32 = WAYS + 84.0;
-const HEAD: f32 = 180.0;
+const SEAT: f32 = WAYS + 88.0;
+const HEAD: f32 = 176.0;
 /// As wide as a card has to be for what the scout says.
 const NARROWEST: f32 = 440.0;
 
@@ -118,8 +118,11 @@ impl Hud {
             None => (
                 "One company, five castles. Who is lost stays lost; so are stones thrown."
                     .to_owned(),
-                "Between castles you choose the next. The last one, the seat, is the hardest."
-                    .to_owned(),
+                match campaign.seat().scout.ease() {
+                    Some(Ease::Inviting | Ease::Fair) => "A crew that brings you in learns.",
+                    _ => "A crew that brings you in learns. The last castle, the seat, asks for one that has.",
+                }
+                .to_owned(),
             ),
         };
         self.text(&first, line(92.0), 14.0, INK, Side::Left);
@@ -130,6 +133,8 @@ impl Hud {
         self.text(&people(company), there, 16.0, GOLD, Side::Left);
         if let Some(note) = march.note {
             self.text(note, line(166.0), 13.0, EMBER_LIT, Side::Left);
+        } else if let Some(crews) = crews(company) {
+            self.text(&crews, line(166.0), 12.0, GOLD, Side::Left);
         } else {
             let hurt = "Of the fallen two in three live, after half the day one in three; if beaten, none.";
             self.text(hurt, line(166.0), 12.0, FADED, Side::Left);
@@ -162,22 +167,24 @@ impl Hud {
                 let costs = halt.scout.costs(then.way);
                 let way = through(then.way);
                 let best = if halt.scout.ease() == Some(Ease::Hard) {
-                    format!("Hard to take, best {way}")
+                    format!("Hard to take, best {way}{}", learns(&halt.scout, then.way))
                 } else {
                     let (folk, rocks) = (costs.people, costs.stones);
-                    format!("Best {way}: usually {folk} fall, {rocks} stones go")
+                    let learns = learns(&halt.scout, then.way);
+                    let fall = match folk {
+                        0 => "nobody falls".to_owned(),
+                        some => format!("{some} fall"),
+                    };
+                    format!("Best {way}: {fall}, {rocks} stones go{learns}")
                 };
-                let (people, stones) = (then.people, then.stones);
-                let (said, color) = chance(&then.seat, (people, stones));
+                let Means { people, stones, .. } = then.means;
+                let (said, color) = chance(&then.seat, then.means);
                 let said = format!("Then the seat, {people} people, {stones} stones: {said}");
                 (best, (said, color))
             }
             None => {
-                let have = (
-                    march.campaign.company().fit,
-                    march.campaign.company().stones,
-                );
-                (asked(&halt.scout), chance(&halt.scout, have))
+                let have = march.campaign.company().means();
+                (asked(&halt.scout, false), chance(&halt.scout, have))
             }
         };
         let line = Vec2::new(left, line + 19.0 * s);
@@ -203,11 +210,13 @@ impl Hud {
         self.text(&title, name, 16.0, INK, Side::Left);
         self.scout(&seat.scout, at + Vec2::Y * 28.0 * s, width);
         let line = at + Vec2::new(14.0, 28.0 + WAYS + 12.0) * s;
-        let company = march.campaign.company();
-        let people = march.campaign.people_for_the_seat();
-        let (said, color) = chance(&seat.scout, (people, company.stones));
-        let said = format!("Now ({people} people, {} stones): {said}", company.stones);
-        self.text(&asked(&seat.scout), line, 13.0, INK, Side::Left);
+        let means = march.campaign.for_the_seat();
+        let Means { people, stones, .. } = means;
+        let (said, color) = chance(&seat.scout, means);
+        let said = format!("Now ({people} people, {stones} stones): {said}");
+        // What the crews there are lack is said below: then this tells what others would need.
+        let further = seat.scout.ease().is_none_or(|ease| ease == Ease::Hard);
+        self.text(&asked(&seat.scout, further), line, 13.0, INK, Side::Left);
         self.text(&said, line + Vec2::Y * 18.0 * s, 13.0, color, Side::Left);
         let line = line + Vec2::Y * 35.0 * s;
         self.text(&garrison(march), line, 12.0, FADED, Side::Left);
@@ -312,33 +321,79 @@ fn through(way: WayIn) -> &'static str {
     }
 }
 
-/// What makes each way into the seat fair.
-fn asked(seat: &Scout) -> String {
-    let ways = WayIn::ALL.into_iter().filter_map(|way| {
-        let asks = seat.asks(way)?;
-        Some((asks.people, asks.stones, way))
-    });
-    let mut said = String::new();
-    for (index, (people, stones, way)) in ways.enumerate() {
-        let way = match way {
-            WayIn::Wall => "wall",
-            WayIn::Gate => "gate",
-            WayIn::Over => "tower",
-        };
-        said += &if index == 0 {
-            format!("Fair from {people} people, {stones} stones ({way})")
-        } else {
-            format!("; {people}, {stones} ({way})")
-        };
+/// The engine of a way in, as its crew is called by.
+fn engine(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "trebuchet",
+        WayIn::Gate => "ram",
+        WayIn::Over => "tower",
     }
-    if said.is_empty() {
-        return "No company makes this fair.".to_owned();
-    }
-    said
 }
 
-/// How the seat looks to so many people with so many stones, and what they lack.
-fn chance(seat: &Scout, (people, stones): (u16, u16)) -> (String, Vec4) {
+/// What taking a castle by this way teaches; nothing to those who know it all.
+fn learns(scout: &Scout, way: WayIn) -> String {
+    match scout.skills[way as usize] {
+        Skill::Veteran => String::new(),
+        skill => format!("; {} crew {}", engine(way), skill.next().name()),
+    }
+}
+
+/// The crews that have learned something, and what they can do for it.
+fn crews(company: Company) -> Option<String> {
+    let skills = company.skills();
+    let known = WayIn::ALL.into_iter().filter_map(|way| {
+        let skill = skills[way as usize];
+        let gives = skill.gives(way)?;
+        let people = company.crews[way as usize].fit;
+        Some(format!(
+            "{} {} ({people}): {gives}",
+            engine(way),
+            skill.name()
+        ))
+    });
+    let known: Vec<_> = known.collect();
+    (!known.is_empty()).then(|| format!("Crews: {}.", known.join("; ")))
+}
+
+/// What makes each way into the seat fair, with the crews there are or with those a step further.
+fn asked(seat: &Scout, further: bool) -> String {
+    let mut said = String::new();
+    for way in WayIn::ALL {
+        let skill = seat.skills[way as usize];
+        let better = skill.next();
+        if further && better == skill {
+            continue;
+        }
+        let Some(asks) = seat.asks(way, if further { better } else { skill }) else {
+            continue;
+        };
+        // Nothing to say where the step changes nothing.
+        if further && seat.asks(way, skill) == Some(asks) {
+            continue;
+        }
+        let (people, stones) = (asks.people, asks.stones);
+        let with = match (further, way) {
+            (true, _) => format!("{} {}", better.name(), engine(way)),
+            (_, WayIn::Wall) => "wall".to_owned(),
+            (_, WayIn::Gate) => "gate".to_owned(),
+            (_, WayIn::Over) => "tower".to_owned(),
+        };
+        said += &if said.is_empty() {
+            format!("{people} people, {stones} stones ({with})")
+        } else {
+            format!("; {people}, {stones} ({with})")
+        };
+    }
+    match (said.is_empty(), further) {
+        (true, true) => "No crew can learn anything more for it.".to_owned(),
+        (true, false) => "No company makes this fair with the crews you have.".to_owned(),
+        (_, true) => format!("Fair from {said}"),
+        _ => format!("Fair from {said}"),
+    }
+}
+
+/// How the seat looks to a company, and what it lacks.
+fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
     if let Some(way) = seat.easiest()
         && let Some(ease) = seat.ease()
         && ease != Ease::Hard
@@ -346,15 +401,22 @@ fn chance(seat: &Scout, (people, stones): (u16, u16)) -> (String, Vec4) {
         let (word, _) = judged(ease);
         return (format!("{word} {}", through(way)), GOLD);
     }
-    let lacks = WayIn::ALL.into_iter().filter_map(|way| {
-        let asks = seat.asks(way)?;
-        let (folk, rocks) = (
-            asks.people.saturating_sub(people),
-            asks.stones.saturating_sub(stones),
-        );
-        Some((folk + rocks, folk, rocks, way))
-    });
-    let Some((_, folk, rocks, way)) = lacks.min_by_key(|lack| lack.0) else {
+    let lacks = |skill: fn(Skill) -> Skill| {
+        let lacks = WayIn::ALL.into_iter().filter_map(|way| {
+            let asks = seat.asks(way, skill(means.skills[way as usize]))?;
+            let folk = asks.people.saturating_sub(means.people);
+            let rocks = asks.stones.saturating_sub(means.stones);
+            Some((folk + rocks, folk, rocks, way))
+        });
+        lacks.min_by_key(|lack| lack.0)
+    };
+    // A crew that knows more may be all it takes.
+    if let Some((0, _, _, way)) = lacks(Skill::next) {
+        let skill = means.skills[way as usize].next();
+        let said = format!("hard without a {} {} crew", skill.name(), engine(way));
+        return (said, EMBER_LIT);
+    }
+    let Some((_, folk, rocks, way)) = lacks(|skill| skill) else {
         return ("hard, whatever you bring".to_owned(), EMBER_LIT);
     };
     let lack = match (folk, rocks) {
@@ -367,15 +429,17 @@ fn chance(seat: &Scout, (people, stones): (u16, u16)) -> (String, Vec4) {
 
 /// Who marches and what they carry.
 pub(super) fn people(company: Company) -> String {
-    let Company { fit, hurt, stones } = company;
+    let Company {
+        fit, hurt, stones, ..
+    } = company;
     let mut said = format!("{fit} people");
     match hurt {
         [0, 0] => {}
-        [soon, 0] => said += &format!(", {soon} hurt (back after the next castle)"),
-        [0, later] => said += &format!(", {later} hurt (back after two castles)"),
+        [soon, 0] => said += &format!(", {soon} hurt (back after the next)"),
+        [0, later] => said += &format!(", {later} hurt (back after two)"),
         [soon, later] => {
             said += &format!(
-                ", {} hurt ({soon} back after the next castle, {later} after two)",
+                ", {} hurt ({soon} back after the next, {later} after two)",
                 soon + later
             );
         }
@@ -409,7 +473,7 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; each castle you leave sends 2"),
+        0 => format!("{more}; each castle left untaken sends 2"),
         1 => format!("{more}, with those of the castle you left"),
         some => format!("{more}, with those of the {some} castles you left"),
     }

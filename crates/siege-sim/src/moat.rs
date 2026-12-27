@@ -21,6 +21,8 @@ pub const LANE: f32 = 2.2;
 /// many kilograms of stone spare all of it.
 pub const LAYING: f32 = 45.0;
 pub const LAYING_FIRM: f32 = 120.0;
+/// The same where planks are brought.
+pub const PLANKS: f32 = 8.0;
 pub const FULL: f32 = 16_000.0;
 
 /// Which sides of a ward have water before them.

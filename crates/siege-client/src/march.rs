@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use siege_sim::campaign::{RULES, Report, Stage};
-use siege_sim::{Campaign, Difficulty, Siege};
+use siege_sim::{Campaign, Difficulty, Siege, WayIn};
 
 /// See the module.
 pub struct March {
@@ -86,6 +86,15 @@ pub fn kept() -> Kept {
     }
 }
 
+/// A way in, as it is kept.
+fn name(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "wall",
+        WayIn::Gate => "gate",
+        WayIn::Over => "over",
+    }
+}
+
 fn written(campaign: &Campaign) -> String {
     let castles: Vec<Value> = campaign
         .past()
@@ -101,6 +110,9 @@ fn written(campaign: &Campaign) -> String {
                 "stones": report.stones,
                 "early": report.early,
                 "broken": report.broken,
+                "through": report.through.map(name),
+                "learned": report.learned,
+                "fell_of": report.fell_of,
             })
         })
         .collect();
@@ -138,6 +150,16 @@ fn read(text: &str) -> Option<Campaign> {
                 stones: small(&castle["stones"])?,
                 early: castle["early"].as_bool()?,
                 broken: castle["broken"].as_bool()?,
+                through: match &castle["through"] {
+                    Value::Null => None,
+                    way => Some(WayIn::ALL.into_iter().find(|&it| way == name(it))?),
+                },
+                learned: small(&castle["learned"])?,
+                fell_of: {
+                    let fell = castle["fell_of"].as_array()?;
+                    let fell: Option<Vec<u16>> = fell.iter().map(small).collect();
+                    fell?.try_into().ok()?
+                },
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -230,6 +252,8 @@ mod tests {
                 fell: 4,
                 stones: 3,
                 early: true,
+                through: Some(WayIn::Gate),
+                learned: 6,
                 ..Report::default()
             },
             Report {

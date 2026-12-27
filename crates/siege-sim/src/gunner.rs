@@ -211,6 +211,10 @@ pub fn aim_at(siege: &Siege, practice: &Practice, mark: Vector) -> Aim {
     let ahead = crate::math::forward(station.towards);
     let right = crate::math::right(station.towards);
     let mut aim = practice.lay(far, off.1);
+    // Tried out with light stones: a heavier one takes as much more weight.
+    if let crate::Engine::Trebuchet(trebuchet) = siege.engine() {
+        aim[1] *= trebuchet.heavier();
+    }
     aim[0] = libm::atan2f(off.dot(right), off.dot(ahead)).to_degrees();
     aim
 }

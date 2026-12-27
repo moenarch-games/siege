@@ -9,6 +9,7 @@ use crate::TICK;
 use crate::field::{ARM, COUNTERWEIGHT, Event, Field, MOUNT, PieceId, Pose, boulder_radius};
 use crate::hash::Hasher;
 use crate::math::{Vector, compose, facing, forward, pitch};
+use crate::skill::Skill;
 
 /// A trebuchet's build. What the player turns is in its [`Setting`]s.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +46,9 @@ const HEADING: usize = 0;
 const WEIGHT: usize = 1;
 const RELEASE: usize = 2;
 const BACK: usize = 3;
+/// How much heavier everything is that a crew of every skill throws with, from the stone to the windlass:
+/// a heavier stone flies as the light one does.
+const HEAVIER: [f32; 3] = [1.0, 1.5, 2.0];
 
 /// The sling's length (metres).
 const SLING: f32 = 6.0;
@@ -99,6 +103,8 @@ pub struct Trebuchet {
     /// The heading, in radians, that the player's heading of 0° means.
     towards: f32,
     settings: [Setting; 4],
+    /// One of [`HEAVIER`].
+    heavier: f32,
     stage: Stage,
     axle: JointId,
     sling: Option<Sling>,
@@ -114,7 +120,13 @@ pub struct Trebuchet {
 impl Trebuchet {
     /// Builds a loaded trebuchet at `foot`, facing `towards` (radians).
     #[must_use]
-    pub fn new(field: &mut Field, spec: TrebuchetSpec, foot: Vector, towards: f32) -> Self {
+    pub fn new(
+        field: &mut Field,
+        mut spec: TrebuchetSpec,
+        skill: Skill,
+        foot: Vector,
+        towards: f32,
+    ) -> Self {
         let setting = |name, unit, value, [min, max]: [f32; 2], step| Setting {
             name,
             unit,
@@ -123,9 +135,18 @@ impl Trebuchet {
             max,
             step,
         };
+        let heavier = HEAVIER[skill as usize];
+        spec.stone_mass *= heavier;
+        spec.arm_mass *= heavier;
         let settings = [
             setting("Heading", "°", 0.0, [-20.0, 20.0], 0.5),
-            setting("Counterweight", "t", 7.0, [4.0, 12.0], 0.25),
+            setting(
+                "Counterweight",
+                "t",
+                7.0 * heavier,
+                [4.0 * heavier, 12.0 * heavier],
+                0.25 * heavier,
+            ),
             // How far past the beam's line the sling's end lets go: more is later and flatter.
             setting("Release", "°", 30.0, [-40.0, 40.0], 1.0),
             setting("Stand back", "m", 0.0, [-12.0, 20.0], 4.0),
@@ -133,6 +154,7 @@ impl Trebuchet {
         let axle = build(field, &spec, foot, towards, &settings);
         let mut engine = Self {
             spec,
+            heavier,
             foot,
             towards,
             settings,
@@ -251,19 +273,26 @@ impl Trebuchet {
         self.stone()
     }
 
+    /// How much heavier its stone is than a green crew's, and its weight for the same flight.
+    #[must_use]
+    pub fn heavier(&self) -> f32 {
+        self.heavier
+    }
+
     /// The windlass turns as fast as there are hands at it and the weight lets them.
     fn wind(&mut self, field: &mut Field, hands: f32) {
         if self.winding.to_bits() == hands.to_bits() {
             return;
         }
         self.winding = hands;
-        let rate = WINDING_RATE * WINDING_WEIGHT / self.settings[WEIGHT].value * hands;
+        let rate =
+            WINDING_RATE * WINDING_WEIGHT * self.heavier / self.settings[WEIGHT].value * hands;
         field.drive_hinge(
             self.axle,
             Motor::Position {
                 angle: cocked(&self.spec),
                 max_rate: rate.max(1e-3),
-                max_torque: WINDING_TORQUE,
+                max_torque: WINDING_TORQUE * self.heavier,
             },
         );
     }
@@ -339,7 +368,7 @@ impl Trebuchet {
             self.axle,
             Motor::Velocity {
                 rate: 0.0,
-                max_torque: FRICTION,
+                max_torque: FRICTION * self.heavier,
             },
         );
         self.stage = Stage::Swinging(0);
@@ -470,7 +499,7 @@ fn build(
     spec: &TrebuchetSpec,
     foot: Vector,
     towards: f32,
-    settings: &[Setting; 4],
+    settings: &[Setting],
 ) -> JointId {
     let facing = facing(towards + settings[HEADING].value.to_radians());
     let hinge = foot + Vector(0.0, spec.axle, 0.0);

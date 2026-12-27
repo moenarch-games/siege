@@ -446,7 +446,7 @@ impl Crowd {
                 }
                 Engine::Ram(ram) => {
                     #[allow(clippy::cast_possible_truncation)]
-                    let steps = (ram.hides() / 0.4).round() as i32;
+                    let steps = (ram.hangings() / 0.4).round() as i32;
                     if steps > 0
                         && let Some(frame) = motion.place(RAM_FRAME, share)
                     {

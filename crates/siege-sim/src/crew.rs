@@ -241,6 +241,15 @@ fn wants(engine: &Engine) -> bool {
     )
 }
 
+/// In which order those who know so many engines are called to one of them.
+fn at_hand(knows: u8, engine: usize) -> u8 {
+    match knows {
+        _ if knows & 1 << engine != 0 => 0,
+        0 => 1,
+        _ => 2,
+    }
+}
+
 impl Band {
     fn is_able(member: &Member, people: &People) -> bool {
         people.get(member.who).health != Health::Down
@@ -256,9 +265,22 @@ impl Band {
 }
 
 impl Besiegers {
-    /// `company` people: as many as work it at the first engine that wants them, the others in camp.
-    pub(crate) fn new(people: &mut People, engines: &[Engine], company: u16) -> Self {
+    /// `company` people, of whom so many know each engine: as many as work it at the first engine that
+    /// wants them, the others in camp.
+    pub(crate) fn new(
+        people: &mut People,
+        engines: &[Engine],
+        company: u16,
+        crews: [u16; 3],
+    ) -> Self {
         let mut left = usize::from(company);
+        // Nobody knows two engines as long as there are enough of them.
+        let mut knows = vec![0u8; left];
+        let known = (0..crews.len()).flat_map(|engine| (0..crews[engine]).map(move |_| engine));
+        for (index, engine) in known.enumerate().take(knows.len() * crews.len()) {
+            let who = index % knows.len();
+            knows[who] |= 1 << engine;
+        }
         let mut bands = Vec::new();
         for (number, engine) in engines.iter().enumerate() {
             let (whole, least) = sizes(engine);
@@ -267,6 +289,7 @@ impl Besiegers {
                 for (slot, (at, facing, doing)) in members.iter_mut().zip(places(engine)).take(left)
                 {
                     let who = people.add(Side::Besiegers, Trade::Crew, at, facing);
+                    people.get_mut(who).worked = 1 << number;
                     people.begin(who, doing, 0);
                     *slot = Some(Member {
                         who,
@@ -275,6 +298,7 @@ impl Besiegers {
                     });
                 }
                 left -= left.min(whole);
+                knows.sort_by_key(|&knows| at_hand(knows, number));
             }
             bands.push(Band {
                 engine: number,
@@ -293,6 +317,12 @@ impl Besiegers {
                 bound: 0,
             })
             .collect();
+        let ours = (0..people.all().len())
+            .filter(|&who| people.get(who).side == Side::Besiegers)
+            .collect::<Vec<_>>();
+        for (who, knows) in ours.into_iter().zip(knows) {
+            people.get_mut(who).knows = knows;
+        }
         Self { bands, camp }
     }
 
@@ -438,14 +468,18 @@ impl Besiegers {
             if taken {
                 continue;
             }
-            let fit = |one: &Resting| people.get(one.who).health == Health::Fit;
-            let Some(next) = self.camp.iter().position(fit) else {
+            // Those who know the engine first, and those who know another last.
+            let camp = self.camp.iter().enumerate();
+            let fit = camp.filter(|(_, one)| people.get(one.who).health == Health::Fit);
+            let next = fit.min_by_key(|(_, one)| at_hand(people.get(one.who).knows, number));
+            let Some((next, _)) = next else {
                 return;
             };
             let who = self.camp.remove(next).who;
             // All camps are out of sight of the walls: which one they come from is not seen.
             let person = people.get_mut(who);
             (person.at, person.trade) = (at + gathered(rank), trade(index, band.party));
+            person.worked |= 1 << number;
             band.members[index] = Some(Member {
                 who,
                 at_work: false,
