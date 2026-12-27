@@ -776,13 +776,9 @@ impl Hud {
                 ("Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {
-                let bars = if g.portcullis {
-                    "portcullis and doors"
-                } else {
-                    "doors"
-                };
+                let bars = if g.portcullis { "portcullis" } else { "doors" };
                 let said = format!(
-                    "{}{bars}: about {:.0} blows, {} bows",
+                    "{}{bars}: {:.0} blows, {} bows",
                     way(g.water, g.steepest),
                     g.blows,
                     g.bows
