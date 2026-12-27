@@ -19,6 +19,9 @@ pub const RAKES: f32 = 26.0;
 const BLOW: f32 = 6_000.0;
 /// Where a ram's crew is shot at for longest (metres before the gate).
 const BEFORE_THE_GATE: f32 = 6.0;
+/// What a bow over the gate counts for (seconds of work). The people it hits are most of what a gate
+/// costs: four to six of twenty even at weak doors, as many as going over a wall that looks fair.
+const BOW: f32 = 6.0;
 /// Stones it takes more for every timber beyond an ordinary garrison's, which bars the breach again.
 const BARRED: f32 = 0.75;
 /// So many people are enough for each engine, with some to take the places of those who fall.
@@ -231,7 +234,7 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
     let at = gate.frame.origin + turn(gate.frame.yaw).rotate(Vector::Z * BEFORE_THE_GATE);
     let bows = siege.garrison().archers_on(siege.people(), at);
     #[allow(clippy::cast_precision_loss)]
-    let shot_at = 2.2 * bows as f32;
+    let shot_at = BOW * bows as f32;
     let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest + shot_at;
     Some(ThroughTheGate {
         water,
