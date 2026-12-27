@@ -36,9 +36,15 @@ after: five castles, one company, and nothing is done over.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
   fields, and an archer and a man-at-arms of it go to the last one. That can be the price of letting the hurt come back first.
-- **The last castle is the seat**, the hardest and held by more people. The map shows from the first day what it is
-  strong and weak in, so bring what it asks for. The march is won if it falls, and over if it holds or fewer
-  than three people are left.
+- **The last castle is the seat**, the hardest that a whole company can still take, and held by more people. The
+  march is won if it falls, and over if it holds or fewer than three people are left.
+
+The seat is what you march towards, so the map tells from the first day what it asks: how many people and stones
+make each way in a fair one, and how it looks to the company as it is, with the hurt who will be well by then. Under
+each castle ahead the map names the way in that serves the seat best, what that usually costs, and whom and what you
+would then bring. That is not always the easiest way: a gate costs many people, a wall hardly anybody, but stones, and a
+siege that fails costs half the company. When you stand before the seat, *fair* means that a company of that size, led
+sensibly, takes it more often than not; *hard* means that it mostly does not.
 
 A march is kept between visits, in the browser or in a file (`~/.local/share/siege/campaign.json`, or where
 `SIEGE_CAMPAIGN` says). A siege you leave in the middle begins again with its morning. `?campaign=5&difficulty=hard`
@@ -70,7 +76,7 @@ easier in the third, and before you spend anything the panel says what a scout h
 
 | Way in | What makes it hard | What helps |
 | --- | --- | --- |
-| **through a wall**, with stones | thick walls of limestone or granite: a breach may take more stones than you have | aim at one place; stones that fall into the water fill it |
+| **through a wall**, with stones | thick walls of limestone or granite: a breach takes more stones than you have | throw at the middle of a stretch, away from the towers, then at the highest thing that still bars the gap |
 | **through the gate**, with the ram | a portcullis before heavier doors, often water before both; every bow that reaches the way there | a way laid over the water, archers taken off the wall first |
 | **over a wall**, with the siege tower | water before every wall, or a hill that falls away right under them; an engine on a tower near it | the side that is dry and level; stones on whoever waits there |
 

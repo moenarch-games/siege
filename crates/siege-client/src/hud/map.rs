@@ -2,17 +2,17 @@
 //! ahead as the scout sees them with what taking them gives, and the seat at the end of the road. And
 //! what the panels of a siege say of the march it is part of.
 
-use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side};
+use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side, judged};
 use crate::march::March;
 use render_engine::glam::{Vec2, Vec4};
-use siege_sim::Difficulty;
 use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, Stage};
+use siege_sim::{Difficulty, Ease, Scout, WayIn};
 
 /// The room the scout's three ways take.
 const WAYS: f32 = 72.0;
-const CARD: f32 = WAYS + 112.0;
-const SEAT: f32 = WAYS + 56.0;
-const HEAD: f32 = 188.0;
+const CARD: f32 = WAYS + 140.0;
+const SEAT: f32 = WAYS + 84.0;
+const HEAD: f32 = 180.0;
 /// As wide as a card has to be for what the scout says.
 const NARROWEST: f32 = 440.0;
 
@@ -116,9 +116,10 @@ impl Hud {
             _ if matches!(campaign.stage(), Stage::Won | Stage::Lost) => verdict(march),
             Some(account) => told(account),
             None => (
-                "One company, five castles. Whoever is lost stays lost, and stones that are thrown are gone."
+                "One company, five castles. Who is lost stays lost; so are stones thrown."
                     .to_owned(),
-                "Between castles you choose the next. The last one, the seat, is the hardest.".to_owned(),
+                "Between castles you choose the next. The last one, the seat, is the hardest."
+                    .to_owned(),
             ),
         };
         self.text(&first, line(92.0), 14.0, INK, Side::Left);
@@ -130,8 +131,7 @@ impl Hud {
         if let Some(note) = march.note {
             self.text(note, line(166.0), 13.0, EMBER_LIT, Side::Left);
         } else {
-            let hurt = "Of those who fall two in three live if you take the castle or leave it with half of \
-                        the day left, later one in three; if you are beaten, none.";
+            let hurt = "Of the fallen two in three live, after half the day one in three; if beaten, none.";
             self.text(hurt, line(166.0), 12.0, FADED, Side::Left);
         }
     }
@@ -156,6 +156,33 @@ impl Hud {
         };
         let line = at.y + (32.0 + WAYS + 18.0) * s;
         self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
+        // What it comes to at the end of the road.
+        let (first, (second, color)) = match &halt.then {
+            Some(then) => {
+                let costs = halt.scout.costs(then.way);
+                let way = through(then.way);
+                let best = if halt.scout.ease() == Some(Ease::Hard) {
+                    format!("Hard to take, best {way}")
+                } else {
+                    let (folk, rocks) = (costs.people, costs.stones);
+                    format!("Best {way}: usually {folk} fall, {rocks} stones go")
+                };
+                let (people, stones) = (then.people, then.stones);
+                let (said, color) = chance(&then.seat, (people, stones));
+                let said = format!("Then the seat, {people} people, {stones} stones: {said}");
+                (best, (said, color))
+            }
+            None => {
+                let have = (
+                    march.campaign.company().fit,
+                    march.campaign.company().stones,
+                );
+                (asked(&halt.scout), chance(&halt.scout, have))
+            }
+        };
+        let line = Vec2::new(left, line + 19.0 * s);
+        self.text(&first, line, 13.0, FADED, Side::Left);
+        self.text(&second, line + Vec2::Y * 17.0 * s, 13.0, color, Side::Left);
         let button = Vec2::new(size.x - 28.0 * s, 34.0 * s);
         let place = Vec2::new(left, at.y + size.y - button.y - 10.0 * s);
         let label = if march.campaign.ahead().len() > 1 {
@@ -176,7 +203,14 @@ impl Hud {
         self.text(&title, name, 16.0, INK, Side::Left);
         self.scout(&seat.scout, at + Vec2::Y * 28.0 * s, width);
         let line = at + Vec2::new(14.0, 28.0 + WAYS + 12.0) * s;
-        self.text(&garrison(march), line, 13.0, FADED, Side::Left);
+        let company = march.campaign.company();
+        let people = march.campaign.people_for_the_seat();
+        let (said, color) = chance(&seat.scout, (people, company.stones));
+        let said = format!("Now ({people} people, {} stones): {said}", company.stones);
+        self.text(&asked(&seat.scout), line, 13.0, INK, Side::Left);
+        self.text(&said, line + Vec2::Y * 18.0 * s, 13.0, color, Side::Left);
+        let line = line + Vec2::Y * 35.0 * s;
+        self.text(&garrison(march), line, 12.0, FADED, Side::Left);
     }
 
     /// Another march or another difficulty; nothing is given up before one sets out.
@@ -269,6 +303,68 @@ impl Hud {
     }
 }
 
+/// The ways in by what they are called in a sentence.
+fn through(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "through a wall",
+        WayIn::Gate => "through the gate",
+        WayIn::Over => "over a wall",
+    }
+}
+
+/// What makes each way into the seat fair.
+fn asked(seat: &Scout) -> String {
+    let ways = WayIn::ALL.into_iter().filter_map(|way| {
+        let asks = seat.asks(way)?;
+        Some((asks.people, asks.stones, way))
+    });
+    let mut said = String::new();
+    for (index, (people, stones, way)) in ways.enumerate() {
+        let way = match way {
+            WayIn::Wall => "wall",
+            WayIn::Gate => "gate",
+            WayIn::Over => "tower",
+        };
+        said += &if index == 0 {
+            format!("Fair from {people} people, {stones} stones ({way})")
+        } else {
+            format!("; {people}, {stones} ({way})")
+        };
+    }
+    if said.is_empty() {
+        return "No company makes this fair.".to_owned();
+    }
+    said
+}
+
+/// How the seat looks to so many people with so many stones, and what they lack.
+fn chance(seat: &Scout, (people, stones): (u16, u16)) -> (String, Vec4) {
+    if let Some(way) = seat.easiest()
+        && let Some(ease) = seat.ease()
+        && ease != Ease::Hard
+    {
+        let (word, _) = judged(ease);
+        return (format!("{word} {}", through(way)), GOLD);
+    }
+    let lacks = WayIn::ALL.into_iter().filter_map(|way| {
+        let asks = seat.asks(way)?;
+        let (folk, rocks) = (
+            asks.people.saturating_sub(people),
+            asks.stones.saturating_sub(stones),
+        );
+        Some((folk + rocks, folk, rocks, way))
+    });
+    let Some((_, folk, rocks, way)) = lacks.min_by_key(|lack| lack.0) else {
+        return ("hard, whatever you bring".to_owned(), EMBER_LIT);
+    };
+    let lack = match (folk, rocks) {
+        (folk, 0) => format!("{folk} people"),
+        (0, rocks) => format!("{rocks} stones"),
+        (folk, rocks) => format!("{folk} people, {rocks} stones"),
+    };
+    (format!("hard, {lack} short {}", through(way)), EMBER_LIT)
+}
+
 /// Who marches and what they carry.
 pub(super) fn people(company: Company) -> String {
     let Company { fit, hurt, stones } = company;
@@ -313,9 +409,9 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; every castle left untaken sends it 2 people"),
-        1 => format!("{more}, with those of the castle you left untaken"),
-        some => format!("{more}, with those of the {some} castles you left untaken"),
+        0 => format!("{more}; each castle you leave sends 2"),
+        1 => format!("{more}, with those of the castle you left"),
+        some => format!("{more}, with those of the {some} castles you left"),
     }
 }
 
