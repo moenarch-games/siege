@@ -3,6 +3,8 @@
 use crate::TICK;
 use crate::breach::{Breach, Reading};
 use crate::crew::{self, Besiegers, RAM_COVER, TOWER_COVER};
+use crate::engine::ram::RamSpec;
+use crate::engine::tower::TowerSpec;
 use crate::engine::{Engine, EngineState, Loss, Ram, Shift, Tower, Trebuchet};
 use crate::field::{Event, Field, PieceId, RAM_BEAM, Role};
 use crate::garrison::works::{self, Mending};
@@ -17,7 +19,8 @@ use crate::mound::Mound;
 use crate::parts::Part;
 use crate::people::{People, Side};
 use crate::scenario::{EngineSpec, Scenario};
-use crate::scout::Scout;
+use crate::scout::{Scout, WayIn};
+use crate::skill::Skill;
 use crate::storm::Storm;
 use crate::stretch::{PARAPET_HEIGHT, Prospect};
 use crate::structure::{Block, Frame, PassageKind, Place};
@@ -231,17 +234,36 @@ impl Siege {
                 EngineSpec::Trebuchet(spec) => Engine::Trebuchet(Trebuchet::new(
                     &mut field,
                     *spec,
+                    scenario.skills[0],
                     station.foot,
                     station.towards,
                 )),
-                EngineSpec::Ram(spec) => Engine::Ram(Ram::new(&mut field, spec.clone())),
-                EngineSpec::Tower(spec) => Engine::Tower(Tower::new(&mut field, spec.clone())),
+                EngineSpec::Ram(spec) => {
+                    let skill = scenario.skills[1];
+                    Engine::Ram(Ram::new(
+                        &mut field,
+                        RamSpec {
+                            skill,
+                            ..spec.clone()
+                        },
+                    ))
+                }
+                EngineSpec::Tower(spec) => {
+                    let skill = scenario.skills[2];
+                    Engine::Tower(Tower::new(
+                        &mut field,
+                        TowerSpec {
+                            skill,
+                            ..spec.clone()
+                        },
+                    ))
+                }
             })
             .collect();
         let breaches = Reading::of(&field, &structure.passages).breaches();
         let mut people = People::default();
         let garrison = Garrison::new(&mut people, structure, &blocks, scenario.garrison);
-        let besiegers = Besiegers::new(&mut people, &engines, scenario.company);
+        let besiegers = Besiegers::new(&mut people, &engines, scenario.company, scenario.crews);
         let mut this = Self {
             stones: scenario.stones.saturating_sub(1),
             scenario,
@@ -381,7 +403,11 @@ impl Siege {
 
     /// Seconds a full band of an engine needs for a whole way across: a tower's has to be firmer.
     fn laying(&self, engine: usize) -> f32 {
+        let [_, ram, tower] = self.scenario.skills;
         match self.engines[engine] {
+            // They bring planks.
+            Engine::Ram(_) if ram == Skill::Veteran => moat::PLANKS,
+            Engine::Tower(_) if tower == Skill::Veteran => moat::PLANKS,
             Engine::Tower(_) => moat::LAYING_FIRM,
             Engine::Trebuchet(_) | Engine::Ram(_) => moat::LAYING,
         }
@@ -468,6 +494,31 @@ impl Siege {
     #[must_use]
     pub fn stones(&self) -> u16 {
         self.stones + u16::from(self.engine().loaded().is_some())
+    }
+
+    /// The way in by which it was won.
+    #[must_use]
+    pub fn won_through(&self) -> Option<WayIn> {
+        let Outcome::Won(by) = self.outcome else {
+            return None;
+        };
+        // A gate that stones have opened is the trebuchet's.
+        let rammed = !self.blows.is_empty();
+        let open = |kind: PassageKind| {
+            let passages = &self.scenario.structure.passages;
+            let mut open = self.breaches.iter().filter(|breach| breach.is_open());
+            open.any(|breach| {
+                (passages[breach.passage].kind == PassageKind::Gate) == (kind == PassageKind::Gate)
+            })
+        };
+        Some(match by {
+            WonBy::Wall => WayIn::Over,
+            WonBy::Standard => WayIn::Wall,
+            _ if open(PassageKind::Wall) => WayIn::Wall,
+            _ if rammed => WayIn::Gate,
+            WonBy::Surrender if self.storm.over().next().is_some() => WayIn::Over,
+            _ => WayIn::Wall,
+        })
     }
 
     /// The shots so far, oldest first.

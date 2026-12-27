@@ -2,7 +2,10 @@
 //! next. `cargo run --release -p siege-sim --example campaign` has the gunner play whole ones.
 
 use siege_sim::campaign::{Company, FEWEST, Gives, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage};
-use siege_sim::{Campaign, Castle, Command, Difficulty, Ease, EngineState, Outcome, Siege, WayIn};
+use siege_sim::{
+    Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege, Skill,
+    Skills, WayIn,
+};
 
 /// Taken in the morning with whole walls, nobody lost.
 const CLEAN: Report = Report {
@@ -13,6 +16,9 @@ const CLEAN: Report = Report {
     stones: 4,
     early: true,
     broken: false,
+    through: None,
+    learned: 0,
+    fell_of: [0; 3],
 };
 
 /// Marches on to one of the castles ahead and has the siege of it go so.
@@ -162,19 +168,45 @@ fn the_hurt_come_back_and_an_abbey_heals_at_once() {
     assert!(march.company().fit <= MOST_PEOPLE && march.company().stones <= MOST_STONES);
 }
 
+/// So many people and stones, with one crew that has taken a castle.
+fn with_a_crew(people: u16, stones: u16, way: WayIn) -> Means {
+    let mut skills = Skills::default();
+    skills[way as usize] = Skill::Seasoned;
+    Means {
+        people,
+        stones,
+        skills,
+    }
+}
+
 #[test]
-fn the_seat_can_be_taken_by_a_company_that_lost_little() {
+fn the_seat_can_be_taken_by_a_company_that_lost_little_and_learned() {
+    // On the first day it looks hard: that is what the crews are for.
+    let mut asked = (0, 0);
     for seed in 0..24u32 {
         let march = Campaign::new(seed, Difficulty::ALL[seed as usize % 3]);
         let seat = &march.seat().scout;
-        let whole = seat.with(10, 22);
-        assert_ne!(whole.ease(), Some(Ease::Hard), "{seed}: {seat:?}");
+        let is_fair = |means| seat.with(means).ease().is_some_and(|it| it != Ease::Hard);
+        let learned = WayIn::ALL.map(|way| is_fair(with_a_crew(22, 10, way)));
+        assert!(learned.contains(&true), "{seed}: {seat:?}");
+        // Easy asks for nothing.
+        if march.difficulty() != Difficulty::Easy {
+            asked.0 += u32::from(seat.ease().is_none_or(|it| it == Ease::Hard));
+            asked.1 += 1;
+        }
         // What it asks for is what makes it fair, and no less is enough.
         for way in WayIn::ALL {
-            let Some(asks) = seat.asks(way) else {
+            let Some(asks) = seat.asks(way, Skill::Green) else {
                 continue;
             };
-            let takes = |people, stones| seat.with(stones, people).takes(way).unwrap();
+            let takes = |people, stones| {
+                let means = Means {
+                    people,
+                    stones,
+                    ..Means::default()
+                };
+                seat.with(means).takes(way).unwrap()
+            };
             let fair = takes(asks.people, asks.stones);
             assert!(fair <= 0.95, "{seed}, {way:?}: {asks:?} make it {fair}");
             assert!(
@@ -187,6 +219,7 @@ fn the_seat_can_be_taken_by_a_company_that_lost_little() {
             );
         }
     }
+    assert!(4 * asked.0 >= 3 * asked.1, "only {asked:?} ask for a crew");
 }
 
 #[test]
@@ -198,22 +231,71 @@ fn the_map_tells_what_a_castle_means_for_the_seat() {
             let halt = &march.ahead()[castle];
             let then = halt.then.expect("a castle on the way");
             let costs = halt.scout.costs(then.way);
-            // Taken for just what it usually costs.
+            let Company { fit, crews, .. } = march.company();
+            // Taken for just what it usually costs, and those who fall are of the band that did it.
+            let engine = then.way as usize;
+            let band = [6, 8, 16][engine].min(fit);
+            let mut fell_of = [0; 3];
+            fell_of[engine] = (costs.people * crews[engine].fit).div_ceil(band);
             let report = Report {
                 castle,
                 fell: costs.people,
                 stones: march.company().stones.saturating_sub(costs.stones),
                 early: !costs.late,
                 broken: then.way == WayIn::Wall,
+                through: Some(then.way),
+                learned: band - costs.people.min(band),
+                fell_of,
                 ..CLEAN
             };
             on(&mut march, report);
-            assert_eq!(march.people_for_the_seat(), then.people, "{seed}, {leg}");
-            assert_eq!(march.company().stones, then.stones, "{seed}, {leg}");
+            assert_eq!(march.for_the_seat(), then.means, "{seed}, {leg}");
             assert_eq!(march.seat().scout, then.seat, "{seed}, {leg}");
         }
         assert_eq!(march.ahead()[0].then, None);
     }
+}
+
+#[test]
+fn a_crew_learns_by_taking_a_castle_and_what_it_knows_goes_with_its_people() {
+    let mut march = Campaign::new(3, Difficulty::Normal);
+    let gate = Report {
+        through: Some(WayIn::Gate),
+        learned: 7,
+        ..CLEAN
+    };
+    let ram = |march: &Campaign| march.company().skills()[WayIn::Gate as usize];
+    assert_eq!(ram(&march), Skill::Green);
+    on(&mut march, gate);
+    assert_eq!(ram(&march), Skill::Seasoned);
+    let scenario = march.scenario(0).unwrap();
+    assert_eq!(scenario.skills, march.company().skills());
+    assert_eq!(scenario.crews, [0, 7, 0]);
+    // Two steps, no more.
+    let mut twice = march.clone();
+    on(&mut twice, gate);
+    assert_eq!(ram(&twice), Skill::Veteran);
+    on(&mut twice, gate);
+    assert_eq!(ram(&twice), Skill::Veteran);
+    // Four of the seven fall: three cannot show the others, until those who live are back.
+    let some_fell = Report {
+        fell: 4,
+        fell_of: [0, 4, 0],
+        ..CLEAN
+    };
+    let mut hurt = march.clone();
+    on(&mut hurt, some_fell);
+    assert_eq!(hurt.company().crews[1].fit, 3);
+    assert_eq!(ram(&hurt), Skill::Green);
+    on(&mut hurt, CLEAN);
+    assert_eq!(ram(&hurt), Skill::Seasoned);
+    // Beaten, nobody comes back, and it is forgotten.
+    let beaten = Report {
+        taken: false,
+        ..some_fell
+    };
+    on(&mut march, beaten);
+    assert_eq!(march.company().crews[1], Crew::default());
 }
 
 #[test]

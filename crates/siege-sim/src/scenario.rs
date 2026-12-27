@@ -5,6 +5,7 @@ use crate::castle::{Castle, Difficulty, Station};
 use crate::engine::{RamSpec, Route, TowerSpec, TrebuchetSpec};
 use crate::garrison::GarrisonSpec;
 use crate::math::Vector;
+use crate::skill::{Skill, Skills};
 use crate::stretch::stretches;
 use crate::structure::Blueprint;
 
@@ -36,6 +37,10 @@ pub struct Scenario {
     pub stones: u16,
     /// How many besiegers there are, for all engines together.
     pub company: u16,
+    /// How well the crews of the engines know them, by the way in they are for.
+    pub skills: Skills,
+    /// How many of the company know each of them.
+    pub crews: [u16; 3],
     /// How long the day lasts (seconds); a siege that is not over by then is lost. None if it does
     /// not matter.
     pub daylight: Option<u16>,
@@ -56,10 +61,14 @@ impl Scenario {
                     camp: CAMP,
                     mound: castle.structure.mound.clone(),
                 },
+                skill: Skill::Green,
             })
         });
         let stretches = stretches(&castle.structure);
-        let tower = (!stretches.is_empty()).then_some(EngineSpec::Tower(TowerSpec { stretches }));
+        let tower = (!stretches.is_empty()).then_some(EngineSpec::Tower(TowerSpec {
+            stretches,
+            skill: Skill::Green,
+        }));
         let trebuchet = EngineSpec::Trebuchet(TrebuchetSpec::default());
         Self {
             name: castle.name,
@@ -71,6 +80,8 @@ impl Scenario {
             stations: castle.stations,
             stones: castle.stones,
             company: castle.company,
+            skills: Skills::default(),
+            crews: [0; 3],
             daylight: Some(castle.daylight),
             garrison: castle.garrison,
         }
@@ -94,6 +105,8 @@ impl Scenario {
             }],
             stones: 8,
             company: 6,
+            skills: Skills::default(),
+            crews: [0; 3],
             daylight: None,
             garrison: GarrisonSpec::NONE,
         }

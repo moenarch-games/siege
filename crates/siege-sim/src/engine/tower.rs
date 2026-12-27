@@ -18,6 +18,7 @@ use crate::hash::{Hasher, unit};
 use crate::material::Material;
 use crate::math::{Vector, compose, pitch, turn, undone};
 use crate::moat::MARGIN;
+use crate::skill::Skill;
 use crate::stretch::{FACE, Lands, PARAPET, PARAPET_HEIGHT, Prospect, Stance, Stretch};
 
 /// A tower's build. What the player turns is in its [`Setting`]s.
@@ -25,6 +26,8 @@ use crate::stretch::{FACE, Lands, PARAPET, PARAPET_HEIGHT, Prospect, Stance, Str
 pub struct TowerSpec {
     /// Where it may go.
     pub stretches: Vec<Stretch>,
+    /// How well its crew knows it.
+    pub skill: Skill,
 }
 
 pub const STRETCH: usize = 0;
@@ -58,6 +61,8 @@ pub const PUSHERS: f32 = 8.0;
 const WHEEL_MASS: f32 = 180.0;
 const CHASSIS: f32 = 1500.0;
 const METRE: f32 = 330.0;
+/// How much longer the bridge of a tower is whose crew knows slopes: there it leans back from the wall.
+const LONGER: f32 = 1.0;
 const FLOOR: f32 = 220.0;
 const BRIDGE_MASS: f32 = 320.0;
 const HIDE: f32 = 320.0;
@@ -332,6 +337,16 @@ impl Tower {
         BASE + (self.height() - BASE) * floor as f32 / STOREYS as f32
     }
 
+    /// Half the extents of its bridge: a crew that knows slopes builds a longer one.
+    #[must_use]
+    pub fn plank(&self) -> Vector {
+        let longer = match self.spec.skill {
+            Skill::Green => 0.0,
+            _ => LONGER,
+        };
+        PLANK + Vector(0.0, 0.0, longer / 2.0)
+    }
+
     /// Which storey a height over the foot is in.
     fn storey(&self, up: f32) -> usize {
         let share = (up - BASE) / (self.height() - BASE) * 3.0;
@@ -383,9 +398,10 @@ impl Tower {
             put(centre, half);
         }
         if !matches!(self.stage, Stage::Letting { .. } | Stage::Down) {
+            let plank = self.plank();
             put(
-                Vector(0.0, self.height() + PLANK.2, HINGE),
-                Vector(PLANK.0, PLANK.2, PLANK.1),
+                Vector(0.0, self.height() + plank.2, HINGE),
+                Vector(plank.0, plank.2, plank.1),
             );
         }
         // Hides hang down over those who push, lower with every layer.
@@ -463,9 +479,10 @@ impl Tower {
             all.push(CompoundChild::new(Shape::Box(half), centre, mass));
         }
         if raised {
+            let plank = self.plank();
             all.push(CompoundChild::new(
-                Shape::Box(Vector(PLANK.0, PLANK.2, PLANK.1)),
-                Vector(0.0, self.height() + PLANK.2, HINGE),
+                Shape::Box(Vector(plank.0, plank.2, plank.1)),
+                Vector(0.0, self.height() + plank.2, HINGE),
                 BRIDGE_MASS,
             ));
         }
@@ -500,7 +517,7 @@ impl Tower {
         let edge = if hinge > top { PARAPET[1] } else { PARAPET[0] };
         let way = libm::atan2f(top - hinge, out - edge);
         let (rise, reach) = libm::sincosf(way);
-        let reaches = 2.0 * PLANK.2 * reach > out - PARAPET[1] + 0.1;
+        let reaches = 2.0 * self.plank().2 * reach > out - PARAPET[1] + 0.1;
         let lands = if !walk {
             Lands::NoWalk
         } else if rise > RISES {
@@ -554,6 +571,14 @@ impl Tower {
         tried
     }
 
+    /// The same tower with a crew of another skill, to ask it for its [`Self::prospect`].
+    #[must_use]
+    pub(crate) fn known(&self, skill: Skill) -> Self {
+        let mut tower = self.clone();
+        tower.spec.skill = skill;
+        tower
+    }
+
     /// Stands it in its camp, asleep.
     fn pitch_camp(&mut self, field: &mut Field) {
         let route = self.stretch().route.clone();
@@ -600,7 +625,7 @@ impl Tower {
                     &self.timbers(false),
                     self.pose,
                     hinge,
-                    PLANK,
+                    self.plank(),
                     BRIDGE_MASS,
                 ));
                 field.report(Event::Loosed { at: hinge });

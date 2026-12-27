@@ -283,20 +283,21 @@ What works today is described in the [README](../../README.md).
   and 1.6. What it still gets wrong are walls of the seat: called inviting or fair, with a full company, and
   lost at dusk. Recommended to keep, and to look at the seat's walls when a march has been played by hand.
 - **Q50.i26** What should a siege leave behind for the next one (Q6, Q45.i24)? Asked that, the owner answered
-  "pick something cool" (2026-12-27): the choice is delegated, not made. Interim until something is picked: what
-  Q45.i24 describes, the dead, the hurt and the stones.
-- **Q51.i26** What makes the seat something to march towards (Q44.i24, D9.i26)? Interim: it is the hardest of six
-  castles that a whole company (22 people, 10 stones) can still take fairly, no longer simply the hardest, and the
+  "pick something cool" (2026-12-27): the choice is delegated, not made. Interim: what
+  Q45.i24 describes, the dead, the hurt and the stones, and crews that have learned (Q54.i27).
+- **Q51.i26** What makes the seat something to march towards (Q44.i24, D9.i26)? Interim (Q55.i27 has replaced which castle
+  it is): it is the hardest of six castles that a whole company (22 people, 10 stones) can still take fairly, no longer simply the hardest, and the
   seed decides which way in it is weakest in, so that some seats ask for stones and others for people. The map says
   what makes each way fair and how it looks to the company as it is. On marches 3501 to 3532 the seat fell to 40 of 60
   companies on Normal for which it looked fair or inviting at its gates, and to 16 of 68 for which it looked hard; on Hard
-  (3501 to 3516) 16 of 19 and 6 of 44. So a lost march can mostly be foreseen. Fewer are won than before, though: following
-  the scout, always the easiest and always the hardest castle won 11, 12 and 17 of 32 on Normal instead of 17, 19 and 20.
+  34 of 39 and 22 of 88. So a lost march can mostly be foreseen. Fewer are won than before, though: following
+  the scout, always the easiest and always the hardest castle won 11, 12 and 17 of 32 on Normal instead of 17, 19 and 20
+  (on Hard 9, 15 and 16 instead of 14, 13 and 16).
   Recommended to keep the honest seat and to give the company something that helps it there (Q50.i26), not to soften it.
 - **Q52.i26** What does the map tell of a castle on the way (Q46.i24)? Interim: beside what taking it gives, the way in
   that serves the seat best, what that usually costs, and how the seat would look to whoever is left. This may
-  be another way than the easiest. Who chooses by it won 16 of the 32 marches on Normal and 7 of 16 on Hard: more than who
-  follows the scout from castle to castle (11 and 3), no more than who always takes the hardest castle (17 and 7). Thrown for
+  be another way than the easiest. Who chooses by it won 16 of the 32 marches on Normal and 16 of 32 on Hard: more than who
+  follows the scout from castle to castle (11 and 9), no more than who always takes the hardest castle (17 and 16). Thrown for
   instead of played, 300 marches each, it was 212 against 169 and 193 on Normal and 163 against 138 and 112 on Hard. So planning
   is worth something, but little. Recommended to keep it, and to make the choice weigh more by what a siege leaves (Q50.i26).
 - **Q53.i26** What do the scout's words mean (Q41.i23, Q49.i24)? Interim: so many people and so many stones make a way
@@ -305,4 +306,32 @@ What works today is described in the [README](../../README.md).
   and 37 of 61. The word was wrong because the scout counted water and a portcullis for too much, called slopes fair where no
   tower gets its bridge to the wall, and thick granite cheaper than it is; and because the scripted gunner threw at the end of a
   wall that leans on a tower and wasted stones on engines. The length of the day (Q38) had little to do with it. Recommended to
-  keep the words tied to played sieges like this, and to measure again after every change to garrison or engines.
+  keep the words tied to played sieges like this, and to measure again after every change to garrison or engines. Done with
+  Q54.i27: a green ram asks for at least 16 people (from smaller companies it took a third of the gates that looked fair), and
+  from the tenth man-at-arms on a tower asks for many more (it took 9 of 27 such seats, 43 of 55 with fewer).
+- **Q54.i27** Which thing is it that a siege leaves (Q50.i26)? Picked for the owner, not by them: a company that has learned.
+  Interim: the crew whose engine brought the company in is seasoned at it from the next castle on, and veteran after a
+  second one; there is no third step. Each step is a thing one can see, not a share: a trebuchet that throws 450 and then
+  600 kg; screens around the ram, then planks over the water; a tower's bridge that reaches the wall from a slope, then
+  planks. What a crew knows is in its people: the dead take it with them, the hurt are missing until they are back, and with
+  fewer than three at the trebuchet, four at the ram or six at the tower who know it, it is lost to that siege. On marches
+  4201 to 4232, Normal and Hard, veteran crews took the seat 119 times of 141, seasoned ones 27 of 43, green ones 25 of 72
+  (whose companies were often smaller, too). A gate costs a green crew four people and a seasoned one. Recommended to keep it.
+- **Q55.i27** Must the seat ask for a crew that has learned (replaces the choice in Q51.i26)? Interim: yes. Without that,
+  learning made Normal nearly a walkover: thrown for, 237 of 300 marches were won by who always took the easiest castle,
+  and 238 by who planned. So the seat is one of eight castles drawn, with more archers and men-at-arms than elsewhere, as few
+  more as make it look hard to the company that sets out and fair to a whole one with one seasoned crew: 53 of 60 seats
+  on Normal and all on Hard look hard on the first day. The map says so in these words. The scripted players still win 25
+  to 27 of 32 on Normal unless they always take the hardest castle (13); on Hard 17 to 25. That is no walkover, but Normal is
+  the easier end of what was meant. Easy keeps the smallest addition and is still always won; that is Q39's to answer.
+  Recommended to keep, and to make Normal's seat stronger only if a person finds it easy, too.
+- **Q56.i27** Are the three crews equally worth training? Interim: no. On those marches 183 of 256 companies went into the seat
+  through a wall, 65 through the gate and 8 over a wall: the trebuchet's crew carries most marches, the ram's the rest, and
+  the tower's seasoned bridge matters only where there is a slope. Recommended to leave it until a march has been played by
+  hand, and then to give the tower's crew something that helps at any wall.
+- **Q57.i27** Does planning for the seat pay (Q46.i24, Q52.i26)? Interim: against one habit only. Who chose by what the map says
+  of the seat won 47 of 64 marches (4201 to 4232, Normal and Hard); who always took the hardest castle 30, the easiest 44, and
+  who followed the scout from castle to castle 50. Whoever takes what is easy trains a crew by the way, and a veteran crew of
+  any kind mostly opens the seat, so which one it is weighs little. A seat that only the crew it asks for can open did not
+  change that when marches were thrown for. Recommended as the next step, not yet tried: of the two castles ahead let one
+  teach the crew the seat asks for and give little, and the other give much and teach another, so that the choice costs something.

@@ -3,7 +3,7 @@
 //! marches of those seeds with every player, or with those named. Prints a line for each march (what
 //! became of each castle, and people and stones after it) and adds them up. `ahead FROM TO DIFFICULTY`
 //! only lists the castles. `seat FROM TO DIFFICULTY PEOPLE:STONES..` has companies of those sizes try the
-//! last castle of those marches by each way in, and adds up how the scout's word for it held; `castle`
+//! last castle of those marches by each way in, with crews of the skill `SKILL` (0 to 2), and adds up how the scout's word for it held; `castle`
 //! does so with the castles of those seeds. `dice FROM TO DIFFICULTY [PLAYER..]` throws for the sieges by how
 //! the gunner's went instead of playing them. `THREADS` is how many are played at once.
 
@@ -111,8 +111,14 @@ fn besiege(
         return (Report::of(castle, &siege), siege.outcome(), 0);
     }
     let key = format!(
-        "{:?} {:?} {} {} {:?} {plan:?}",
-        scenario.seed, scenario.difficulty, scenario.company, scenario.stones, scenario.garrison
+        "{:?} {:?} {} {} {:?} {:?} {:?} {plan:?}",
+        scenario.seed,
+        scenario.difficulty,
+        scenario.company,
+        scenario.stones,
+        scenario.garrison,
+        scenario.skills,
+        scenario.crews
     );
     if let Some(&(report, outcome, ticks)) = known.lock().expect("no panic").get(&key) {
         return (Report { castle, ..report }, outcome, ticks);
@@ -144,22 +150,30 @@ fn thrown(
 ) -> Report {
     let fit = f32::from(company.fit);
     let won = dice.unit() < scout.chance(way);
-    let asked = scout.gate.map_or(0.0, |gate| gate.needs.people);
+    let usual = f32::from(scout.costs(way).people);
     let (fell, early) = match (won, way) {
-        (true, WayIn::Gate) => (asked * dice.about(0.38, 0.2), 0.76),
+        (true, WayIn::Gate) => (usual * dice.about(0.9, 0.4), 0.76),
         (true, WayIn::Wall) => (fit * dice.about(0.05, 0.1), 0.64),
-        (true, WayIn::Over) => (fit * dice.about(0.07, 0.1), 0.95),
+        (true, WayIn::Over) => (usual * dice.about(1.0, 0.5), 0.95),
         (false, _) => (fit * dice.about(0.48, 0.1), 0.55),
     };
     let thrown = dice.about(6.0, 1.5) as u16;
+    let fell = (fell.max(0.0).round() as u16).min(company.fit);
+    // Of the people at an engine about as many fall as of the others.
+    let share = f32::from(fell) / fit.max(1.0);
+    let of = |some: u16| (f32::from(some) * share).round() as u16;
+    let band = [6, 8, 16][way as usize].min(company.fit);
     Report {
         castle,
         taken: won,
         raised: !won,
-        fell: (fell.max(0.0).round() as u16).min(company.fit),
+        fell,
         stones: company.stones.saturating_sub(thrown),
         early: dice.unit() < early,
         broken: won && way == WayIn::Wall,
+        through: won.then_some(way),
+        learned: band - of(band),
+        fell_of: company.crews.map(|crew| of(crew.fit)),
     }
 }
 
@@ -249,7 +263,11 @@ fn march(
         };
         campaign.choose(castle).expect("it is ahead");
         campaign.conclude(report).expect("it was besieged");
-        let Company { fit, hurt, stones } = campaign.company();
+        let Company {
+            fit, hurt, stones, ..
+        } = campaign.company();
+        let skills = campaign.company().skills();
+        let skills: String = skills.map(|skill| skill.name()[..1].to_owned()).concat();
         let mark = match (report.taken, report.broken, report.raised) {
             (true, true, _) => "B",
             (true, ..) => "T",
@@ -257,7 +275,7 @@ fn march(
             _ => "L",
         };
         line += &format!(
-            " {mark}{}s fell {} st -{}: {fit}+{}+{} st {stones}",
+            " {mark}{}s fell {} st -{}: {fit}+{}+{} st {stones} {skills}",
             ticks / 60,
             report.fell,
             company.stones - report.stones,
@@ -342,6 +360,8 @@ fn try_the_seat(
     };
     let mut scenario = scenario;
     (scenario.company, scenario.stones) = (people, stones);
+    let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
+    scenario.skills = [siege_sim::Skill::ALL[skill]; 3];
     let mut siege = Siege::new(scenario);
     let scout = *siege.scout();
     let (takes, plan, told) = match way {

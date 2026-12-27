@@ -23,12 +23,18 @@ use crate::hash::Hasher;
 use crate::math::{Vector, compose, pitch, turn};
 use crate::moat::MARGIN;
 use crate::parts::Part;
+use crate::skill::Skill;
 
 /// A ram's build. What the player turns is in its [`Setting`]s.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RamSpec {
     pub route: Route,
+    /// How well its crew knows it.
+    pub skill: Skill,
 }
+
+/// How far over the ground the screens of a seasoned crew end (metres).
+const SCREENS_FROM: f32 = 0.7;
 
 const DRAW: usize = 0;
 const TRUNK: usize = 1;
@@ -211,6 +217,17 @@ impl Ram {
         self.settings[HIDES].value
     }
 
+    /// How far down whatever hangs at its sides reaches: the hides, or the screens of a crew that knows
+    /// them (metres).
+    #[must_use]
+    pub fn hangings(&self) -> f32 {
+        if self.spec.skill >= Skill::Seasoned {
+            EAVES - SCREENS_FROM
+        } else {
+            self.hides()
+        }
+    }
+
     /// Where its people gather out of reach.
     pub(crate) fn camp(&self) -> Vector {
         self.spec.route.ground(9.0, OUT_OF_REACH)
@@ -225,6 +242,17 @@ impl Ram {
         };
         for solid in Part::RamFrame.spec().boxes {
             put(solid.centre, solid.half);
+        }
+        // Screens all around, and only their feet show.
+        if self.spec.skill >= Skill::Seasoned {
+            let half = (EAVES - SCREENS_FROM) / 2.0;
+            for side in [-HIDES_AT, HIDES_AT] {
+                put(Vector(side, EAVES - half, 0.0), Vector(0.05, half, 2.8));
+            }
+            for end in [-2.8, 2.8] {
+                put(Vector(0.0, EAVES - half, end), Vector(1.5, half, 0.05));
+            }
+            return;
         }
         let half = self.hides() / 2.0;
         if half > 0.0 {
