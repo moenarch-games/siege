@@ -30,6 +30,12 @@ impl Pose {
 
     /// The pose `share` of the way to `other`.
     pub fn towards(&self, other: &Self, share: f32) -> Self {
+        if share == 1.0 {
+            return *other;
+        }
+        if share == 0.0 {
+            return *self;
+        }
         Self {
             turns: std::array::from_fn(|i| self.turns[i].slerp(other.turns[i], share)),
             root: self.root.lerp(other.root, share),
