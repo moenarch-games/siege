@@ -17,6 +17,10 @@ use crate::structure::{PassageKind, UNIT};
 pub const RAKES: f32 = 26.0;
 /// What a blow of a good crew in step does to what it strikes (N·s).
 const BLOW: f32 = 6_000.0;
+/// So many people are enough for each engine, with some to take the places of those who fall.
+const ENOUGH_TO_THROW: u16 = 8;
+const ENOUGH_TO_RAM: u16 = 12;
+const ENOUGH_FOR_A_TOWER: u16 = 18;
 
 /// How a way in looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +65,8 @@ pub struct ThroughTheGate {
     pub steepest: f32,
     /// About how many good blows it takes.
     pub blows: f32,
+    /// How much of the means it takes with all the hands an engine can use.
+    pub manned: f32,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -77,6 +83,8 @@ pub struct OverAWall {
     pub height: f32,
     /// How many engines on towers rake it.
     pub engines: usize,
+    /// How much of the means it takes with all the hands an engine can use.
+    pub manned: f32,
     /// How much of the means it takes, 1 for all of them.
     pub takes: f32,
 }
@@ -113,23 +121,52 @@ impl Scout {
     /// Rides around the castle.
     #[must_use]
     pub(crate) fn of(siege: &Siege) -> Self {
-        Self {
+        let scout = Self {
             wall: wall(siege),
             gate: gate(siege),
             over: over(siege),
-        }
+        };
+        scout.with(siege.scenario().stones, siege.scenario().company)
     }
 
-    /// The way in that takes the least.
+    /// The same castle for besiegers with so many stones and people.
     #[must_use]
-    pub fn easiest(&self) -> Option<WayIn> {
+    pub fn with(mut self, stones: u16, people: u16) -> Self {
+        // A crew too small works slower, and those it loses are not replaced.
+        let short = |enough: u16| f32::from(enough.max(people)) / f32::from(people.max(1));
+        if let Some(way) = &mut self.wall {
+            way.takes = way.stones / f32::from(stones).max(0.1) * short(ENOUGH_TO_THROW);
+        }
+        if let Some(way) = &mut self.gate {
+            way.takes = way.manned * short(ENOUGH_TO_RAM);
+        }
+        if let Some(way) = &mut self.over {
+            way.takes = way.manned * short(ENOUGH_FOR_A_TOWER);
+        }
+        self
+    }
+
+    /// The way in that takes the least, and how much of the means that is.
+    fn best(&self) -> Option<(f32, WayIn)> {
         let ways = [
             self.wall.map(|way| (way.takes, WayIn::Wall)),
             self.gate.map(|way| (way.takes, WayIn::Gate)),
             self.over.map(|way| (way.takes, WayIn::Over)),
         ];
         let ways = ways.into_iter().flatten();
-        ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
+        ways.min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// The way in that takes the least.
+    #[must_use]
+    pub fn easiest(&self) -> Option<WayIn> {
+        self.best().map(|(_, way)| way)
+    }
+
+    /// How much of the means the easiest way in takes.
+    #[must_use]
+    pub fn least(&self) -> Option<f32> {
+        self.best().map(|(takes, _)| takes)
     }
 
     /// The plan that goes there, with stones to help it.
@@ -162,7 +199,7 @@ fn wall(siege: &Siege) -> Option<ThroughAWall> {
         height,
         depth,
         stones,
-        takes: stones / f32::from(siege.scenario().stones.max(1)),
+        takes: 0.0,
     })
 }
 
@@ -188,7 +225,8 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
         portcullis,
         steepest,
         blows,
-        takes: seconds / 110.0,
+        manned: seconds / 110.0,
+        takes: 0.0,
     })
 }
 
@@ -230,7 +268,8 @@ fn over(siege: &Siege) -> Option<OverAWall> {
                 steepest,
                 height: stretch.walk + PARAPET_HEIGHT,
                 engines: raking(siege, to),
-                takes: share,
+                manned: share,
+                takes: 0.0,
             };
             (share, way)
         });

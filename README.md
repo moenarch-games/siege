@@ -19,6 +19,31 @@ Choose **Start together** once all views and required phones are ready. If a con
 
 The web build uses Node 24 and the [pinned browser controller](https://github.com/moritzbrantner/multiplayer-setup-service/blob/1c8ebf7249fc12dd1b66e4bd6e64a924f46de63a/docs/adr/phone-controllers.md). Phone pairing needs signaling and a direct WebRTC connection. Keyboard play works without a signaling service. The computer renders every view. Reduce the player count if the game runs slowly.
 
+## A march of five castles
+
+A single siege ends with itself. A **march** (**C**, or the button under the castle's name) has a before and an
+after: five castles, one company, and nothing is done over.
+
+- **People** who are lost stay lost. Of those who fall, two in three live if you take the castle, or leave it, with at
+  least half of the day left, and one in three later. The hurt miss the next castle.
+- **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
+  A breach, or the banner's tower down, leaves rubble: more stones for you (8 instead of 5), but the hurt lie in
+  tents and miss two.
+- **Stones** that are thrown are gone. The wagons carry up to twelve.
+- **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
+  taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
+  well. What looks harder gives more.
+- **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
+  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing, and its people go to
+  the last one. That can be the price of letting the hurt come back first.
+- **The last castle is the seat**, the hardest and held by more people. The map shows from the first day what it is
+  strong and weak in, so bring what it asks for. The march is won if it falls, and over if it holds or fewer
+  than three people are left.
+
+A march is kept between visits, in the browser or in a file (`~/.local/share/siege/campaign.json`, or where
+`SIEGE_CAMPAIGN` says). A siege you leave in the middle begins again with its morning. `?campaign=5&difficulty=hard`
+(or `--campaign 5`) leads to the same march everywhere.
+
 ## How to play
 
 A castle stands before you: a curtain wall with towers and a gatehouse, and a keep or a hall inside
@@ -83,6 +108,8 @@ with.
 | Zoom | wheel, or + and − |
 | Views: field, engine, castle, follow the stone | 1 2 3 4 |
 | Start over, sound | R, M |
+| Go on a march, or leave it (it is kept) | C |
+| On the map: march to a castle, another march | 1 2 or Space, N |
 
 On a touch screen one finger turns the camera, two move and zoom it.
 

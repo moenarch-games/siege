@@ -8,6 +8,7 @@ use crate::effects::Effects;
 use crate::gpu::Gpu;
 use crate::hud::{Button, Hud, Shown};
 use crate::kit::Kits;
+use crate::march::{self, March};
 use crate::script::{Script, turns};
 use crate::stage::{Motion, Stage, vec3};
 use render_engine::glam::{Vec2, Vec3};
@@ -16,6 +17,7 @@ use render_engine::scene::{
     Ambient, Camera as Lens, Fog, FogFalloff, Scene, ShadowFilter, ShadowMapSizes, Sky, Sun,
     SunShadows, Tonemapping,
 };
+use siege_sim::campaign::Stage as Leg;
 use siege_sim::{Command, Difficulty, Engine, EngineState, Outcome, Scenario, Siege, TICK};
 use winit::keyboard::KeyCode;
 
@@ -81,6 +83,8 @@ pub struct Game {
     whole: Vec<f32>,
     /// The seed being typed, if one is.
     typed: Option<String>,
+    /// The campaign this siege is part of, if it is.
+    march: Option<March>,
     ended: bool,
     /// The engine was sent to another side: the camera goes with it.
     hauled: bool,
@@ -106,6 +110,7 @@ impl Game {
         Self {
             whole: whole(&siege),
             typed: None,
+            march: None,
             camera: Camera::new(&siege),
             siege,
             script,
@@ -233,7 +238,24 @@ impl Game {
     }
 
     fn push(&mut self, world: &mut render_engine::world::World, button: Button) {
+        if let Some(march) = &mut self.march {
+            march.raising &= button == Button::Raise;
+        }
+        if self.is_mapped() && !matches!(button, Button::Look(_) | Button::Sound) {
+            self.push_on_the_map(world, button);
+            return;
+        }
         match button {
+            Button::Campaign if self.march.is_none() => self.go_on_a_march(world, None),
+            // A castle of its own again; the march is kept.
+            Button::Campaign => self.besiege(world, (self.seed(), self.difficulty())),
+            Button::MarchOn => self.show_the_map(),
+            Button::Act if self.march.is_some() && self.ended => self.show_the_map(),
+            Button::Raise => self.raise(),
+            Button::March(_) => {}
+            // On a march nothing is done over.
+            Button::Restart | Button::NewCastle | Button::Seed | Button::Level(_)
+                if self.march.is_some() => {}
             Button::Turn(setting, steps) => {
                 self.selected = setting;
                 self.turn(setting, steps);
@@ -283,6 +305,85 @@ impl Game {
         }
     }
 
+    fn is_mapped(&self) -> bool {
+        self.march.as_ref().is_some_and(|march| march.mapped)
+    }
+
+    fn show_the_map(&mut self) {
+        if let Some(march) = &mut self.march {
+            march.mapped = !matches!(march.campaign.stage(), Leg::Besieging(_));
+        }
+    }
+
+    /// What a button does while the map is shown.
+    fn push_on_the_map(&mut self, world: &mut render_engine::world::World, button: Button) {
+        let Some(march) = &mut self.march else {
+            return;
+        };
+        let (seed, difficulty) = (march.campaign.seed(), march.campaign.difficulty());
+        match button {
+            Button::Campaign => self.besiege(world, (self.seed(), self.difficulty())),
+            Button::Act if march.campaign.ahead().len() == 1 => self.march_to(world, 0),
+            Button::March(castle) => self.march_to(world, castle),
+            Button::NewCastle => self.go_on_a_march(world, Some((another(seed), difficulty))),
+            Button::Level(level) if march.campaign.past().is_empty() => {
+                self.go_on_a_march(world, Some((seed, level)));
+            }
+            _ => {}
+        }
+    }
+
+    /// Goes on with the march that is kept, or with the one asked for.
+    pub fn go_on_a_march(
+        &mut self,
+        world: &mut render_engine::world::World,
+        asked: Option<(u32, Difficulty)>,
+    ) {
+        let march = March::open(march::kept(), asked, (self.seed(), self.difficulty()));
+        #[cfg(target_arch = "wasm32")]
+        crate::web::remember(
+            "campaign",
+            (march.campaign.seed(), march.campaign.difficulty()),
+        );
+        let stage = march.campaign.stage();
+        self.march = Some(march);
+        // A siege that was left begins again with its morning.
+        if let Leg::Besieging(castle) = stage {
+            self.set_out(world, castle);
+        }
+    }
+
+    /// Sets out for a castle ahead.
+    fn march_to(&mut self, world: &mut render_engine::world::World, castle: usize) {
+        if let Some(march) = &mut self.march
+            && march.campaign.choose(castle).is_some()
+        {
+            march.mapped = false;
+            march.keep();
+            self.set_out(world, castle);
+        }
+    }
+
+    /// Sets the siege of a castle of the march up.
+    fn set_out(&mut self, world: &mut render_engine::world::World, castle: usize) {
+        let campaign = self.march.as_ref().map(|march| &march.campaign);
+        if let Some(scenario) = campaign.and_then(|campaign| campaign.scenario(castle)) {
+            self.stand_before(world, scenario);
+        }
+    }
+
+    /// Leaves this castle of the march untaken, when asked a second time.
+    fn raise(&mut self) {
+        let Some(march) = &mut self.march else {
+            return;
+        };
+        if std::mem::replace(&mut march.raising, true) && !self.ended {
+            march.conclude(&self.siege);
+            self.ended = true;
+            self.show_the_map();
+        }
+    }
+
     fn turn(&mut self, setting: usize, steps: i16) {
         self.commands.push(Command::Adjust {
             engine: self.engine,
@@ -306,14 +407,20 @@ impl Game {
 
     /// Sets out against the castle of a seed at a difficulty.
     fn besiege(&mut self, world: &mut render_engine::world::World, castle: (u32, Difficulty)) {
+        self.march = None;
+        self.stand_before(world, Scenario::castle(castle.0, castle.1));
+        #[cfg(target_arch = "wasm32")]
+        crate::web::remember("seed", castle);
+    }
+
+    fn stand_before(&mut self, world: &mut render_engine::world::World, scenario: Scenario) {
         self.typed = None;
         self.choose(0);
-        self.siege = Siege::new(Scenario::castle(castle.0, castle.1));
+        self.siege = Siege::new(scenario);
         self.begin(world);
+        self.script.renew();
         self.whole = whole(&self.siege);
         self.look(View::Field);
-        #[cfg(target_arch = "wasm32")]
-        crate::web::remember(castle);
     }
 
     /// Lets the player type a seed: into the HUD, or on a page into the browser's own prompt,
@@ -393,6 +500,13 @@ impl Game {
 
     fn take_input(&mut self, world: &mut render_engine::world::World, seconds: f32) {
         for action in self.controls.take_pressed() {
+            // On the map the views' numbers are the castles'.
+            if self.is_mapped()
+                && let Some(castle) = controls::VIEWS.iter().position(|view| *view == action)
+            {
+                self.push(world, Button::March(castle));
+                continue;
+            }
             let settings = self.chosen().settings().len();
             match action.as_str() {
                 controls::ACT => self.push(world, Button::Act),
@@ -406,6 +520,8 @@ impl Game {
                 controls::SOUND => self.push(world, Button::Sound),
                 controls::PAUSE => self.push(world, Button::Pause),
                 controls::REACH => self.push(world, Button::Reach),
+                controls::CAMPAIGN if !self.hud.is_split() => self.push(world, Button::Campaign),
+                _ if self.is_mapped() => {}
                 controls::NEXT_SETTING => self.selected = (self.selected + 1) % settings,
                 controls::PREVIOUS_SETTING => {
                     self.selected = (self.selected + settings - 1) % settings;
@@ -484,6 +600,9 @@ impl Game {
         }
         if !self.ended && self.siege.outcome() != Outcome::Playing {
             self.ended = true;
+            if let Some(march) = &mut self.march {
+                march.conclude(&self.siege);
+            }
             let kind = match self.siege.outcome() {
                 Outcome::Won(_) => "siege.won",
                 _ => "siege.lost",
@@ -532,7 +651,9 @@ impl Game {
     pub fn play(&mut self, gpu: &mut Gpu, seconds: f32) {
         self.take_input(&mut gpu.world, seconds);
         self.seconds += seconds;
-        if self.paused {
+        if self.is_mapped() {
+            // The field behind the map stands still.
+        } else if self.paused {
             // Orders are taken while time stands still, and show at once.
             let commands = std::mem::take(&mut self.commands);
             if !commands.is_empty() {
@@ -614,6 +735,7 @@ impl Game {
                 sound: self.sounds.as_ref().is_some_and(Sounds::on),
                 whole: &self.whole,
                 typed: self.typed.as_deref(),
+                march: self.march.as_ref(),
             },
             size,
             self.density,
@@ -700,6 +822,22 @@ impl Game {
             "camp": siege.besiegers().resting(siege.people()),
             "daylight": siege.daylight(),
             "crossing": (0..siege.engines().len()).map(|e| siege.crossing(e)).collect::<Vec<_>>(),
+            "march": self.march.as_ref().map(|march| {
+                let campaign = &march.campaign;
+                let company = campaign.company();
+                serde_json::json!({
+                    "seed": campaign.seed(),
+                    "difficulty": campaign.difficulty().name(),
+                    "map": march.mapped,
+                    "stage": format!("{:?}", campaign.stage()),
+                    "people": company.fit,
+                    "hurt": company.hurt,
+                    "stones": company.stones,
+                    "past": campaign.past().iter().map(|a| (&a.name, a.report.taken)).collect::<Vec<_>>(),
+                    "ahead": campaign.ahead().iter().map(|halt| &halt.name).collect::<Vec<_>>(),
+                    "seat": campaign.seat().name,
+                })
+            }),
             "arrows": siege.missiles().flying().len() + siege.missiles().spent().count(),
         })
         .to_string()

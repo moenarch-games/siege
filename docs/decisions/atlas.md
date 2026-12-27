@@ -232,3 +232,26 @@ What works today is described in the [README](../../README.md).
   cheapest way to win most hard castles, whatever had been planned. Recommended to keep: giving up is
   what a way in earns early, not a way in of its own. Large castles are also held by a little fewer than
   before, and Hard ones by 15 archers and 7 men-at-arms instead of 16 and 8 at middling size.
+- **Q44.i24** Is there a campaign, and what is it (Q6, Q12)? Interim: a march of five castles with one
+  company, beside the single siege, which stays as it was. A seed decides the castles; the last is the hardest of three
+  drawn and is shown from the first day. A siege alone counts its dead and forgets them; here "spare your people" and
+  "take the cheap way in" have a price. MEASURED. Recommended to keep it, short, and to make it the first thing a new player
+  is offered once it has been played by hand.
+- **Q45.i24** What does a siege leave for the next (Q6, which stays open)? Interim: of those who fell, two in
+  three live if the castle is taken, or the siege raised, with half of the day left, one in three if later, none if it is lost;
+  the others are gone for good. Whole walls give the hurt a roof (they miss one castle) and five
+  stones; a breached castle gives eight stones and no roof (they miss two). So broken castles matter afterwards by
+  what they leave, but nobody comes back to one: the rubble of a siege is not kept.
+  Recommended to keep the shares in thirds, which can be counted in the head; keeping the ruins themselves would need a march
+  that returns to a castle.
+- **Q46.i24** What is chosen between two castles? Interim: one of two castles that are not weak in the same thing, by what
+  the scout tells and by what taking it gives: three or six people, three or six stones, or an abbey, where nobody who falls is
+  lost and all the hurt are well at once. What looks harder gives more. There is no shop and no other resource; timber, engines and the
+  length of the day are the same at every castle. CHOICE. Recommended to keep it at one choice of two.
+- **Q47.i24** What if a castle is not taken? Interim: the march goes on without it. It gives nothing, and its people (three
+  archers, a man-at-arms) are at the last castle. The player may raise the siege at any time and look for the fallen like one who has taken it; at
+  dusk or with the last engine all of them are lost. The march is over when the seat holds or fewer than three people are left. Recommended to
+  keep: it makes leaving a castle a decision instead of a defeat. The alternative is that one lost siege ends the march.
+- **Q48.i24** May a siege of a march be done over? Interim: no; but one that is left in the middle, by closing the page
+  or with C, begins again with its morning, because the state of a siege is not kept. Whoever wants to can undo a bad siege so.
+  Recommended to leave it: closing it would mean keeping a thousand moving blocks, or punishing a closed browser.

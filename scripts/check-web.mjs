@@ -1,7 +1,8 @@
 // Opens the built page (or --url) in headless Chromium with the castle of --seed, aims with the
 // mouse and the keyboard, looses a stone and waits for the next to be loaded, brings the ram up
 // and strikes the gate with it, asks for a new castle. Then has the gunner of the checks besiege a
-// defended castle to its end, and send a siege tower up to another until its party is on the wall.
+// defended castle to its end, and send a siege tower up to another until its party is on the wall; and
+// goes on a march to the choice after its first castle, and finds it again after a reload.
 // Saves pictures on the way.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2] [--seed 301]
@@ -160,6 +161,36 @@ try {
   await press("Look(Engine)");
   await until("half a way across", (s) => s.crossing[1] > 0.4 && s.crossing[1] < 1, 120);
   await picture("water");
+
+  // A march: its first castle, played by the gunner, then the choice between two; and it is still
+  // there when the page is opened again.
+  await navigate(url.replace(`seed=${seed}`, "campaign=5") + "&plan=read");
+  const start5 = await until("the map of a march", (s) => s.march?.map && s.buttons["March(0)"]);
+  if (start5.march.ahead.length !== 1) throw new Error("the first castle is no choice");
+  await picture("march");
+  await press("March(0)");
+  await until("the first castle", (s) => !s.march.map && s.ticks > 5);
+  const taken = await until("its end", (s) => s.march.past.length === 1, 500);
+  await until("the way on", (s) => s.buttons.MarchOn);
+  await picture("march-taken");
+  await press("MarchOn");
+  const choice = await until("the choice", (s) => s.march.map && s.march.ahead.length === 2);
+  console.log("on the march:", JSON.stringify(choice.march));
+  if (choice.march.people > start5.march.people && !taken.march.past[0][1]) throw new Error("a lost siege gave people");
+  await picture("choice");
+  await press("March(1)");
+  await until("the castle chosen", (s) => !s.march.map && s.castle === choice.march.ahead[1] && s.ticks > 5);
+  await navigate(page.url());
+  const back = await until("the march again", (s) => s.march && s.castle === choice.march.ahead[1] && s.ticks > 5);
+  if (back.march.people !== choice.march.people) throw new Error("the march was not kept");
+  await press("Raise");
+  await until("being asked back", (s) => s.buttons.Raise);
+  await page.waitForTimeout(500);
+  await press("Raise");
+  const left = await until("the castle left behind", (s) => s.march.map && s.march.past.length === 2);
+  if (left.march.past[1][1]) throw new Error("a castle left counts as taken");
+  await press("Campaign");
+  await until("a castle of its own again", (s) => !s.march);
 
   // Two real clients on the same display. Pairing is covered against the real service upstream.
   await navigate(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);

@@ -40,7 +40,10 @@ pub const SOUND: &str = "sound.toggle";
 pub const PAUSE: &str = "siege.pause";
 pub const REACH: &str = "siege.reach";
 
-const CATALOG: [(&str, &str, &[&str]); 25] = [
+/// On a campaign and off it; and leaving a castle of it untaken has a button only.
+pub const CAMPAIGN: &str = "campaign.open";
+
+const CATALOG: [(&str, &str, &[&str]); 26] = [
     (ACT, "Work the engine", &["Space", "Enter"]),
     (NEXT_ENGINE, "The other engine", &["KeyT"]),
     (WITHDRAW, "Send the engine's people to rest", &["KeyB"]),
@@ -70,6 +73,7 @@ const CATALOG: [(&str, &str, &[&str]); 25] = [
     (SOUND, "Sound on or off", &["KeyM"]),
     (PAUSE, "Stop time or let it go on", &["KeyP"]),
     (REACH, "Show how far the bows reach", &["KeyV"]),
+    (CAMPAIGN, "Go on a march, or leave it", &["KeyC"]),
 ];
 
 /// Keys resolve at once; nothing in the catalog waits for a second stroke.

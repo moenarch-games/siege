@@ -36,6 +36,8 @@ pub struct App {
     playing: Option<(Gpu, Game)>,
     script: Script,
     castle: (u32, Difficulty),
+    /// The seed of the march to go on, if one is asked for.
+    campaign: Option<u32>,
     pointer: Vec2,
     drag: Option<(MouseButton, Drag)>,
     fingers: Vec<Finger>,
@@ -50,13 +52,19 @@ fn point(at: PhysicalPosition<f64>) -> Vec2 {
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<GpuReady>, script: Script, castle: (u32, Difficulty)) -> Self {
+    pub fn new(
+        proxy: EventLoopProxy<GpuReady>,
+        script: Script,
+        castle: (u32, Difficulty),
+        campaign: Option<u32>,
+    ) -> Self {
         Self {
             proxy,
             window: None,
             playing: None,
             script,
             castle,
+            campaign,
             pointer: Vec2::ZERO,
             drag: None,
             fingers: Vec::new(),
@@ -208,6 +216,9 @@ impl ApplicationHandler<GpuReady> for App {
                 let script = std::mem::take(&mut self.script);
                 #[allow(unused_mut)]
                 let mut game = Game::new(&mut gpu, &kits, Some(Sounds::new()), script, self.castle);
+                if let Some(seed) = self.campaign {
+                    game.go_on_a_march(&mut gpu.world, Some((seed, self.castle.1)));
+                }
                 // `?catchup=60`: a check whose frames take a second still sees the siege in time.
                 #[cfg(target_arch = "wasm32")]
                 if let Some(most) = crate::web::query("catchup").and_then(|n| n.parse().ok()) {

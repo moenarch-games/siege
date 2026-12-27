@@ -7,6 +7,7 @@
 //! heading turns right as seen from above.
 
 pub mod breach;
+pub mod campaign;
 pub mod castle;
 pub mod crew;
 pub mod engine;
@@ -30,6 +31,7 @@ pub mod storm;
 pub mod stretch;
 pub mod structure;
 
+pub use campaign::Campaign;
 pub use castle::{Castle, Difficulty, Station, Strong, Style};
 pub use crew::{Besiegers, Muster};
 pub use engine::{Engine, EngineState, Loss, Ram, Setting, Timing, Tower};
