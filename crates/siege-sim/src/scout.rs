@@ -7,7 +7,7 @@ use crate::engine::EngineState;
 use crate::gate::{BAR, LEAF, PORTCULLIS};
 use crate::gunner::Plan;
 use crate::material::Material;
-use crate::math::Vector;
+use crate::math::{Vector, turn};
 use crate::moat::LAYING;
 use crate::siege::Siege;
 use crate::stretch::{PARAPET_HEIGHT, Stretch};
@@ -17,6 +17,10 @@ use crate::structure::{PassageKind, UNIT};
 pub const RAKES: f32 = 26.0;
 /// What a blow of a good crew in step does to what it strikes (N·s).
 const BLOW: f32 = 6_000.0;
+/// Where a ram's crew is shot at for longest (metres before the gate).
+const BEFORE_THE_GATE: f32 = 6.0;
+/// Stones it takes more for every timber beyond an ordinary garrison's, which bars the breach again.
+const BARRED: f32 = 0.75;
 /// So many people are enough for each engine, with some to take the places of those who fall.
 const ENOUGH_TO_THROW: u16 = 8;
 const ENOUGH_TO_RAM: u16 = 12;
@@ -65,6 +69,8 @@ pub struct ThroughTheGate {
     pub steepest: f32,
     /// About how many good blows it takes.
     pub blows: f32,
+    /// How many archers reach whoever works there.
+    pub bows: usize,
     /// How much of the means it takes with all the hands an engine can use.
     pub manned: f32,
     /// How much of the means it takes, 1 for all of them.
@@ -193,7 +199,8 @@ fn wall(siege: &Siege) -> Option<ThroughAWall> {
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
     let depth = 2.0 * passage.half_depth;
-    let stones = stones_for(stone, height, depth);
+    let timber = siege.garrison().timber();
+    let stones = stones_for(stone, height, depth) + BARRED * f32::from(timber.saturating_sub(4));
     Some(ThroughAWall {
         stone,
         height,
@@ -218,13 +225,19 @@ fn gate(siege: &Siege) -> Option<ThroughTheGate> {
     let blows = (harm / BLOW).ceil();
     let water = siege.is_wet(gate.frame.origin);
     let steepest = ram.steepest();
-    // A blow every six seconds, the water, and what a way up costs a crew.
-    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest;
+    // A blow every six seconds, the water, and what a way up costs a crew; and what the bows over the
+    // gate cost it, who shoot at nobody as well as at the ram.
+    let at = gate.frame.origin + turn(gate.frame.yaw).rotate(Vector::Z * BEFORE_THE_GATE);
+    let bows = siege.garrison().archers_on(siege.people(), at);
+    #[allow(clippy::cast_precision_loss)]
+    let shot_at = 2.2 * bows as f32;
+    let seconds = 6.0 * blows + if water { LAYING } else { 0.0 } + 90.0 * steepest + shot_at;
     Some(ThroughTheGate {
         water,
         portcullis,
         steepest,
         blows,
+        bows,
         manned: seconds / 110.0,
         takes: 0.0,
     })

@@ -353,7 +353,9 @@ pub(super) fn told(account: &Account) -> (String, String) {
             _ => {}
         }
     } else {
-        parts.push("Its people go to the seat".to_owned());
+        parts.push(format!(
+            "Its people go to the seat; {cut} stones from its fields"
+        ));
     }
     if *back > 0 {
         parts.push(format!("{back} who were hurt are back"));

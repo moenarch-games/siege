@@ -29,13 +29,13 @@ after: five castles, one company, and nothing is done over.
 - **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
   A breach, or the banner's tower down, leaves rubble: more stones for you (8 instead of 5), but the hurt lie in
   tents and miss two.
-- **Stones** that are thrown are gone. The wagons carry up to twelve.
+- **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give three.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
   well. What looks harder gives more.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
-  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing, and its people go to
-  the last one. That can be the price of letting the hurt come back first.
+  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
+  fields, and an archer and a man-at-arms of it go to the last one. That can be the price of letting the hurt come back first.
 - **The last castle is the seat**, the hardest and held by more people. The map shows from the first day what it is
   strong and weak in, so bring what it asks for. The march is won if it falls, and over if it holds or fewer
   than three people are left.

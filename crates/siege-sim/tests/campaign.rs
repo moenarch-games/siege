@@ -111,14 +111,18 @@ fn how_a_castle_is_taken_decides_who_lives_and_what_it_leaves() {
         ..left
     };
     let (soon, _) = after(raised);
-    assert_eq!((soon.hurt, soon.stones), ([6, 0], 1));
+    assert_eq!(soon.hurt, [6, 0]);
+    assert!(
+        (2..had.stones).contains(&soon.stones),
+        "stones from the fields"
+    );
     let (late, _) = after(Report {
         early: false,
         ..raised
     });
     assert_eq!(late.hurt, [3, 0]);
     let (beaten, _) = after(left);
-    assert_eq!((beaten.hurt, beaten.stones), ([0, 0], 1));
+    assert_eq!((beaten.hurt, beaten.stones), ([0, 0], soon.stones));
 }
 
 #[test]
@@ -178,9 +182,15 @@ fn castles_left_behind_stand_at_the_seat() {
     let garrison = |march: &Campaign| march.scenario(0).unwrap().garrison;
     let own = Castle::generate(clean.seat().seed, Difficulty::Normal).garrison;
     assert!(garrison(&clean).archers > own.archers);
-    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 8);
-    assert!(garrison(&skipped).guards >= garrison(&clean).guards + 3);
+    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 4);
+    assert!(garrison(&skipped).guards >= garrison(&clean).guards + 4);
     assert_eq!(skipped.left_behind(), 4);
+    let siege = Siege::new(skipped.scenario(0).unwrap());
+    assert_eq!(
+        skipped.seat().scout,
+        *siege.scout(),
+        "the map tells of them"
+    );
     // Who takes nothing gains nothing.
     assert_eq!(skipped.company().fit, 20);
     assert!(clean.company().stones > skipped.company().stones);
@@ -216,13 +226,13 @@ fn a_siege_of_the_march_is_played_with_what_the_company_has() {
         Report {
             taken: false,
             fell: 10,
-            stones: 1,
+            stones: 0,
             ..CLEAN
         },
     );
     let mut siege = Siege::new(march.scenario(1).unwrap());
     assert_eq!(siege.besiegers().strength(siege.people()), (14, 14));
-    assert_eq!(siege.stones(), 1);
+    assert_eq!(siege.stones(), 3);
     let ahead = &march.ahead()[1];
     assert_eq!(Some(ahead.seed), siege.scenario().seed);
     assert_eq!(
@@ -230,7 +240,7 @@ fn a_siege_of_the_march_is_played_with_what_the_company_has() {
         *siege.scout(),
         "the map tells what the siege will"
     );
-    // Raised at once it is neither lost nor taken; the stone is thrown.
+    // Raised at once it is neither lost nor taken; a stone is thrown.
     siege.tick(&[Command::Act { engine: 0 }]);
     for _ in 0..240 {
         siege.tick(&[]);
@@ -238,5 +248,5 @@ fn a_siege_of_the_march_is_played_with_what_the_company_has() {
     assert_ne!(siege.engine().state(), EngineState::Ready);
     let report = Report::of(1, &siege);
     assert_eq!(siege.outcome(), Outcome::Playing);
-    assert!(report.raised && !report.taken && report.early && report.stones == 0);
+    assert!(report.raised && !report.taken && report.early && report.stones == 2);
 }

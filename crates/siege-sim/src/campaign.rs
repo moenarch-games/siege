@@ -25,7 +25,9 @@ pub const MOST_STONES: u16 = 12;
 /// A company with fewer than this has no crew for a ram, and goes home.
 pub const FEWEST: u16 = 3;
 
-/// The stones cut from what a castle leaves: from one that stands, and from one that lies open.
+/// The stones the company goes on with beside its own: those gathered in the fields around a castle that
+/// was not taken, those cut from one that stands, and from one that lies open.
+const FROM_THE_FIELDS: u16 = 3;
 const FROM_WHOLE: u16 = 5;
 const FROM_BROKEN: u16 = 8;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
@@ -33,9 +35,10 @@ const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
 /// Archers and men-at-arms the seat has beside its own, and gets from every castle left untaken.
 const AT_THE_SEAT: (u16, u16) = (2, 1);
-const FROM_BEHIND: (u16, u16) = (3, 1);
-/// The seat is the hardest of so many castles, and the first castle the easiest of as many.
-const DRAWN: u64 = 3;
+const FROM_BEHIND: (u16, u16) = (1, 1);
+/// The seat is the hardest of so many castles, and the first castle the easiest of so many.
+const SEATS: u64 = 6;
+const FIRSTS: u64 = 3;
 
 /// What taking a castle gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +121,7 @@ pub struct Account {
     pub found: u16,
     /// Those hurt before who are back.
     pub back: u16,
-    /// Stones cut from what was left of it.
+    /// Stones cut from what was left of it, or gathered in its fields.
     pub cut: u16,
     pub gives: Option<Gives>,
 }
@@ -165,11 +168,11 @@ fn hardness(scout: &Scout) -> f32 {
 /// The castle with the most of something among those drawn at `stream`.
 fn most(
     seed: u32,
-    stream: u64,
+    (stream, some): (u64, u64),
     difficulty: Difficulty,
     of: impl Fn(&Scout) -> f32,
 ) -> (Siege, u32) {
-    let castles = (0..DRAWN).map(|index| {
+    let castles = (0..some).map(|index| {
         let castle = drawn(seed, stream + index);
         (Siege::new(Scenario::castle(castle, difficulty)), castle)
     });
@@ -188,7 +191,7 @@ impl Campaign {
     /// The march of `seed` at `difficulty`, before its first castle.
     #[must_use]
     pub fn new(seed: u32, difficulty: Difficulty) -> Self {
-        let (siege, castle) = most(seed, 100, difficulty, hardness);
+        let (siege, castle) = most(seed, (100, SEATS), difficulty, hardness);
         let scenario = siege.scenario();
         let mut this = Self {
             seed,
@@ -232,18 +235,18 @@ impl Campaign {
     /// then the seat.
     fn look_ahead(&mut self) {
         let leg = self.past.len();
-        if leg + 1 >= LEGS {
-            self.ahead = vec![Halt {
-                scout: self.seat.scout.with(self.company.stones, self.company.fit),
-                ..self.seat.clone()
-            }];
+        self.seat.scout = *Siege::new(self.at_the_gates(&self.seat, true)).scout();
+        if self.is_at_the_seat() {
+            self.ahead = vec![self.seat.clone()];
             return;
         }
         let stream = |index: u64| 1000 * (leg as u64 + 1) + index;
         let siege = |castle| Siege::new(Scenario::castle(castle, self.difficulty));
         let mut halts = Vec::new();
         if leg == 0 {
-            let (siege, castle) = most(self.seed, stream(0), self.difficulty, |s| -hardness(s));
+            let (siege, castle) = most(self.seed, (stream(0), FIRSTS), self.difficulty, |s| {
+                -hardness(s)
+            });
             halts.push((castle, siege));
         } else {
             let first = drawn(self.seed, stream(0));
@@ -318,7 +321,7 @@ impl Campaign {
         &self.ahead
     }
 
-    /// The last castle, as it looked on the first day.
+    /// The last castle, as it looks to the company as it is and with the people it has by now.
     #[must_use]
     pub fn seat(&self) -> &Halt {
         &self.seat
@@ -357,15 +360,19 @@ impl Campaign {
     #[must_use]
     pub fn scenario(&self, castle: usize) -> Option<Scenario> {
         let halt = self.ahead.get(castle)?;
+        Some(self.at_the_gates(halt, self.is_at_the_seat()))
+    }
+
+    fn at_the_gates(&self, halt: &Halt, seat: bool) -> Scenario {
         let mut scenario = Scenario::castle(halt.seed, self.difficulty);
         scenario.company = self.company.fit;
         scenario.stones = self.company.stones;
-        if self.is_at_the_seat() {
+        if seat {
             let (archers, guards) = self.at_the_seat();
             scenario.garrison.archers += archers;
             scenario.garrison.guards += guards;
         }
-        Some(scenario)
+        scenario
     }
 
     /// Takes what a siege came to, and looks for the next castles; none if none is besieged.
@@ -385,7 +392,7 @@ impl Campaign {
             _ => report.fell / 3,
         };
         let cut = match (report.taken, report.broken) {
-            (false, _) => 0,
+            (false, _) => FROM_THE_FIELDS,
             (_, false) => FROM_WHOLE,
             (_, true) => FROM_BROKEN,
         };

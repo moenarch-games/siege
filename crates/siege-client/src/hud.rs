@@ -625,7 +625,9 @@ impl Hud {
         let scenario = shown.siege.scenario();
         let aside = if self.beside { 338.0 * s } else { 0.0 };
         let at = Vec2::new(16.0 * s + aside, 16.0 * s);
-        let panel = CASTLE * s;
+        // On a march there is no other castle to choose.
+        let less = if shown.march.is_some() { 60.0 } else { 0.0 };
+        let panel = (CASTLE - Vec2::Y * less) * s;
         self.rect(at, panel, 8.0, PANEL);
         self.click(at, panel, Button::Select(usize::MAX));
         let left = at.x + 14.0 * s;
@@ -780,9 +782,10 @@ impl Hud {
                     "doors"
                 };
                 let said = format!(
-                    "{}{bars}: about {:.0} blows",
+                    "{}{bars}: about {:.0} blows, {} bows",
                     way(g.water, g.steepest),
-                    g.blows
+                    g.blows,
+                    g.bows
                 );
                 ("Through the gate", said, g.ease())
             }),

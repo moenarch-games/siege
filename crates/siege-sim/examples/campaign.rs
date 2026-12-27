@@ -69,11 +69,13 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
     }
 }
 
-/// Whether to raise the siege: two in five of the company are down and no way in is open.
+/// Whether to raise the siege: two in five of the company are down, or the light goes, and no way in is
+/// open.
 fn has_had_enough(siege: &Siege) -> bool {
     let (up, whole) = siege.besiegers().strength(siege.people());
     let open = siege.breach().is_some_and(|breach| breach.is_open());
-    5 * up < 3 * whole && !open && siege.storm().on_the_wall(siege.people()) == 0
+    let dusk = siege.daylight().is_some_and(|left| left < 5.0);
+    (5 * up < 3 * whole || dusk) && !open && siege.storm().on_the_wall(siege.people()) == 0
 }
 
 /// Sieges already played: the same castle with the same means by the same plan goes the same way.
