@@ -64,7 +64,7 @@ const IN_A_DAY: f32 = 28.0;
 /// What is left of the stones a wall takes and of the bows that count, for crews of every skill.
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
 /// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it.
-const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, 0.84, 0.62];
+const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, 0.8, 0.62];
 const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
 /// Stones for every timber the garrison has to bar a breach with, beside an ordinary one's.
 const AT_A_BARRICADE: f32 = 0.75;
