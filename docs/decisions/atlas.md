@@ -39,7 +39,9 @@ What works today is described in the [README](../../README.md).
 - **D11.i30** (owner, 2026-12-28: "a habit should not keep up with a plan, go on"): On a march, no fixed habit may
   win as often as planning for the last castle. This answered "Should a habit be able to keep up with a plan? The
   worker and I recommend no; the next step would be to vary which of two castles is the harder one, so that neither
-  habit fits" and settles the aim of Q64.i28. By which rules it is reached stays interim.
+  habit fits" and settles the aim of Q64.i28. The next step named there is approved ("go on") and has not been built
+  yet; until it is, one habit keeps up on each of Normal and Hard, as Q64.i28 tells. By which rules the aim is
+  reached stays interim.
 - **D12.i30** (owner, 2026-12-28: "yes, do both recommendations."): The last castle asks for one crew only, and of two
   castles ahead the one that does not suit that crew gives twice as much. This answered "Should the last castle ask for
   one crew only, and the other castle give twice as much? I recommend keeping both, because together they make the
