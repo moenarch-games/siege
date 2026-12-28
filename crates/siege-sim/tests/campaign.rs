@@ -88,6 +88,9 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
     for seed in 0..12 {
         let mut march = Campaign::new(seed, Difficulty::Normal);
         let asked = march.asked().unwrap();
+        // The first one is for another crew: whoever only goes on from there trains the wrong one.
+        let first = &march.ahead()[0].scout;
+        assert_ne!(first.easiest(), Some(asked), "{seed}: {first:?}");
         on(&mut march, CLEAN);
         let [one, other] = march.ahead() else {
             panic!("a choice")
