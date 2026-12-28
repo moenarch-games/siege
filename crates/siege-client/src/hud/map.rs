@@ -5,7 +5,7 @@
 use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side, judged};
 use crate::march::March;
 use render_engine::glam::{Vec2, Vec4};
-use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, Stage};
+use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, More, Stage};
 use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
@@ -118,11 +118,14 @@ impl Hud {
             None => (
                 "One company, five castles. Who is lost stays lost; so are stones thrown."
                     .to_owned(),
-                match campaign.seat().scout.ease() {
-                    Some(Ease::Inviting | Ease::Fair) => "A crew that brings you in learns.",
-                    _ => "A crew that brings you in learns. The last castle, the seat, asks for one that has.",
-                }
-                .to_owned(),
+                match campaign.asked() {
+                    Some(way) => format!(
+                        "A crew that brings you in learns. The seat is weak only {}: train the {} crew.",
+                        through(way),
+                        engine(way)
+                    ),
+                    None => "A crew that brings you in learns.".to_owned(),
+                },
             ),
         };
         self.text(&first, line(92.0), 14.0, INK, Side::Left);
@@ -206,7 +209,14 @@ impl Hud {
         let seat = march.campaign.seat();
         self.rect(at, Vec2::new(width, SEAT * s), 8.0, PANEL);
         let name = at + Vec2::new(14.0, 17.0) * s;
-        let title = format!("At the end: {}, the seat", seat.name);
+        let title = match march.campaign.asked() {
+            Some(way) => format!(
+                "At the end: {}, the seat, weak only {}",
+                seat.name,
+                through(way)
+            ),
+            None => format!("At the end: {}, the seat", seat.name),
+        };
         self.text(&title, name, 16.0, INK, Side::Left);
         self.scout(&seat.scout, at + Vec2::Y * 28.0 * s, width);
         let line = at + Vec2::new(14.0, 28.0 + WAYS + 12.0) * s;
@@ -332,7 +342,7 @@ fn engine(way: WayIn) -> &'static str {
 
 /// What taking a castle by this way teaches; nothing to those who know it all.
 fn learns(scout: &Scout, way: WayIn) -> String {
-    match scout.skills[way as usize] {
+    match scout.means.skills[way as usize] {
         Skill::Veteran => String::new(),
         skill => format!("; {} crew {}", engine(way), skill.next().name()),
     }
@@ -359,7 +369,7 @@ fn crews(company: Company) -> Option<String> {
 fn asked(seat: &Scout, further: bool) -> String {
     let mut said = String::new();
     for way in WayIn::ALL {
-        let skill = seat.skills[way as usize];
+        let skill = seat.means.skills[way as usize];
         let better = skill.next();
         if further && better == skill {
             continue;
@@ -466,14 +476,20 @@ fn short(gives: Gives) -> String {
 }
 
 fn garrison(march: &March) -> String {
-    let (archers, guards) = march.campaign.at_the_seat();
+    let More {
+        archers,
+        guards,
+        ironbound,
+        ..
+    } = march.campaign.at_the_seat();
+    let gate = if ironbound { "An ironbound gate, " } else { "" };
     let guards = match guards {
         1 => "a man-at-arms".to_owned(),
         some => format!("{some} men-at-arms"),
     };
-    let more = format!("{archers} archers and {guards} more than elsewhere");
+    let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; each castle left untaken sends 2"),
+        0 => format!("{more}; each castle left untaken sends 2 archers"),
         1 => format!("{more}, with those of the castle you left"),
         some => format!("{more}, with those of the {some} castles you left"),
     }

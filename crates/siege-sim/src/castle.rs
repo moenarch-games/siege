@@ -13,6 +13,7 @@ use crate::material::Material;
 use crate::math::{Vector, turn};
 use crate::moat::Moat;
 use crate::mound::Mound;
+use crate::scout::WayIn;
 use crate::structure::{
     Blueprint, Courses, Frame, GAP, GATE_UNITS, PassageKind, Ring, Top, UNIT, hall_extents, side,
 };
@@ -31,6 +32,10 @@ const RANGE: f32 = 66.0;
 const YARD: f32 = 1.6;
 /// Level ground before the gate of a castle on a mound: a ram's length and a little.
 const FORECOURT: f32 = 7.2;
+/// The hill of a castle that is to be out of a tower's reach (metres).
+const HILL: f32 = 3.0;
+/// How low the walls are of one that heavy stones are to have a chance at (courses).
+const LOW: u16 = 4;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -341,6 +346,29 @@ impl Plan {
         self
     }
 
+    /// The plan as the lord of a march's end has it: see [`Castle::seat`].
+    fn hardened_but_for(mut self, way: WayIn, difficulty: Difficulty) -> Self {
+        self.strong = Strong {
+            walls: true,
+            gate: way != WayIn::Gate,
+            ground: true,
+        };
+        self = self.hardened(difficulty);
+        self.mound = HILL;
+        self.style.walls = Material::Granite;
+        self.style.towers = Material::Granite;
+        if way == WayIn::Wall {
+            let by = self.wall_courses - LOW;
+            self.wall_courses -= by;
+            self.flank_courses -= by;
+            self.inner_courses -= by;
+            for courses in &mut self.tower_courses {
+                *courses -= by;
+            }
+        }
+        self
+    }
+
     /// The ward's corners, counter-clockwise from above, the gate's side first and square to +Z.
     fn corners(&self) -> Vec<Vector> {
         let lengths: Vec<f32> = self
@@ -515,16 +543,44 @@ impl Plan {
     }
 }
 
+impl Strong {
+    /// Whether it is strong against those who go in this way.
+    #[must_use]
+    pub fn against(self, way: WayIn) -> bool {
+        match way {
+            WayIn::Wall => self.walls,
+            WayIn::Gate => self.gate,
+            WayIn::Over => self.ground,
+        }
+    }
+}
+
 impl Castle {
     /// The castle of `seed` at `difficulty`.
     #[must_use]
     pub fn generate(seed: u32, difficulty: Difficulty) -> Self {
+        Self::build(seed, difficulty, None)
+    }
+
+    /// The castle of `seed` as somebody would have it who can have everything: with thick walls, a strong
+    /// gate and a hill no tower gets up, but for what the crew that goes in this way knows how to deal with.
+    #[must_use]
+    pub fn seat(seed: u32, difficulty: Difficulty, but_for: WayIn) -> Self {
+        Self::build(seed, difficulty, Some(but_for))
+    }
+
+    fn build(seed: u32, difficulty: Difficulty, but_for: Option<WayIn>) -> Self {
         let mut draw = Draw {
             seed: u64::from(seed) ^ 0x51e6_e000_0000_0000,
             stream: 0,
         };
         let name = name(&mut draw);
-        let mut plan = Plan::draw(&mut draw).hardened(difficulty);
+        let mut plan = Plan::draw(&mut draw);
+        if let Some(way) = but_for {
+            plan = plan.hardened_but_for(way, difficulty);
+        } else {
+            plan = plan.hardened(difficulty);
+        }
         let (mut structure, mut corners) = plan.stack();
         // A plan with too many stones for the page is built lower.
         let too_many = |structure: &Blueprint| {

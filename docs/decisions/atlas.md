@@ -335,3 +335,45 @@ What works today is described in the [README](../../README.md).
   any kind mostly opens the seat, so which one it is weighs little. A seat that only the crew it asks for can open did not
   change that when marches were thrown for. Recommended as the next step, not yet tried: of the two castles ahead let one
   teach the crew the seat asks for and give little, and the other give much and teach another, so that the choice costs something.
+- **Q58.i28** What makes a plan for the seat pay (answers Q57.i27, replaces the choice in Q55.i27)? Interim: on Normal and Hard
+  the seat asks for the crew of one engine, the trebuchet or the ram, and only for that one. It stands on a hill no tower gets
+  up, and its lord has prepared against the other: a gate bound with iron behind low walls, or walls no stone cracks around a
+  plain gate under many bows. The low walls are cramped with iron, so that light stones hardly crack them: 300 kg opened 8 such
+  seats of 24, 450 kg 17, 600 kg 23. At the gate a crew with screens won 21 of 24, one without 1 of 24, though it had veterans
+  at the trebuchet. The map says from the first day which crew it is. On marches 6101
+  to 6164, Normal and Hard, which nothing was tuned on, who trained that crew won 89 of 128 and who chose by what the map says
+  84; who followed the scout won 55, always the easiest castle 68, always the hardest 72, and who trained another crew 42.
+  Before, on 5901 to 5964, planning won 77, following the scout 89 and the habits 76 and 60. Recommended to keep.
+- **Q59.i28** What does the choice between two castles cost (Q46.i24, Q57.i27)? Interim: one of the two is always weak against
+  the engine whose crew the seat asks for, and gives three people or stones; the other is strong against it and gives six.
+  Before, the harder one gave more. So who trains for the seat comes there with fewer people and stones, and who takes
+  more comes with the wrong crew. The first castle, which nobody chooses, suits another engine, too: as long as it did not, the
+  habits got the right crew by accident, because the way of a crew that has learned looks easiest from then on, and on Hard they
+  won as often as the planner. On Easy the seat asks for no crew and the harder castle still gives more. Recommended to keep.
+- **Q60.i28** Has this changed how hard Normal and Hard are (Q39.i23, Q55.i27)? Interim: yes, in both directions, and as little
+  as was needed. Castles on the way have two archers and a man-at-arms fewer on Normal and Hard, for before that a third of the
+  first sieges failed by luck and took the plan with them; a castle left untaken sends two archers to the seat instead of an
+  archer and a man-at-arms; the seat has three men-at-arms and five to
+  fifteen archers more than elsewhere. Easy has the numbers it had. Who follows the scout now wins 53 of 128 on Normal
+  and 71 on Hard instead of 42 and 47 of 64, who plans 100 and 88; Easy was won 32 times of 32 by everybody. The owner decides whether a march
+  without a plan should be won more often than that. Recommended to leave the numbers until somebody has played a march by hand.
+- **Q61.i28** May the seat ask for the tower, too (Q56.i27)? Interim: no. Tried on seats of their own: mail for the party on the
+  bridge, at any strength, changed nothing; on a hill the longer bridge of a seasoned crew reached the wall and the storm still
+  failed (2 of 7 on Normal, none of 7 on Hard). What decides a storm is how many wait at the bridge, so how long stones have
+  worked before, and hardly who pushes the tower. So a tower's crew is still worth less than the others: it opens castles on
+  the way. Recommended to give it something of its own only when towers are looked at anyway.
+- **Q62.i28** What has the scout learned (Q49.i24, Q53.i26)? Interim: it counts people for water, for engines that rake a tower
+  and for every slope, and says so for cramped walls and for a gate with more blows than the day holds. A way into the seat that looked fair or inviting was taken by
+  265 of 305 companies on marches 6101 to 6164 (145 of 169 before), one that looked hard by 57 of 273. How likely a
+  castle on the way is to fall was fitted to some 1200 sieges of these marches: it had said one in two of gates that fell nine
+  times in ten. Recommended to keep, and to measure again after every change to garrison or engines.
+- **Q63.i28** How well does the scripted gunner play? Interim: better than before, so numbers from before this change are not
+  comparable with later ones. It throws lower at a wall (at two fifths of its height instead of over the half: 28 of 40
+  ordinary walls instead of 14), keeps half as many stones again as the scout asks for before it throws any at engines, and
+  sends the ram while 150 seconds of the day are left: before, trained rams on Hard lost half of such seats, nearly all
+  at dusk and with most of their people standing. The length of the day (Q38) is unchanged. Recommended to keep one gunner for all measuring.
+- **Q64.i28** Does planning beat every habit on every difficulty (Q58.i28)? Interim: no. Over both difficulties each habit won
+  little more than half of the marches, but on each one of them keeps up. On marches 5901 to 5964 and 6101 to 6164, always the
+  easiest castle won 84 of 128 on Hard, training the asked crew 88; always the hardest won 88 on Normal, training it 100. On
+  Normal the castle that teaches the asked crew mostly looks the harder one of the two, on Hard the easier. Recommended as the
+  next step, not tried: draw for every pair which of the two looks harder, so that neither habit leads to the right crew.

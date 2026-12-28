@@ -193,7 +193,7 @@ fn at_the_wall(siege: &Siege, heeds: Heeds) -> Vector {
             let mark = passage.centre + turned.rotate(Vector(along, 0.0, 0.0));
             (
                 mark,
-                (breach.height * 0.55 + over).max(1.0),
+                (breach.height * 0.4 + over).max(1.0),
                 passage.half_depth,
             )
         }
@@ -492,10 +492,11 @@ fn side(siege: &Siege, heeds: Heeds) -> usize {
         .unwrap_or(0)
 }
 
-/// Whether there are more stones than the wall is said to take.
+/// Whether there are more stones than the wall takes, and half as many again: it takes what the scout says
+/// only two times in three.
 fn spares_stones(siege: &Siege) -> bool {
     let takes = siege.scout().wall.map_or(0.0, |way| way.needs.stones);
-    f32::from(siege.stones()) > takes + 1.0
+    f32::from(siege.stones()) > 1.5 * takes + 1.0
 }
 
 /// Whether the ram should go back while it still can: more of its people are hurt than fit, and it
@@ -507,8 +508,11 @@ fn spares(siege: &Siege, engine: usize) -> bool {
 }
 
 /// Whether the ram had better wait in its camp: for wounds to be bound up, and as long as there are
-/// stones to thin those on the walls with.
+/// stones to thin those on the walls with. Not when the day is getting short.
 fn waits(siege: &Siege, stones_too: bool) -> bool {
+    if siege.daylight().is_some_and(|left| left < FOR_THE_RAM) {
+        return false;
+    }
     let (fit, hurt) = siege.besiegers().resting(siege.people());
     let garrison = siege.garrison();
     let threats = garrison.throwers().iter().any(|thrower| !thrower.is_lost());
@@ -520,6 +524,8 @@ fn waits(siege: &Siege, stones_too: bool) -> bool {
     let thick = threats || bows >= TOO_MANY;
     fit < 8 && hurt > 0 || stones_too && siege.stones() > FOR_THE_WALL && thick
 }
+/// What the way to the gate and the blows on it take of a day (seconds).
+const FOR_THE_RAM: f32 = 150.0;
 const HALF_WAY: f32 = 14.0;
 /// So many bows on the last stretch before the gate are worth waiting for.
 const TOO_MANY: usize = 9;

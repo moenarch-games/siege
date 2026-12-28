@@ -1,11 +1,15 @@
 //! Has the gunner play whole campaigns, to see what the march asks of different players:
 //! `cargo run --release -p siege-sim --example campaign -- FROM TO DIFFICULTY [PLAYER..]` plays the
 //! marches of those seeds with every player, or with those named. Prints a line for each march (what
-//! became of each castle, and people and stones after it) and adds them up. `ahead FROM TO DIFFICULTY`
-//! only lists the castles. `seat FROM TO DIFFICULTY PEOPLE:STONES..` has companies of those sizes try the
-//! last castle of those marches by each way in, with crews of the skill `SKILL` (0 to 2), and adds up how the scout's word for it held; `castle`
-//! does so with the castles of those seeds. `dice FROM TO DIFFICULTY [PLAYER..]` throws for the sieges by how
-//! the gunner's went instead of playing them. `THREADS` is how many are played at once.
+//! became of each castle, and people and stones after it) and adds them up. `dice` before the seeds throws
+//! for the sieges by the scout's word instead of playing them, which takes no time and is only as good as
+//! that word. `THREADS` is how many are played at once.
+//!
+//! `ahead FROM TO DIFFICULTY` only lists the castles, `asks FROM TO DIFFICULTY` how much each seat takes by
+//! each way with a crew of each skill. `seat FROM TO DIFFICULTY PEOPLE:STONES..` has companies of those
+//! sizes try the seats of those marches by each way in, or by the way `WAY` alone (`Wall`, `Gate`, `Over`,
+//! or `Asked`: the one the seat asks for, or `Others`), with a crew of the skill `SKILL` (0 to 2) for it,
+//! and adds up how the scout's word held; `castle` does so with the castles of those seeds.
 
 use siege_sim::campaign::{Company, FEWEST, Gives, Halt, Report, Stage};
 use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, shot_at};
@@ -27,15 +31,21 @@ enum Pick {
     Hardest,
     /// Without looking.
     First,
+    /// By which teaches the crew the seat asks for best, or the crew so many ways after it: a player who
+    /// has read the seat and looks at nothing else, or who has read it wrong.
+    Trains(usize),
 }
 
 /// How it chooses a castle, and the plan it follows there: none is the way the map names for the sake of
 /// the seat, and `Read` the way that looks easiest.
 type Player = (&'static str, Pick, Option<Plan>);
-const PLAYERS: [Player; 9] = [
+const PLAYERS: [Player; 12] = [
+    ("easy", Pick::Cheapest, Some(Plan::Read)),
+    ("hard", Pick::Hardest, Some(Plan::Read)),
+    ("right", Pick::Trains(0), None),
+    ("wrong1", Pick::Trains(1), None),
+    ("wrong2", Pick::Trains(2), None),
     ("plans", Pick::Plans, None),
-    ("cheapest", Pick::Cheapest, None),
-    ("hardest", Pick::Hardest, None),
     ("scout", Pick::Weighs, Some(Plan::Read)),
     ("blind", Pick::First, Some(Plan::Read)),
     ("both", Pick::First, Some(Plan::Both)),
@@ -78,7 +88,25 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
         Pick::Cheapest => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
         Pick::First => 0,
+        Pick::Trains(off) => {
+            let way = trains(campaign, off);
+            by(&|halt| -halt.scout.chance(way))
+        }
     }
+}
+
+fn said_of(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "wall",
+        WayIn::Gate => "gate",
+        WayIn::Over => "over",
+    }
+}
+
+/// The way in whose crew a player trains who takes the seat to ask for the one so many after it.
+fn trains(campaign: &Campaign, off: usize) -> WayIn {
+    let asked = campaign.asked().unwrap_or(WayIn::Wall);
+    WayIn::ALL[(asked as usize + off) % 3]
 }
 
 /// Whether to raise the siege: the light goes, or many of the company are down and there is little to show
@@ -213,8 +241,9 @@ fn march(
     known: &Known,
 ) -> March {
     let mut dice = Dice(u64::from(seed) << 8 ^ name.len() as u64);
-    let mut campaign = Campaign::new(seed, difficulty);
-    let mut line = format!("MARCH;{};{seed};{name}", difficulty.name());
+    let mut campaign = begun(seed, difficulty);
+    let asked = campaign.asked().map_or("none", said_of);
+    let mut line = format!("MARCH;{};{seed};{name}, {asked}", difficulty.name());
     let mut at_the_seat = None;
     let first = campaign.seat().scout.least().unwrap_or(9.0);
     let mut said = [first; 2];
@@ -228,16 +257,21 @@ fn march(
         let halt = &campaign.ahead()[castle];
         let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
         let way = match plan {
+            _ if last => easiest,
+            None if let Pick::Trains(off) = how => {
+                let way = trains(&campaign, off);
+                if halt.scout.chance(way) > 0.5 {
+                    way
+                } else {
+                    easiest
+                }
+            }
             None => halt.then.map_or(easiest, |then| then.way),
             _ => easiest,
         };
         let reads = matches!(plan, None | Some(Plan::Read));
         let plan = plan.filter(|_| !reads).unwrap_or(way.plan());
-        let name = match way {
-            WayIn::Wall => "wall",
-            WayIn::Gate => "gate",
-            WayIn::Over => "over",
-        };
+        let name = said_of(way);
         line += &format!("; {name} {:.2}", halt.scout.takes(way).unwrap_or(9.0));
         let scenario = campaign.scenario(castle).expect("it is ahead");
         // A company of a few waits for its hurt and lets a castle be; one who reads the castles does so
@@ -285,9 +319,7 @@ fn march(
     }
     let past = campaign.past().iter();
     let won = campaign.stage() == Stage::Won;
-    if practice.is_some() {
-        println!("{line}; {}", if won { "WON" } else { "lost" });
-    }
+    println!("{line}; {}", if won { "WON" } else { "lost" });
     March {
         won,
         taken: past.clone().filter(|account| account.report.taken).count(),
@@ -295,6 +327,50 @@ fn march(
         said,
         lost: past.map(|a| a.report.fell - a.found).sum(),
     }
+}
+
+/// The march of a seed, drawn once for all players.
+fn begun(seed: u32, difficulty: Difficulty) -> Campaign {
+    static BEGUN: Mutex<Option<HashMap<(u32, Difficulty), Campaign>>> = Mutex::new(None);
+    let known = |begun: &mut Option<HashMap<_, Campaign>>| {
+        begun
+            .get_or_insert_default()
+            .get(&(seed, difficulty))
+            .cloned()
+    };
+    if let Some(campaign) = known(&mut BEGUN.lock().expect("no panic")) {
+        return campaign;
+    }
+    let campaign = Campaign::new(seed, difficulty);
+    let mut begun = BEGUN.lock().expect("no panic");
+    let begun = begun.get_or_insert_default();
+    begun.insert((seed, difficulty), campaign.clone());
+    campaign
+}
+
+/// How much the seat takes of a whole company by each way, for crews of every skill.
+fn asks(seed: u32, difficulty: Difficulty) {
+    let campaign = Campaign::new(seed, difficulty);
+    let ways = WayIn::ALL.map(|way| {
+        let by = siege_sim::Skill::ALL.map(|skill| {
+            let mut skills = siege_sim::Skills::default();
+            skills[way as usize] = skill;
+            let means = siege_sim::Means {
+                people: 22,
+                stones: 10,
+                skills,
+            };
+            let takes = campaign.seat().scout.with(means).takes(way);
+            format!("{:.2}", takes.unwrap_or(9.0))
+        });
+        let mark = if campaign.asked() == Some(way) {
+            "*"
+        } else {
+            ""
+        };
+        format!("{way:?}{mark} {}", by.join(" "))
+    });
+    println!("{seed}: {} {:?}", ways.join(" | "), campaign.at_the_seat());
 }
 
 /// The castles of a march for one who takes the first of them all.
@@ -348,20 +424,27 @@ fn try_the_seat(
     way: WayIn,
     practice: &Practice,
 ) -> Option<Tried> {
-    let scenario = if seat {
-        let campaign = Campaign::new(seed, difficulty);
-        let mut scenario = Scenario::castle(campaign.seat().seed, difficulty);
-        let (archers, guards) = campaign.at_the_seat();
-        scenario.garrison.archers += archers;
-        scenario.garrison.guards += guards;
-        scenario
+    let (mut scenario, asked) = if seat {
+        let campaign = begun(seed, difficulty);
+        (campaign.scenario_at_the_seat(), campaign.asked())
     } else {
-        Scenario::castle(seed, difficulty)
+        (Scenario::castle(seed, difficulty), None)
     };
-    let mut scenario = scenario;
     (scenario.company, scenario.stones) = (people, stones);
     let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
-    scenario.skills = [siege_sim::Skill::ALL[skill]; 3];
+    scenario.skills = Default::default();
+    scenario.skills[way as usize] = siege_sim::Skill::ALL[skill];
+    scenario.crews[way as usize] = if skill > 0 {
+        [6, 8, 16][way as usize]
+    } else {
+        0
+    };
+    if let Ok(only) = std::env::var("WAY") {
+        let asks = asked == Some(way);
+        if !(only == format!("{way:?}") || only == "Asked" && asks || only == "Others" && !asks) {
+            return None;
+        }
+    }
     let mut siege = Siege::new(scenario);
     let scout = *siege.scout();
     let (takes, plan, told) = match way {
@@ -499,10 +582,14 @@ fn main() {
         .is_some_and(|arg| arg == "seat" || arg == "castle");
     let seat = args.first().is_some_and(|arg| arg == "seat");
     let dice = args.first().is_some_and(|arg| arg == "dice");
-    let args = &args[usize::from(only_lists || tries || dice)..];
+    let asks_only = args.first().is_some_and(|arg| arg == "asks");
+    let args = &args[usize::from(only_lists || tries || dice || asks_only)..];
     let number = |i: usize| args[i].parse::<u32>().expect("a seed");
     let (from, to) = (number(0), number(1));
     let difficulty = Difficulty::named(&args[2]).expect("easy, normal or hard");
+    if asks_only {
+        return (from..=to).for_each(|seed| asks(seed, difficulty));
+    }
     if only_lists {
         return (from..=to).for_each(|seed| ahead(seed, difficulty));
     }

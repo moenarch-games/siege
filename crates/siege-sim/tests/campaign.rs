@@ -1,7 +1,9 @@
 //! A campaign: the same seed is the same march, and what a siege costs and leaves goes on to the
 //! next. `cargo run --release -p siege-sim --example campaign` has the gunner play whole ones.
 
-use siege_sim::campaign::{Company, FEWEST, Gives, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage};
+use siege_sim::campaign::{
+    Company, FEWEST, Gives, Halt, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage,
+};
 use siege_sim::{
     Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege, Skill,
     Skills, WayIn,
@@ -77,6 +79,43 @@ fn a_seed_is_the_same_march_with_a_choice_at_every_castle_between() {
         }
         assert_eq!(campaign.stage(), Stage::Won);
     }
+}
+
+/// What brings one nearer to the seat is not what gives most.
+#[test]
+fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
+    let mut chosen = 0;
+    for seed in 0..12 {
+        let mut march = Campaign::new(seed, Difficulty::Normal);
+        let asked = march.asked().unwrap();
+        // The first one is for another crew: whoever only goes on from there trains the wrong one.
+        let first = &march.ahead()[0].scout;
+        assert_ne!(first.easiest(), Some(asked), "{seed}: {first:?}");
+        on(&mut march, CLEAN);
+        let [one, other] = march.ahead() else {
+            panic!("a choice")
+        };
+        let is_weak = |halt: &Halt| {
+            let castle = Castle::generate(halt.seed, Difficulty::Normal);
+            !castle.strong.against(asked)
+        };
+        assert_ne!(is_weak(one), is_weak(other), "{seed}: one is for that crew");
+        let (suits, not) = if is_weak(one) {
+            (one, other)
+        } else {
+            (other, one)
+        };
+        let (Some(Gives::People(less) | Gives::Stones(less)), more) = (suits.gives, not.gives)
+        else {
+            continue;
+        };
+        assert_eq!(less, 3, "{seed}");
+        if let Some(Gives::People(more) | Gives::Stones(more)) = more {
+            assert_eq!(more, 6, "{seed}");
+            chosen += 1;
+        }
+    }
+    assert!(chosen > 0);
 }
 
 #[test]
@@ -168,31 +207,34 @@ fn the_hurt_come_back_and_an_abbey_heals_at_once() {
     assert!(march.company().fit <= MOST_PEOPLE && march.company().stones <= MOST_STONES);
 }
 
-/// So many people and stones, with one crew that has taken a castle.
-fn with_a_crew(people: u16, stones: u16, way: WayIn) -> Means {
-    let mut skills = Skills::default();
-    skills[way as usize] = Skill::Seasoned;
-    Means {
-        people,
-        stones,
-        skills,
-    }
-}
-
 #[test]
-fn the_seat_can_be_taken_by_a_company_that_lost_little_and_learned() {
-    // On the first day it looks hard: that is what the crews are for.
-    let mut asked = (0, 0);
+fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
+    let mut asked = [0; 3];
     for seed in 0..24u32 {
         let march = Campaign::new(seed, Difficulty::ALL[seed as usize % 3]);
         let seat = &march.seat().scout;
-        let is_fair = |means| seat.with(means).ease().is_some_and(|it| it != Ease::Hard);
-        let learned = WayIn::ALL.map(|way| is_fair(with_a_crew(22, 10, way)));
-        assert!(learned.contains(&true), "{seed}: {seat:?}");
-        // Easy asks for nothing.
-        if march.difficulty() != Difficulty::Easy {
-            asked.0 += u32::from(seat.ease().is_none_or(|it| it == Ease::Hard));
-            asked.1 += 1;
+        // A company that has lost little, with one crew of this skill.
+        let looks = |way: WayIn, skill: Skill| {
+            let mut skills = Skills::default();
+            skills[way as usize] = skill;
+            let whole = Means {
+                people: 22,
+                stones: 11,
+                skills,
+            };
+            seat.with(whole).takes(way).unwrap_or(9.0)
+        };
+        match march.asked() {
+            None => assert_eq!(march.difficulty(), Difficulty::Easy),
+            Some(asks) => {
+                asked[asks as usize] += 1;
+                assert_eq!(seat.ease(), Some(Ease::Hard), "{seed}: on the first day");
+                assert!(looks(asks, Skill::Seasoned) <= 0.95, "{seed}: {seat:?}");
+                for way in WayIn::ALL.into_iter().filter(|&way| way != asks) {
+                    let takes = looks(way, Skill::Veteran);
+                    assert!(takes > 1.0, "{seed}, {way:?} beside {asks:?}: {takes}");
+                }
+            }
         }
         // What it asks for is what makes it fair, and no less is enough.
         for way in WayIn::ALL {
@@ -219,7 +261,7 @@ fn the_seat_can_be_taken_by_a_company_that_lost_little_and_learned() {
             );
         }
     }
-    assert!(4 * asked.0 >= 3 * asked.1, "only {asked:?} ask for a crew");
+    assert!(asked[0] > 0 && asked[1] > 0, "{asked:?}");
 }
 
 #[test]
@@ -316,10 +358,10 @@ fn castles_left_behind_stand_at_the_seat() {
     };
     let (clean, skipped) = (to_the_seat(true), to_the_seat(false));
     let garrison = |march: &Campaign| march.scenario(0).unwrap().garrison;
-    let own = Castle::generate(clean.seat().seed, Difficulty::Normal).garrison;
+    let way = clean.asked().unwrap();
+    let own = Castle::seat(clean.seat().seed, Difficulty::Normal, way).garrison;
     assert!(garrison(&clean).archers > own.archers);
-    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 4);
-    assert!(garrison(&skipped).guards >= garrison(&clean).guards + 4);
+    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 8);
     assert_eq!(skipped.left_behind(), 4);
     let siege = Siege::new(skipped.scenario(0).unwrap());
     assert_eq!(

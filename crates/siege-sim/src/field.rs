@@ -147,7 +147,7 @@ pub enum Event {
 const STRIKING_SPEED: f32 = 1.5;
 /// The same for blows on the gate and the ram, which are added up instead.
 const SOFT_SPEED: f32 = 0.6;
-/// Below this share of a block's whole strength a blow leaves no crack.
+/// Below this share of a block's whole strength a blow leaves no crack; of one that is cramped, below more.
 const CRACKING_SHARE: f32 = 0.2;
 /// A boulder's blow also cracks the blocks around it: all of it at the blow, none this far away
 /// (metres).
@@ -416,6 +416,13 @@ impl Field {
             piece.whole = piece.strength;
         }
         id
+    }
+
+    /// Cramps a block to its neighbours with iron: only a blow so many times as hard as elsewhere cracks it.
+    pub(crate) fn cramp(&mut self, id: PieceId, cramps: f32) {
+        if let Some(piece) = self.pieces.get_mut(&id) {
+            piece.whole = piece.whole.map(|whole| whole * cramps);
+        }
     }
 
     /// Stands a block that nothing moves until it is [freed](Self::free).

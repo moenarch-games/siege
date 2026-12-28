@@ -6,17 +6,17 @@
 //! The seed and the difficulty decide the castles and what they give, [`Report`]s decide the rest: a
 //! campaign is its seed, its difficulty and what happened, which is all there is to keep of it.
 
-use crate::castle::Difficulty;
+use crate::castle::{Castle, Difficulty};
 use crate::hash::unit;
 use crate::people::{Health, Side};
 use crate::scenario::Scenario;
-use crate::scout::{Ease, Means, Scout, WayIn};
+use crate::scout::{Ease, Means, Scout, UNSCREENED, WayIn};
 use crate::siege::{Banner, Outcome, Siege};
 use crate::skill::{Crew, ENOUGH, Skill, Skills};
 use crate::structure::PassageKind;
 
 /// Raised whenever a kept campaign would come out as another one.
-pub const RULES: u32 = 3;
+pub const RULES: u32 = 4;
 /// Castles on a march, with the seat.
 pub const LEGS: usize = 5;
 /// The largest company: a crew for each of the three engines.
@@ -34,13 +34,58 @@ const FROM_BROKEN: u16 = 8;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
 const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
-/// Archers and men-at-arms the seat has beside its own: on Easy the first of these, else as many as it
-/// takes to look hard to the company that sets out, and no more men-at-arms than a tower can meet. And those
-/// it gets from every castle left untaken.
-const AT_THE_SEAT: [(u16, u16); 5] = [(2, 1), (5, 2), (7, 3), (9, 3), (12, 3)];
-const FROM_BEHIND: (u16, u16) = (1, 1);
-/// The seat is the one of so many castles that asks most for a crew, and the first castle the gentlest of
-/// so many.
+/// Each of two castles is the best of so many for what it is there for.
+const PAIRS: usize = 3;
+/// What the seat has beside its own on Easy, where its lord has prepared for nothing.
+const UNPREPARED: More = More {
+    archers: 2,
+    guards: 1,
+    timber: 0,
+    ironbound: false,
+};
+/// The ways in the seat may be open to. Not over a wall: a storm there is won or lost by how long stones have
+/// worked on the wall before it, and hardly by who pushes the tower.
+const ASKED: [WayIn; 2] = [WayIn::Wall, WayIn::Gate];
+/// And elsewhere, by that way: its lord has prepared against the others, with an ironbound gate against the
+/// ram, or timber to bar breaches with against stones. A gate has as many bows over it as it takes to look hard
+/// to a crew that has learned nothing; a wall is [cramped](CRAMPS) for that.
+const PREPARED: [&[More]; 2] = {
+    const fn at_the_gate(archers: u16) -> More {
+        More {
+            archers,
+            guards: 3,
+            timber: 9,
+            ironbound: false,
+        }
+    }
+    [
+        &[More {
+            archers: 5,
+            guards: 3,
+            timber: 0,
+            ironbound: true,
+        }],
+        &[
+            at_the_gate(5),
+            at_the_gate(8),
+            at_the_gate(11),
+            at_the_gate(15),
+        ],
+    ]
+};
+/// The archers and men-at-arms its lord has called from every castle on the way, where he has prepared: so
+/// that a siege there goes by how it is led more than by luck, and it is the seat that asks for something.
+const CALLED: (u16, u16) = (2, 1);
+/// The archers that get to it from every castle left untaken.
+const FROM_BEHIND: u16 = 2;
+/// What a gate bears that is bound with iron: more blows than a day holds.
+const IRON: f32 = 8.0;
+/// How much harder a blow has to be to crack a seat's masonry, whose blocks are cramped with iron, by the way in
+/// it is open to. Through a low wall stones of 300 kg opened 8 such seats of 24, stones of 450 kg 17 and
+/// stones of 600 kg 23. Around a gate no stone cracks it, or a trebuchet would open what is the ram's.
+const CRAMPS: [f32; 2] = [8.0, 30.0];
+/// The seat is drawn from so many castles, or twice as many where it has to ask for a crew, and the first
+/// castle is the gentlest of so many.
 const SEATS: u64 = 8;
 /// How many work each engine, by the way in it is for.
 const BANDS: [u16; 3] = [6, 8, 16];
@@ -55,6 +100,17 @@ pub enum Gives {
     Stones(u16),
     /// An abbey: whoever falls here is nursed and none of them is lost, and all the hurt are well.
     Abbey,
+}
+
+/// What the seat has beside what is its own as a castle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct More {
+    pub archers: u16,
+    pub guards: u16,
+    /// To bar breaches with.
+    pub timber: u16,
+    /// Its gate is bound with iron.
+    pub ironbound: bool,
 }
 
 /// Those who march, and what they carry.
@@ -307,8 +363,9 @@ pub struct Campaign {
     past: Vec<Account>,
     ahead: Vec<Halt>,
     seat: Halt,
-    /// One of [`AT_THE_SEAT`].
-    more: (u16, u16),
+    /// What it has beside its own, and the crew it asks for by that.
+    more: More,
+    asked: Option<WayIn>,
 }
 
 /// Draws the seed of a castle of a campaign.
@@ -322,7 +379,9 @@ fn drawn(seed: u32, stream: u64) -> u32 {
 }
 
 /// The people and stones of a company that has lost little on the way: the seat has to look fair to it.
-const WHOLE: (u16, u16) = (22, 10);
+const WHOLE: (u16, u16) = (22, 11);
+/// And those of one that has gained much: without the crew the seat asks for it has to look hard to them too.
+const MANY: (u16, u16) = (27, 12);
 
 /// How much of ordinary means the easiest way into a castle takes.
 fn hardness(scout: &Scout) -> f32 {
@@ -335,29 +394,51 @@ fn gentleness(scout: &Scout) -> f32 {
     WayIn::ALL.into_iter().map(by).fold(f32::MIN, f32::max)
 }
 
-/// From here on a castle asks for a crew, by [`as_a_seat`].
-const ASKS: f32 = 2.0;
-
-/// How well a castle does for a seat that asks for a crew: the harder the better, but fair to a whole
-/// company that has seasoned this crew, and hard to the one that sets out. If none of those drawn is so,
-/// one that is fair by it will do, or one that is fair at all.
-fn as_a_seat(green: &Scout, asks: WayIn) -> f32 {
+/// What a way into a seat takes of such a company, if its crew has this skill.
+fn asked_of(seat: &Scout, (people, stones): (u16, u16), skill: Skill, way: WayIn) -> f32 {
     let mut skills = Skills::default();
-    skills[asks as usize] = Skill::Seasoned;
-    let (people, stones) = WHOLE;
-    let seasoned = green.with(Means {
+    skills[way as usize] = skill;
+    let means = Means {
         people,
         stones,
         skills,
-    });
-    let seasoned = seasoned.takes(asks).unwrap_or(f32::INFINITY);
-    let is_hard = green.ease().is_none_or(|ease| ease == Ease::Hard);
-    match (Ease::of(seasoned) != Ease::Hard, is_hard) {
-        (true, true) => ASKS + seasoned,
-        (true, false) => 1.0 + hardness(green),
-        (false, false) => hardness(green),
-        _ => -hardness(green),
+    };
+    seat.with(means).takes(way).unwrap_or(f32::INFINITY)
+}
+
+fn is_hard(takes: f32) -> bool {
+    Ease::of(takes) == Ease::Hard
+}
+
+/// How many of the other ways into a seat are hard even to a crew that has learned all there is.
+fn shut(seat: &Scout, asks: WayIn) -> usize {
+    let others = WayIn::ALL.into_iter().filter(|&way| way != asks);
+    let shut = others.filter(|&way| is_hard(asked_of(seat, WHOLE, Skill::Veteran, way)));
+    shut.count()
+}
+
+/// Of so many castles still to come, how many teach a crew what is wanted of them.
+const TEACHES: f32 = 0.5;
+
+/// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
+/// at so many castles before it.
+fn hopes(seat: &Scout, to_come: usize) -> f32 {
+    if to_come == 0 {
+        return seat.best_chance();
     }
+    let further = WayIn::ALL.map(|way| {
+        let mut means = seat.means;
+        let skill = &mut means.skills[way as usize];
+        *skill = skill.next();
+        hopes(&seat.with(means), to_come - 1)
+    });
+    let further = further.into_iter().fold(0.0, f32::max);
+    TEACHES * further + (1.0 - TEACHES) * hopes(seat, to_come - 1)
+}
+
+/// Whether a castle is weak against those who go in this way.
+fn is_weak(castle: u32, difficulty: Difficulty, way: WayIn) -> bool {
+    !Castle::generate(castle, difficulty).strong.against(way)
 }
 
 /// The castle with the most of something among those drawn at `stream`.
@@ -367,10 +448,15 @@ fn most(
     scenario: impl Fn(u32) -> Scenario,
     of: impl Fn(&Scout) -> f32,
 ) -> (Siege, u32) {
-    let castles = (0..some).map(|index| {
-        let castle = drawn(seed, stream + index);
-        (Siege::new(scenario(castle)), castle)
-    });
+    let some = (0..some).map(|index| drawn(seed, stream + index));
+    best(
+        some.map(|castle| (Siege::new(scenario(castle)), castle)),
+        of,
+    )
+}
+
+/// The castle with the most of something among these.
+fn best(castles: impl Iterator<Item = (Siege, u32)>, of: impl Fn(&Scout) -> f32) -> (Siege, u32) {
     castles
         .reduce(|a, b| {
             if of(b.0.scout()) > of(a.0.scout()) {
@@ -382,12 +468,67 @@ fn most(
         .expect("some are drawn")
 }
 
-/// The castle of `seed` as the seat, with so many archers and men-at-arms beside its own.
-fn seat(seed: u32, difficulty: Difficulty, (archers, guards): (u16, u16)) -> Scenario {
+/// The castle of `seed` on the way to a seat that asks for a crew, or for none.
+fn on_the_way(seed: u32, difficulty: Difficulty, asked: Option<WayIn>) -> Scenario {
     let mut scenario = Scenario::castle(seed, difficulty);
-    scenario.garrison.archers += archers;
-    scenario.garrison.guards += guards;
+    if asked.is_some() {
+        let (archers, guards) = CALLED;
+        scenario.garrison.archers -= archers;
+        scenario.garrison.guards -= guards;
+    }
     scenario
+}
+
+/// The castle of `seed` as the seat.
+fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> Scenario {
+    let mut scenario = asked.map_or_else(
+        || Scenario::castle(seed, difficulty),
+        |way| Scenario::before(Castle::seat(seed, difficulty, way)),
+    );
+    scenario.garrison.archers += more.archers;
+    scenario.garrison.guards += more.guards;
+    scenario.garrison.timber += more.timber;
+    if more.ironbound {
+        scenario.gate_toughness = IRON;
+    }
+    if let Some(way) = asked {
+        scenario.cramps = CRAMPS[way as usize];
+    }
+    scenario
+}
+
+/// The first of the castles drawn, with the fewest beside its own, that does for a seat that asks for this
+/// crew: hard to a company that has learned nothing and to one whose other crews have learned all there is, and
+/// fair to one that has seasoned this crew. If none does, the one that comes nearest.
+fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More) {
+    #[allow(clippy::type_complexity)]
+    let mut best: Option<((bool, usize, f32), (Siege, u32, More))> = None;
+    for castle in (0..2 * SEATS).map(|index| drawn(seed, 100 + index)) {
+        for &more in PREPARED[way as usize] {
+            let siege = Siege::new(seat(castle, difficulty, Some(way), more));
+            let scout = *siege.scout();
+            let shut = shut(&scout, way);
+            let is_fair = !is_hard(asked_of(&scout, WHOLE, Skill::Seasoned, way));
+            let green = asked_of(&scout, MANY, Skill::Green, way);
+            // A gate has to look hard for its bows alone.
+            let green = match way {
+                WayIn::Gate => green / UNSCREENED,
+                _ => green,
+            };
+            // Rather one that asks for too little than one that nobody takes.
+            let fits = (is_fair, shut, if is_fair { green } else { -green });
+            if best.as_ref().is_none_or(|(known, _)| fits > *known) {
+                best = Some((fits, (siege, castle, more)));
+            }
+            if shut == 2 && is_fair && is_hard(green) {
+                return best.expect("this one at least").1;
+            }
+            if shut < 2 || !is_fair {
+                break;
+            }
+        }
+    }
+    best.expect("some are drawn").1
 }
 
 impl Campaign {
@@ -395,25 +536,21 @@ impl Campaign {
     #[must_use]
     pub fn new(seed: u32, difficulty: Difficulty) -> Self {
         // The crew the seat asks for is what the march is about.
-        let asked = WayIn::ALL[drawn(seed, 99) as usize % WayIn::ALL.len()];
-        let fit = |scout: &Scout| as_a_seat(scout, asked);
-        let with = |more| {
-            let seats = |castle| seat(castle, difficulty, more);
-            (most(seed, (100, SEATS), seats, fit), more)
-        };
-        let [few, strong @ ..] = AT_THE_SEAT;
-        let ((siege, castle), more) = if difficulty == Difficulty::Easy {
-            with(few)
-        } else {
-            let asks = |siege: &Siege| fit(siege.scout()) >= ASKS;
-            let mut tried = strong.into_iter().map(with);
-            let first = tried.next().expect("there are four");
-            if asks(&first.0.0) {
-                first
-            } else {
-                tried.find(|it| asks(&it.0.0)).unwrap_or(first)
-            }
-        };
+        let way = ASKED[drawn(seed, 99) as usize % ASKED.len()];
+        let asked = (difficulty != Difficulty::Easy).then_some(way);
+        let (siege, castle, more) = asked.map_or_else(
+            || {
+                // The hardest that a whole company can still take fairly.
+                let fit = |scout: &Scout| match hardness(scout) {
+                    takes if Ease::of(takes) == Ease::Hard => -takes,
+                    takes => takes,
+                };
+                let seats = |castle| seat(castle, difficulty, None, UNPREPARED);
+                let (siege, castle) = most(seed, (100, SEATS), seats, fit);
+                (siege, castle, UNPREPARED)
+            },
+            |way| prepared(seed, difficulty, way),
+        );
         let scenario = siege.scenario();
         let mut this = Self {
             seed,
@@ -435,6 +572,7 @@ impl Campaign {
                 then: None,
             },
             more,
+            asked,
         };
         this.look_ahead();
         this
@@ -467,25 +605,50 @@ impl Campaign {
             return;
         }
         let stream = |index: u64| 1000 * (leg as u64 + 1) + index;
-        let siege = |castle| Siege::new(Scenario::castle(castle, self.difficulty));
+        let on_the_way = |castle| on_the_way(castle, self.difficulty, self.asked);
+        let siege = |castle| Siege::new(on_the_way(castle));
         let mut halts = Vec::new();
-        if leg == 0 {
-            let castles = |castle| Scenario::castle(castle, self.difficulty);
-            let (siege, castle) = most(self.seed, (stream(0), FIRSTS), castles, gentleness);
+        if let Some(way) = self.asked {
+            let suits = |castle: &u32| is_weak(*castle, self.difficulty, way);
+            let drawn = |from: u64| (from..from + 90).map(|index| drawn(self.seed, stream(index)));
+            // One that is for another crew than the seat asks for. The first castle is one, too: whoever goes
+            // on by what that taught has the wrong crew in the end.
+            let other = drawn(200).filter(|castle| !suits(castle));
+            let other = other.map(|castle| (siege(castle), castle));
+            let elsewhere = |(there, _): &(Siege, u32)| there.scout().easiest() != Some(way);
+            let (there, castle) = best(other.filter(elsewhere).take(PAIRS), gentleness);
+            halts.push((castle, there));
+            // And one where the crew it asks for has work it can do.
+            if leg > 0 {
+                let teaches = drawn(100).filter(suits).take(PAIRS);
+                let teaches = teaches.map(|castle| (siege(castle), castle));
+                let (there, castle) = best(teaches, |scout| scout.chance(way));
+                halts.push((castle, there));
+            }
+            if leg > 0 && unit(u64::from(self.seed) ^ 0x51de_0000, stream(0)) < 0.5 {
+                halts.swap(0, 1);
+            }
+        } else if leg == 0 {
+            let (siege, castle) = most(self.seed, (stream(0), FIRSTS), on_the_way, gentleness);
             halts.push((castle, siege));
         } else {
             let first = drawn(self.seed, stream(0));
             halts.push((first, siege(first)));
-            let weak = |castle| crate::Castle::generate(castle, self.difficulty).strong;
+            let weak = |castle| Castle::generate(castle, self.difficulty).strong;
             let other = (1..60).map(|index| drawn(self.seed, stream(index)));
             let mut other = other;
             let other = other.find(|&castle| weak(castle) != weak(first));
             let other = other.expect("one in three castles is weak in each");
             halts.push((other, siege(other)));
         }
-        // What looks harder gives more, and never the same as the other.
+        // What teaches less for the seat gives more, or what looks harder where it asks for no crew, and
+        // never the same as the other.
+        let costs = |(castle, siege): &(u32, Siege)| match self.asked {
+            Some(way) => f32::from(u8::from(!is_weak(*castle, self.difficulty, way))),
+            None => hardness(siege.scout()),
+        };
         let harder = match &halts[..] {
-            [(_, a), (_, b)] => usize::from(hardness(b.scout()) > hardness(a.scout())),
+            [a, b] => usize::from(costs(b) > costs(a)),
             _ => usize::MAX,
         };
         let draw = |index| unit(u64::from(self.seed) ^ 0x617e_5000, stream(index));
@@ -567,11 +730,12 @@ impl Campaign {
         let (_, beaten) = at_the_seat(held, None);
         let (means, seat) = at_the_seat(report, Some(gives));
         let chance = scout.chance(way);
+        let to_come = LEGS - 2 - self.past.len();
         Prospect {
             way,
             means,
             seat,
-            hopes: chance * seat.best_chance() + (1.0 - chance) * beaten.best_chance(),
+            hopes: chance * hopes(&seat, to_come) + (1.0 - chance) * hopes(&beaten, to_come),
         }
     }
 
@@ -627,14 +791,20 @@ impl Campaign {
         u16::try_from(untaken.count()).unwrap_or(u16::MAX)
     }
 
-    /// The archers and men-at-arms at the seat beside its own.
+    /// What the seat has beside its own.
     #[must_use]
-    pub fn at_the_seat(&self) -> (u16, u16) {
+    pub fn at_the_seat(&self) -> More {
         let behind = self.left_behind();
-        (
-            self.more.0 + FROM_BEHIND.0 * behind,
-            self.more.1 + FROM_BEHIND.1 * behind,
-        )
+        More {
+            archers: self.more.archers + FROM_BEHIND * behind,
+            ..self.more
+        }
+    }
+
+    /// The engine whose crew the seat asks for, by its way in; none if it asks for none.
+    #[must_use]
+    pub fn asked(&self) -> Option<WayIn> {
+        self.asked
     }
 
     /// Whether the next castle is the last.
@@ -656,11 +826,22 @@ impl Campaign {
         Some(self.at_the_gates(halt, self.is_at_the_seat()))
     }
 
+    /// The seat with what stands there now, before anybody's company.
+    #[must_use]
+    pub fn scenario_at_the_seat(&self) -> Scenario {
+        seat(
+            self.seat.seed,
+            self.difficulty,
+            self.asked,
+            self.at_the_seat(),
+        )
+    }
+
     fn at_the_gates(&self, halt: &Halt, is_seat: bool) -> Scenario {
         let mut scenario = if is_seat {
-            seat(halt.seed, self.difficulty, self.at_the_seat())
+            self.scenario_at_the_seat()
         } else {
-            Scenario::castle(halt.seed, self.difficulty)
+            on_the_way(halt.seed, self.difficulty, self.asked)
         };
         scenario.company = self.company.fit;
         scenario.stones = self.company.stones;

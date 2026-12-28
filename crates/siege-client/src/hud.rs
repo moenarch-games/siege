@@ -768,12 +768,21 @@ impl Hud {
     /// what it would take, and how that looks.
     fn scout(&mut self, scout: &Scout, at: Vec2, width: f32) {
         let s = self.scale;
-        let planks = |way| scout.skills[way as usize] == Skill::Veteran;
+        let planks = |way| scout.means.skills[way as usize] == Skill::Veteran;
         let rows = [
             scout.wall.map(|w| {
-                let thick = if w.depth > 1.5 { "thick " } else { "" };
+                let thick = match (w.cramped, w.depth > 1.5) {
+                    (true, _) => "iron-cramped ",
+                    (false, true) => "thick ",
+                    (false, false) => "",
+                };
                 let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
-                let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
+                let takes = if stones < 50.0 {
+                    format!("about {stones:.0} stones")
+                } else {
+                    "no stone cracks it".to_owned()
+                };
+                let said = format!("{thick}{stone}, {high:.0} m: {takes}");
                 (WayIn::Wall, "Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {
@@ -783,7 +792,7 @@ impl Hud {
                     way(g.water, planks(WayIn::Gate), g.steepest),
                     g.blows,
                     g.bows,
-                    if scout.skills[WayIn::Gate as usize] > Skill::Green {
+                    if scout.means.skills[WayIn::Gate as usize] > Skill::Green {
                         " screened"
                     } else {
                         ""
@@ -818,7 +827,7 @@ impl Hud {
         for (way, name, said, ease) in rows {
             let (word, color) = judged(ease);
             // Whoever knows the engine is named instead of the way.
-            match scout.skills[way as usize] {
+            match scout.means.skills[way as usize] {
                 Skill::Green => self.text(name, line, 13.0, FADED, Side::Left),
                 skill => {
                     let name = match way {

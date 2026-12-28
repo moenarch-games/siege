@@ -32,21 +32,33 @@ after: five castles, one company, and nothing is done over.
 - **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give three.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
-  well. What looks harder gives more.
+  well. One of the two is always weak against the engine whose crew the seat asks for; it gives less.
+  The other wants another engine and gives more. The first castle, where there is no choice, wants another, too.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
-  fields, and an archer and a man-at-arms of it go to the last one. That can be the price of letting the hurt come back first.
+  fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
 - **Your crews learn.** The crew by whose engine you came in is seasoned from the next castle on, and after a second one
   veteran. See below.
-- **The last castle is the seat**, held by more people than any other. The march is won if it falls, and over if it holds or
+- **The last castle is the seat**, strong in everything but one: only the crew of one engine, the trebuchet
+  or the ram, and only one that has learned, has a good chance there. The march is won if it falls, and over if it holds or
   fewer than three people are left.
 
-The seat is what you march towards, so the map tells from the first day what it asks: how many people and stones
-make each way in a fair one, and how it looks to the company as it is, with the hurt who will be well by then. Under
-each castle ahead the map names the way in that serves the seat best, what that usually costs, and whom and what you
-would then bring. That is not always the easiest way: a gate costs many people, a wall hardly anybody, but stones, and a
-siege that fails costs half the company. When you stand before the seat, *fair* means that a company of that size, led
-sensibly, takes it more often than not; *hard* means that it mostly does not.
+The seat is what you march towards, and the map tells from the first day which crew it asks for:
+
+| It falls | Because | What its lord has prepared against the others |
+| --- | --- | --- |
+| **through a wall** | its walls are low, though of granite cramped with iron: heavy stones break them, light ones hardly crack them | a gate bound with iron, which outlasts a day |
+| **through the gate** | it is a plain one, under many bows | walls of granite cramped so well that no stone cracks them |
+
+It stands on a hill, where a tower leans back and those who come over its bridge one by one find everybody waiting: a tower
+is for the castles on the way.
+
+So a march is a plan: that crew has to take a castle on the way, better two, and to come to the seat with its people
+alive. That means turning away from the crew the first castle has just taught, whose way looks easy from then on, and from
+the castle that gives more. Whoever takes what is easy comes to the seat with more people and stones and the wrong crew. Under each
+castle the map names the way in that serves the seat best, what that usually costs, what it teaches, and how the seat would
+look afterwards. When you stand before a castle, *fair* means that a company of that size, led sensibly, takes it more often
+than not; *hard* means that it mostly does not. On Easy the seat asks for no crew.
 
 ### Crews that have learned
 
@@ -59,9 +71,6 @@ sensibly, takes it more often than not; *hard* means that it mostly does not.
 What a crew knows is in its people. They are called to their engine first, and those who fall take it with them: with fewer
 than three at the trebuchet, four at the ram or six at the tower who know it, it is worked as by anybody. The hurt know it
 again once they are back. So a crew is worth sparing, and which castle you take by which way is also what you learn.
-
-To a company that has learned nothing the seat mostly looks hard. The map says which crew would make it fair, and under
-each castle ahead what taking it by the way it names would teach.
 
 A march is kept between visits, in the browser or in a file (`~/.local/share/siege/campaign.json`, or where
 `SIEGE_CAMPAIGN` says). A siege you leave in the middle begins again with its morning. `?campaign=5&difficulty=hard`
