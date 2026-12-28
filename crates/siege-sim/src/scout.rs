@@ -33,6 +33,9 @@ const ORDINARY: f32 = 4.0 * 8.0;
 const FOR_A_BOW: f32 = 1.35;
 const FOR_WATER: f32 = 7.0;
 const FOR_A_RAM: [f32; 3] = [16.0, 9.0, 9.0];
+/// So many times as many without screens where no stone opens the gate's walls instead: such crews took 2 of 36
+/// gates that would have looked fair without this.
+pub(crate) const UNSCREENED: f32 = 1.5;
 /// Those a siege tower needs against an ordinary garrison (archers, and men-at-arms twice), and more for
 /// every one it is stronger by, for water, and for a hill: there it leans back, and those who come over its
 /// bridge one by one find everybody waiting.
@@ -448,6 +451,8 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
     let shot_at = FOR_A_BOW * OF_THE_BOWS[skill as usize] * bows as f32 * aim(siege);
     let held_up = water && skill < Skill::Veteran;
     let people = shot_at + if held_up { FOR_WATER } else { 0.0 };
+    let alone = skill == Skill::Green && siege.scenario().cramps > NO_STONE;
+    let people = if alone { UNSCREENED * people } else { people };
     let people = if blows > IN_A_DAY { NO_WAY } else { people };
     Some(ThroughTheGate {
         water,

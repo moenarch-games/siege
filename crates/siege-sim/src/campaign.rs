@@ -10,7 +10,7 @@ use crate::castle::{Castle, Difficulty};
 use crate::hash::unit;
 use crate::people::{Health, Side};
 use crate::scenario::Scenario;
-use crate::scout::{Ease, Means, Scout, WayIn};
+use crate::scout::{Ease, Means, Scout, UNSCREENED, WayIn};
 use crate::siege::{Banner, Outcome, Siege};
 use crate::skill::{Crew, ENOUGH, Skill, Skills};
 use crate::structure::PassageKind;
@@ -510,6 +510,11 @@ fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More)
             let shut = shut(&scout, way);
             let is_fair = !is_hard(asked_of(&scout, WHOLE, Skill::Seasoned, way));
             let green = asked_of(&scout, MANY, Skill::Green, way);
+            // A gate has to look hard for its bows alone.
+            let green = match way {
+                WayIn::Gate => green / UNSCREENED,
+                _ => green,
+            };
             // Rather one that asks for too little than one that nobody takes.
             let fits = (is_fair, shut, if is_fair { green } else { -green });
             if best.as_ref().is_none_or(|(known, _)| fits > *known) {
