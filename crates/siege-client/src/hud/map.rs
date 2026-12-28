@@ -426,15 +426,31 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
         let said = format!("hard without a {} {} crew", skill.name(), engine(way));
         return (said, EMBER_LIT);
     }
-    let Some((_, folk, rocks, way)) = lacks(|skill| skill) else {
+    if let Some((_, folk, rocks, way)) = lacks(|skill| skill) {
+        let said = format!("hard, {} short {}", lacking(folk, rocks), through(way));
+        return (said, EMBER_LIT);
+    }
+    let Some((_, folk, rocks, way)) = lacks(Skill::next) else {
         return ("hard, whatever you bring".to_owned(), EMBER_LIT);
     };
-    let lack = match (folk, rocks) {
-        (folk, 0) => format!("{folk} people"),
-        (0, rocks) => format!("{rocks} stones"),
-        (folk, rocks) => format!("{folk} people, {rocks} stones"),
-    };
-    (format!("hard, {lack} short {}", through(way)), EMBER_LIT)
+    let skill = means.skills[way as usize].next();
+    let crew = format!("without a {} {} crew", skill.name(), engine(way));
+    let said = format!("hard {crew}, and {} short", lacking(folk, rocks));
+    (said, EMBER_LIT)
+}
+
+/// So many people and stones too few.
+fn lacking(folk: u16, rocks: u16) -> String {
+    let folk = (folk > 0).then(|| match folk {
+        1 => "1 person".to_owned(),
+        some => format!("{some} people"),
+    });
+    let rocks = (rocks > 0).then(|| match rocks {
+        1 => "1 stone".to_owned(),
+        some => format!("{some} stones"),
+    });
+    let both: Vec<_> = folk.into_iter().chain(rocks).collect();
+    both.join(", ")
 }
 
 /// Who marches and what they carry.
@@ -555,4 +571,25 @@ fn verdict(march: &March) -> (String, String) {
     };
     let second = format!("{taken} of {LEGS} castles taken, {lost} people lost on the way.");
     (first, second)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use siege_sim::campaign::Campaign;
+
+    #[test]
+    fn the_first_day_tells_what_the_seat_lacks() {
+        for (seed, said) in [
+            (6107, "hard without a seasoned ram crew"),
+            (
+                6148,
+                "hard without a seasoned trebuchet crew, and 1 stone short",
+            ),
+        ] {
+            let march = Campaign::new(seed, Difficulty::Normal);
+            let means = march.for_the_seat();
+            assert_eq!(chance(&march.seat().scout, means).0, said, "{seed}");
+        }
+    }
 }
