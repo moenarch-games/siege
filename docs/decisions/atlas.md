@@ -36,6 +36,23 @@ What works today is described in the [README](../../README.md).
   last shown from the first day, the numbers) stay interim there.
 - **D10.i26** (owner, 2026-12-27: "yes, go on"): A march goes on after a castle that is not taken. This answers
   Q47.i24, except what such a castle costs, which stays interim there.
+- **D11.i30** (owner, 2026-12-28: "a habit should not keep up with a plan, go on"): On a march, no fixed habit may
+  win as often as planning for the last castle. This answered "Should a habit be able to keep up with a plan? The
+  worker and I recommend no; the next step would be to vary which of two castles is the harder one, so that neither
+  habit fits" and settles the aim of Q64.i28. By which rules it is reached stays interim.
+- **D12.i30** (owner, 2026-12-28: "yes, do both recommendations."): The last castle asks for one crew only, and of two
+  castles ahead the one that does not suit that crew gives twice as much. This answered "Should the last castle ask for
+  one crew only, and the other castle give twice as much? I recommend keeping both, because together they make the
+  choice" and with it what Q58.i28 and Q59.i28 ask. The figures around it were not put to the owner one by one and
+  stay interim there: how the seat is prepared, and that the gifts are 3 and 6.
+- **D13.i30** (owner, 2026-12-28: "yes, works for me"): What a siege leaves behind for the next one is crews that
+  learn. This answered "Are crews that learn the right thing for a siege to leave behind? You said 'pick something
+  cool' and this was my pick; the last castle now builds on it", and with it Q54.i27 and Q50.i26. What each step of
+  learning gives stays interim in Q54.i27.
+- **D14.i30** (owner, 2026-12-28: "yes let's keep that."): The numbers of Normal and Hard are left alone until the
+  owner has played a few marches. This answered "Normal and Hard are now harder for anyone who does not plan. I would
+  leave them until you have played a few marches." It is agreement to wait, not a decision on the numbers: Q39.i23,
+  Q55.i27 and Q60.i28 stay open.
 
 ## Questions
 
