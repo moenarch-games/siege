@@ -771,7 +771,11 @@ impl Hud {
         let planks = |way| scout.means.skills[way as usize] == Skill::Veteran;
         let rows = [
             scout.wall.map(|w| {
-                let thick = if w.depth > 1.5 { "thick " } else { "" };
+                let thick = match (w.cramped, w.depth > 1.5) {
+                    (true, _) => "iron-cramped ",
+                    (false, true) => "thick ",
+                    (false, false) => "",
+                };
                 let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
                 let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
                 (WayIn::Wall, "Through a wall", said, w.ease())

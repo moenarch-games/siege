@@ -47,7 +47,7 @@ The seat is what you march towards, and the map tells from the first day which c
 
 | It falls | Because | What its lord has prepared against the others |
 | --- | --- | --- |
-| **through a wall** | its walls are low, though of granite: heavy stones break them, light ones only crack them | a gate bound with iron, which outlasts a day |
+| **through a wall** | its walls are low, though of granite cramped with iron: heavy stones break them, light ones hardly crack them | a gate bound with iron, which outlasts a day |
 | **through the gate** | it is a plain one, under many bows | high walls of granite, and timber to bar every breach with |
 
 It stands on a hill, where a tower leans back and those who come over its bridge one by one find everybody waiting: a tower

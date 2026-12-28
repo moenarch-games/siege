@@ -32,6 +32,9 @@ pub struct Scenario {
     pub engines: Vec<EngineSpec>,
     /// How much its gate bears, beside an ordinary one.
     pub gate_toughness: f32,
+    /// How much harder than elsewhere a blow has to be to crack its masonry: 1, or more where the blocks are
+    /// cramped with iron.
+    pub cramps: f32,
     /// Where the trebuchet may stand; it starts at the first.
     pub stations: Vec<Station>,
     pub stones: u16,
@@ -82,6 +85,7 @@ impl Scenario {
             structure: castle.structure,
             engines: std::iter::once(trebuchet).chain(ram).chain(tower).collect(),
             gate_toughness: castle.gate_toughness,
+            cramps: 1.0,
             stations: castle.stations,
             stones: castle.stones,
             company: castle.company,
@@ -102,6 +106,7 @@ impl Scenario {
             structure: Blueprint::practice_wall(),
             engines: vec![EngineSpec::Trebuchet(TrebuchetSpec::default())],
             gate_toughness: 1.0,
+            cramps: 1.0,
             stations: vec![Station {
                 name: "south",
                 foot: Vector(0.0, 0.0, 70.0),

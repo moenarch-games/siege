@@ -178,10 +178,11 @@ impl Siege {
             .enumerate()
             .map(|(index, block)| {
                 if closes(index) {
-                    field.stand_fixed(block)
-                } else {
-                    field.stand(block)
+                    return field.stand_fixed(block);
                 }
+                let id = field.stand(block);
+                field.cramp(id, scenario.cramps);
+                id
             })
             .collect();
         let standard = structure.standard.map(|foot| {

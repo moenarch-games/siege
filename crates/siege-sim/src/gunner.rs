@@ -193,7 +193,7 @@ fn at_the_wall(siege: &Siege, heeds: Heeds) -> Vector {
             let mark = passage.centre + turned.rotate(Vector(along, 0.0, 0.0));
             (
                 mark,
-                (breach.height * 0.55 + over).max(1.0),
+                (breach.height * 0.4 + over).max(1.0),
                 passage.half_depth,
             )
         }
@@ -492,10 +492,11 @@ fn side(siege: &Siege, heeds: Heeds) -> usize {
         .unwrap_or(0)
 }
 
-/// Whether there are more stones than the wall is said to take.
+/// Whether there are more stones than the wall takes, and half as many again: it takes what the scout says
+/// only two times in three.
 fn spares_stones(siege: &Siege) -> bool {
     let takes = siege.scout().wall.map_or(0.0, |way| way.needs.stones);
-    f32::from(siege.stones()) > takes + 1.0
+    f32::from(siege.stones()) > 1.5 * takes + 1.0
 }
 
 /// Whether the ram should go back while it still can: more of its people are hurt than fit, and it

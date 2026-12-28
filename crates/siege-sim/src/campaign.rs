@@ -47,29 +47,29 @@ const UNPREPARED: More = More {
 /// worked on the wall before it, and hardly by who pushes the tower.
 const ASKED: [WayIn; 2] = [WayIn::Wall, WayIn::Gate];
 /// And elsewhere, by that way: its lord has prepared against the others, with an ironbound gate against the
-/// ram, or granite and timber to bar breaches with against stones. Of what stops the crew it asks for he has
-/// as much as it takes to look hard to one that has learned nothing.
-const PREPARED: [[More; 4]; 2] = {
-    const fn more(archers: u16, guards: u16, timber: u16, ironbound: bool) -> More {
+/// ram, or timber to bar breaches with against stones. A gate has as many bows over it as it takes to look hard
+/// to a crew that has learned nothing; a wall is [cramped](CRAMPS) for that.
+const PREPARED: [&[More]; 2] = {
+    const fn at_the_gate(archers: u16) -> More {
         More {
             archers,
-            guards,
-            timber,
-            ironbound,
+            guards: 3,
+            timber: 9,
+            ironbound: false,
         }
     }
     [
-        [
-            more(5, 3, 0, true),
-            more(5, 3, 2, true),
-            more(5, 3, 3, true),
-            more(5, 3, 4, true),
-        ],
-        [
-            more(5, 3, 9, false),
-            more(8, 3, 9, false),
-            more(11, 3, 9, false),
-            more(15, 3, 9, false),
+        &[More {
+            archers: 5,
+            guards: 3,
+            timber: 0,
+            ironbound: true,
+        }],
+        &[
+            at_the_gate(5),
+            at_the_gate(8),
+            at_the_gate(11),
+            at_the_gate(15),
         ],
     ]
 };
@@ -80,6 +80,9 @@ const CALLED: (u16, u16) = (2, 1);
 const FROM_BEHIND: u16 = 2;
 /// What a gate bears that is bound with iron: more blows than a day holds.
 const IRON: f32 = 8.0;
+/// How much harder a blow has to be to crack a wall whose blocks are cramped with iron. Stones of 300 kg opened
+/// 8 such seats of 24, stones of 450 kg 17 and stones of 600 kg 23.
+const CRAMPS: f32 = 8.0;
 /// The seat is drawn from so many castles, or twice as many where it has to ask for a crew, and the first
 /// castle is the gentlest of so many.
 const SEATS: u64 = 8;
@@ -377,7 +380,7 @@ fn drawn(seed: u32, stream: u64) -> u32 {
 /// The people and stones of a company that has lost little on the way: the seat has to look fair to it.
 const WHOLE: (u16, u16) = (22, 11);
 /// And those of one that has gained much: without the crew the seat asks for it has to look hard to them too.
-const MANY: (u16, u16) = (24, 12);
+const MANY: (u16, u16) = (27, 12);
 
 /// How much of ordinary means the easiest way into a castle takes.
 fn hardness(scout: &Scout) -> f32 {
@@ -492,6 +495,9 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
     if more.ironbound {
         scenario.gate_toughness = IRON;
     }
+    if asked == Some(WayIn::Wall) {
+        scenario.cramps = CRAMPS;
+    }
     scenario
 }
 
@@ -502,7 +508,7 @@ fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More)
     #[allow(clippy::type_complexity)]
     let mut best: Option<((bool, usize, f32), (Siege, u32, More))> = None;
     for castle in (0..2 * SEATS).map(|index| drawn(seed, 100 + index)) {
-        for more in PREPARED[way as usize] {
+        for &more in PREPARED[way as usize] {
             let siege = Siege::new(seat(castle, difficulty, Some(way), more));
             let scout = *siege.scout();
             let shut = shut(&scout, way);

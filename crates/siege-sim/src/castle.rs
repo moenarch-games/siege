@@ -35,7 +35,7 @@ const FORECOURT: f32 = 7.2;
 /// The hill of a castle that is to be out of a tower's reach (metres).
 const HILL: f32 = 3.0;
 /// How low the walls are of one that heavy stones are to have a chance at (courses).
-const LOW: u16 = 5;
+const LOW: u16 = 4;
 /// The square towers beside the gate, in blocks a side.
 const FLANK: u16 = 2;
 
@@ -355,7 +355,6 @@ impl Plan {
         };
         self = self.hardened(difficulty);
         self.mound = HILL;
-        // Light stones only crack it.
         self.style.walls = Material::Granite;
         self.style.towers = Material::Granite;
         if way == WayIn::Wall {

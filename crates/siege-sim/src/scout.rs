@@ -63,6 +63,8 @@ const UNTIL_LATE: f32 = 16.0;
 const IN_A_DAY: f32 = 28.0;
 /// What is left of the stones a wall takes and of the bows that count, for crews of every skill.
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
+/// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it.
+const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, 0.84, 0.62];
 const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
 /// Stones for every timber the garrison has to bar a breach with, beside an ordinary one's.
 const AT_A_BARRICADE: f32 = 0.75;
@@ -124,6 +126,8 @@ pub struct ThroughAWall {
     pub height: f32,
     /// How thick it is (metres).
     pub depth: f32,
+    /// Its blocks are cramped with iron.
+    pub cramped: bool,
     /// So many people and stones make it fair.
     pub needs: Needs,
     /// How much of the means it takes, 1 for all of them.
@@ -392,13 +396,21 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let depth = 2.0 * passage.half_depth;
     let timber = f32::from(siege.garrison().spec().timber);
     let barred = AT_A_BARRICADE * (timber - ORDINARY_TIMBER).max(0.0);
+    let cramped = siege.scenario().cramps > 1.0;
+    let whole = stones_for(stone, height, depth);
+    let stones = if cramped {
+        (whole + barred) * OF_THE_STONES_AT_CRAMPS[skill as usize]
+    } else {
+        whole * OF_THE_STONES[skill as usize] + barred
+    };
     Some(ThroughAWall {
         stone,
         height,
         depth,
+        cramped,
         needs: Needs {
             people: FOR_A_TREBUCHET,
-            stones: stones_for(stone, height, depth) * OF_THE_STONES[skill as usize] + barred,
+            stones,
         },
         takes: 0.0,
     })
