@@ -508,8 +508,11 @@ fn spares(siege: &Siege, engine: usize) -> bool {
 }
 
 /// Whether the ram had better wait in its camp: for wounds to be bound up, and as long as there are
-/// stones to thin those on the walls with.
+/// stones to thin those on the walls with. Not when the day is getting short.
 fn waits(siege: &Siege, stones_too: bool) -> bool {
+    if siege.daylight().is_some_and(|left| left < FOR_THE_RAM) {
+        return false;
+    }
     let (fit, hurt) = siege.besiegers().resting(siege.people());
     let garrison = siege.garrison();
     let threats = garrison.throwers().iter().any(|thrower| !thrower.is_lost());
@@ -521,6 +524,8 @@ fn waits(siege: &Siege, stones_too: bool) -> bool {
     let thick = threats || bows >= TOO_MANY;
     fit < 8 && hurt > 0 || stones_too && siege.stones() > FOR_THE_WALL && thick
 }
+/// What the way to the gate and the blows on it take of a day (seconds).
+const FOR_THE_RAM: f32 = 150.0;
 const HALF_WAY: f32 = 14.0;
 /// So many bows on the last stretch before the gate are worth waiting for.
 const TOO_MANY: usize = 9;

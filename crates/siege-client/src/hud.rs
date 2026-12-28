@@ -777,7 +777,12 @@ impl Hud {
                     (false, false) => "",
                 };
                 let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
-                let said = format!("{thick}{stone}, {high:.0} m: about {stones:.0} stones");
+                let takes = if stones < 50.0 {
+                    format!("about {stones:.0} stones")
+                } else {
+                    "no stone cracks it".to_owned()
+                };
+                let said = format!("{thick}{stone}, {high:.0} m: {takes}");
                 (WayIn::Wall, "Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {

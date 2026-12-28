@@ -80,9 +80,10 @@ const CALLED: (u16, u16) = (2, 1);
 const FROM_BEHIND: u16 = 2;
 /// What a gate bears that is bound with iron: more blows than a day holds.
 const IRON: f32 = 8.0;
-/// How much harder a blow has to be to crack a wall whose blocks are cramped with iron. Stones of 300 kg opened
-/// 8 such seats of 24, stones of 450 kg 17 and stones of 600 kg 23.
-const CRAMPS: f32 = 8.0;
+/// How much harder a blow has to be to crack a seat's masonry, whose blocks are cramped with iron, by the way in
+/// it is open to. Through a low wall stones of 300 kg opened 8 such seats of 24, stones of 450 kg 17 and
+/// stones of 600 kg 23. Around a gate no stone cracks it, or a trebuchet would open what is the ram's.
+const CRAMPS: [f32; 2] = [8.0, 30.0];
 /// The seat is drawn from so many castles, or twice as many where it has to ask for a crew, and the first
 /// castle is the gentlest of so many.
 const SEATS: u64 = 8;
@@ -417,7 +418,7 @@ fn shut(seat: &Scout, asks: WayIn) -> usize {
 }
 
 /// Of so many castles still to come, how many teach a crew what is wanted of them.
-const TEACHES: f32 = 0.6;
+const TEACHES: f32 = 0.5;
 
 /// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
 /// at so many castles before it.
@@ -495,8 +496,8 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
     if more.ironbound {
         scenario.gate_toughness = IRON;
     }
-    if asked == Some(WayIn::Wall) {
-        scenario.cramps = CRAMPS;
+    if let Some(way) = asked {
+        scenario.cramps = CRAMPS[way as usize];
     }
     scenario
 }

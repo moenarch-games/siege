@@ -69,6 +69,8 @@ const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
 /// Stones for every timber the garrison has to bar a breach with, beside an ordinary one's.
 const AT_A_BARRICADE: f32 = 0.75;
 const ORDINARY_TIMBER: f32 = 4.0;
+/// Masonry that is cramped more than this no stone cracks.
+const NO_STONE: f32 = 20.0;
 /// More than any company has.
 const NO_WAY: f32 = 99.0;
 /// Where what is asked for is all there is, a way looks just fair.
@@ -359,13 +361,17 @@ impl Scout {
         }
     }
 
-    /// About how likely a way in is to be taken: nearly surely where it looks inviting, three in five where
-    /// it is just fair, and soon hardly ever beyond. A gate and a storm are never sure.
+    /// About how likely a way in is to be taken, as the gunner has taken castles on the way: nearly surely where
+    /// it looks inviting, four times in five where it is just fair, and soon hardly ever beyond.
     #[must_use]
     pub fn chance(&self, way: WayIn) -> f32 {
-        let most = if way == WayIn::Wall { 1.0 } else { 0.85 };
+        let most = match way {
+            WayIn::Wall => 0.98,
+            WayIn::Gate => 0.96,
+            WayIn::Over => 0.9,
+        };
         let takes = self.takes(way);
-        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(9.0 * (takes - 1.0))))
+        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(9.0 * (takes - 1.1))))
     }
 
     /// How likely it is by the easiest way.
@@ -398,7 +404,9 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let barred = AT_A_BARRICADE * (timber - ORDINARY_TIMBER).max(0.0);
     let cramped = siege.scenario().cramps > 1.0;
     let whole = stones_for(stone, height, depth);
-    let stones = if cramped {
+    let stones = if siege.scenario().cramps > NO_STONE {
+        NO_WAY
+    } else if cramped {
         (whole + barred) * OF_THE_STONES_AT_CRAMPS[skill as usize]
     } else {
         whole * OF_THE_STONES[skill as usize] + barred
