@@ -608,21 +608,26 @@ impl Campaign {
         let on_the_way = |castle| on_the_way(castle, self.difficulty, self.asked);
         let siege = |castle| Siege::new(on_the_way(castle));
         let mut halts = Vec::new();
-        if leg == 0 {
-            let (siege, castle) = most(self.seed, (stream(0), FIRSTS), on_the_way, gentleness);
-            halts.push((castle, siege));
-        } else if let Some(way) = self.asked {
-            // One where the crew the seat asks for has work it can do, and one that is for another.
+        if let Some(way) = self.asked {
             let suits = |castle: &u32| is_weak(*castle, self.difficulty, way);
             let drawn = |from: u64| (from..from + 90).map(|index| drawn(self.seed, stream(index)));
-            let teaches = drawn(100).filter(suits).take(PAIRS);
-            let teaches = best(teaches, on_the_way, |scout| scout.chance(way));
+            // One that is for another crew than the seat asks for. The first castle is one, too: whoever goes
+            // on by what that taught has the wrong crew in the end.
             let other = drawn(200).filter(|castle| !suits(castle)).take(PAIRS);
-            let other = best(other, on_the_way, gentleness);
-            halts.extend([teaches, other].map(|(siege, castle)| (castle, siege)));
-            if unit(u64::from(self.seed) ^ 0x51de_0000, stream(0)) < 0.5 {
+            let (siege, castle) = best(other, on_the_way, gentleness);
+            halts.push((castle, siege));
+            // And one where the crew it asks for has work it can do.
+            if leg > 0 {
+                let teaches = drawn(100).filter(suits).take(PAIRS);
+                let (siege, castle) = best(teaches, on_the_way, |scout| scout.chance(way));
+                halts.push((castle, siege));
+            }
+            if leg > 0 && unit(u64::from(self.seed) ^ 0x51de_0000, stream(0)) < 0.5 {
                 halts.swap(0, 1);
             }
+        } else if leg == 0 {
+            let (siege, castle) = most(self.seed, (stream(0), FIRSTS), on_the_way, gentleness);
+            halts.push((castle, siege));
         } else {
             let first = drawn(self.seed, stream(0));
             halts.push((first, siege(first)));
