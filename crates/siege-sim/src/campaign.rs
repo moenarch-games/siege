@@ -448,21 +448,16 @@ fn most(
     scenario: impl Fn(u32) -> Scenario,
     of: impl Fn(&Scout) -> f32,
 ) -> (Siege, u32) {
+    let some = (0..some).map(|index| drawn(seed, stream + index));
     best(
-        (0..some).map(|index| drawn(seed, stream + index)),
-        scenario,
+        some.map(|castle| (Siege::new(scenario(castle)), castle)),
         of,
     )
 }
 
 /// The castle with the most of something among these.
-fn best(
-    castles: impl Iterator<Item = u32>,
-    scenario: impl Fn(u32) -> Scenario,
-    of: impl Fn(&Scout) -> f32,
-) -> (Siege, u32) {
+fn best(castles: impl Iterator<Item = (Siege, u32)>, of: impl Fn(&Scout) -> f32) -> (Siege, u32) {
     castles
-        .map(|castle| (Siege::new(scenario(castle)), castle))
         .reduce(|a, b| {
             if of(b.0.scout()) > of(a.0.scout()) {
                 b
@@ -613,14 +608,17 @@ impl Campaign {
             let drawn = |from: u64| (from..from + 90).map(|index| drawn(self.seed, stream(index)));
             // One that is for another crew than the seat asks for. The first castle is one, too: whoever goes
             // on by what that taught has the wrong crew in the end.
-            let other = drawn(200).filter(|castle| !suits(castle)).take(PAIRS);
-            let (siege, castle) = best(other, on_the_way, gentleness);
-            halts.push((castle, siege));
+            let other = drawn(200).filter(|castle| !suits(castle));
+            let other = other.map(|castle| (siege(castle), castle));
+            let elsewhere = |(there, _): &(Siege, u32)| there.scout().easiest() != Some(way);
+            let (there, castle) = best(other.filter(elsewhere).take(PAIRS), gentleness);
+            halts.push((castle, there));
             // And one where the crew it asks for has work it can do.
             if leg > 0 {
                 let teaches = drawn(100).filter(suits).take(PAIRS);
-                let (siege, castle) = best(teaches, on_the_way, |scout| scout.chance(way));
-                halts.push((castle, siege));
+                let teaches = teaches.map(|castle| (siege(castle), castle));
+                let (there, castle) = best(teaches, |scout| scout.chance(way));
+                halts.push((castle, there));
             }
             if leg > 0 && unit(u64::from(self.seed) ^ 0x51de_0000, stream(0)) < 0.5 {
                 halts.swap(0, 1);
