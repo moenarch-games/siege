@@ -67,11 +67,6 @@ impl Shaper {
         self.mesh
     }
 
-    /// The mesh as it is, to be appended to another.
-    pub fn unfinished(self) -> MeshData {
-        self.mesh
-    }
-
     fn vertex(&mut self, position: Vec3, normal: Vec3, uv: Vec2) -> u32 {
         let index = u32::try_from(self.mesh.positions.len()).expect("a small mesh");
         self.mesh.positions.push(position);

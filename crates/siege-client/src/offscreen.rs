@@ -101,10 +101,13 @@ impl Args {
 
 pub fn run(args: &Args) -> Result<(), String> {
     let (width, height) = args.size.unwrap_or((1280, 720));
+    let clock = std::time::Instant::now();
     let mut gpu = Gpu::offscreen(width, height)?;
+    let kits = crate::load::kits();
+    let read = clock.elapsed();
     let mut game = Game::new(
         &mut gpu,
-        &crate::load::kits(),
+        &kits,
         None,
         args.shots.clone(),
         (args.seed.unwrap_or(1), args.difficulty),
@@ -121,7 +124,14 @@ pub fn run(args: &Args) -> Result<(), String> {
     if let Some(back) = args.back {
         game.stand_back(back as f32);
     }
+    let laid = clock.elapsed();
     gpu.warm_up();
+    println!(
+        "kits read in {} ms, laid out in {}, shaders in {}",
+        read.as_millis(),
+        (laid - read).as_millis(),
+        (clock.elapsed() - laid).as_millis()
+    );
     if let Some(view) = args.view {
         game.look(view);
     }

@@ -15,6 +15,8 @@ mod load;
 mod march;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod pace;
 mod script;
 mod shape;
 mod stage;

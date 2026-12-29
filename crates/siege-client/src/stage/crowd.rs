@@ -2,9 +2,11 @@
 //! what the simulation says they are doing, the arrows, the engines on the towers, mantlets, hides
 //! and what has been mended. Figures move only as the simulation's time does.
 
-use super::{Drawn, Motion, instance, vec3};
+use super::acting::{Actor, Mood, flinch, size};
+use super::ground::Ground;
+use super::{Drawn, Motion, instance, sink, vec3};
 use crate::kit::Kit;
-use crate::kit::folk::{Node, PIVOT, Pose, posed};
+use crate::kit::folk::{Node, PIVOT, Pose, clip_of, posed};
 use render_engine::glam::{Mat4, Quat, Vec3};
 use render_engine::world::{MaterialId, MeshId, ShadowCasting, World};
 use siege_sim::field::{RAM_BEAM, RAM_FRAME};
@@ -12,7 +14,7 @@ use siege_sim::garrison::thrower::AIMING;
 use siege_sim::garrison::works::Mending;
 use siege_sim::missile::{Kind, lay};
 use siege_sim::people::TALL;
-use siege_sim::{Doing, Engine, Health, Person, Role, Siege, TICK, Trade, crew};
+use siege_sim::{Doing, Engine, Health, Outcome, Person, Role, Side, Siege, TICK, Trade, crew};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -41,6 +43,16 @@ struct Figure {
     yaw: f32,
     /// They lie where they fell from somewhere, their head where they face.
     fell: bool,
+    /// How the siege goes for them.
+    mood: Mood,
+    /// How far they stand from where the simulation lines them up in the camp.
+    aside: Vec3,
+    /// The movement they are shown in, and since when (seconds).
+    act: &'static str,
+    acting: f32,
+    /// How they were, and when they were last hurt (seconds).
+    health: Health,
+    hurt: f32,
 }
 
 /// Which figure of the kit somebody is.
@@ -75,6 +87,8 @@ struct Frame {
     now: f32,
     by: f32,
     heave: f32,
+    /// The middle of those who rest.
+    camp: Vec3,
     stroke: std::cell::OnceCell<Pose>,
 }
 
@@ -84,6 +98,7 @@ impl Frame {
             now,
             by,
             heave,
+            camp: Vec3::ZERO,
             stroke: std::cell::OnceCell::new(),
         }
     }
@@ -102,6 +117,12 @@ impl Figure {
             at: vec3(person.at),
             yaw: person.facing,
             fell: false,
+            mood: Mood::default(),
+            aside: Vec3::ZERO,
+            act: "",
+            acting: 0.0,
+            health: person.health,
+            hurt: -10.0,
         }
     }
 
@@ -120,8 +141,14 @@ impl Figure {
             Doing::Loose if person.trade != Trade::Archer => Doing::Work,
             doing => doing,
         };
-        if doing != self.doing || self.began != person.since {
-            self.fell = doing == Doing::Lie && self.doing == Doing::Fall;
+        let anew = doing != self.doing || self.began != person.since || self.act.is_empty();
+        if anew {
+            let fell = matches!(doing, Doing::Lie | Doing::Reel) && self.doing == Doing::Fall;
+            if self.fell && !fell {
+                // Up again, and facing the way they lay.
+                self.yaw += PI;
+            }
+            self.fell = fell;
             (self.from, self.doing, self.began) = (self.pose, doing, person.since);
         }
         // A late draw must sample the action at the same age as an on-time draw.
@@ -129,10 +156,33 @@ impl Figure {
         let since = (now - self.began as f32 * TICK).max(0.0);
         let moved = (at - self.at).length();
         self.at = at;
+        if person.health != self.health {
+            if person.health == Health::Wounded {
+                self.hurt = now;
+            }
+            self.health = person.health;
+        }
+        let actor = Actor {
+            who,
+            person,
+            doing,
+            since,
+            now,
+            mood: self.mood,
+            fell: self.fell,
+        };
+        let acted = actor.act(kit.folk());
+        let name = acted.map_or(clip_of(doing), |(act, _)| act.clip);
+        if anew || name != self.act {
+            self.from = self.pose;
+            self.act = name;
+            self.acting = if anew { now - since } else { now };
+        }
         let clip = kit.folk().clip(doing);
         #[allow(clippy::cast_precision_loss)]
         let beat = who as f32 * 0.37;
         let share = match (doing, stride(doing)) {
+            _ if acted.is_some() => 0.0,
             (_, Some(stride)) => {
                 self.strides += moved / stride;
                 self.strides + beat
@@ -144,17 +194,41 @@ impl Figure {
             (Doing::Heave, _) => 0.6 - 0.35 * frame.heave,
             _ => now / clip.seconds + beat,
         };
-        let target = if doing == Doing::Heave {
+        let target = if let Some((act, stride)) = acted {
+            if stride > 0.0 {
+                self.strides += moved / stride;
+                act.after(self.strides + beat).pose(kit.folk())
+            } else {
+                act.pose(kit.folk())
+            }
+        } else if doing == Doing::Heave {
             *frame.stroke.get_or_init(|| clip.at(share))
         } else {
             clip.at(share)
         };
-        let blend = (since / BLEND).clamp(0.0, 1.0);
+        let blend = ((now - self.acting) / BLEND).clamp(0.0, 1.0);
         self.pose = self.from.towards(&target, blend);
+        if body.is_none() && doing != Doing::Lie {
+            self.pose = flinch(kit.folk(), self.pose, now - self.hurt);
+        }
         if let Some(body) = body {
             return body * Mat4::from_translation(Vec3::NEG_Y * TALL / 2.0) * ahead();
         }
-        let left = person.facing - self.yaw;
+        // In the camp they stand as they like, together.
+        let (facing, aside) = if self.mood.resting && doing == Doing::Watch {
+            let turn = beat * 7.7;
+            let aside = (at - frame.camp) * 0.55 + Vec3::new(turn.sin(), 0.0, turn.cos()) * 0.5;
+            (person.facing + 2.4 * (beat * 2.7).sin(), aside)
+        } else {
+            (person.facing, Vec3::ZERO)
+        };
+        let quick = if anew && self.pose == Pose::STILL {
+            1.0
+        } else {
+            1.0 - (-2.0 * by).exp()
+        };
+        self.aside = self.aside.lerp(aside, quick);
+        let left = facing - self.yaw;
         let left = left - (left / (2.0 * PI)).round() * 2.0 * PI;
         self.yaw += if doing == Doing::Lie {
             left
@@ -162,7 +236,10 @@ impl Figure {
             left * (1.0 - (-9.0 * by).exp())
         };
         let turned = if self.fell { self.yaw + PI } else { self.yaw };
-        Mat4::from_translation(at) * Mat4::from_rotation_y(turned) * ahead()
+        Mat4::from_translation(at + self.aside)
+            * Mat4::from_rotation_y(turned)
+            * Mat4::from_scale(Vec3::splat(size(who)))
+            * ahead()
     }
 }
 
@@ -253,7 +330,7 @@ impl Crowd {
     pub fn show(
         &mut self,
         world: &mut World,
-        kit: &Kit,
+        (kit, ground): (&Kit, &Ground),
         siege: &Siege,
         motion: &Motion,
         share: f32,
@@ -263,7 +340,7 @@ impl Crowd {
         let now = (siege.ticks() as f32 + share) * TICK;
         let by = (now - self.shown).max(0.0);
         self.shown = now;
-        self.show_people(world, kit, siege, motion, share, (now, by), eye);
+        self.show_people(world, (kit, ground), siege, motion, share, (now, by), eye);
         self.things.begin();
         self.show_missiles(world, kit, siege, share);
         self.show_garrison(world, kit, siege, motion, share);
@@ -275,14 +352,15 @@ impl Crowd {
     fn show_people(
         &mut self,
         world: &mut World,
-        kit: &Kit,
+        (kit, ground): (&Kit, &Ground),
         siege: &Siege,
         motion: &Motion,
         share: f32,
         time: (f32, f32),
         eye: Vec3,
     ) {
-        let frame = Frame::new(time, drawn_back(motion, share));
+        let mut frame = Frame::new(time, drawn_back(motion, share));
+        frame.camp = rest_of(siege);
         for (who, person) in siege.people().all().iter().enumerate() {
             if self.figures.len() == who {
                 let piece = piece_of(who, person);
@@ -302,6 +380,20 @@ impl Crowd {
             let figure = &mut self.figures[who];
             let body = person.body.and_then(|body| motion.place(body, share));
             let at = motion.stand(who, share).unwrap_or(vec3(person.at));
+            // Whoever is in the water wades.
+            let at = at - Vec3::Y * sink(siege, ground, at);
+            let engine = siege.besiegers().engine_of(who);
+            figure.mood = Mood {
+                glad: match siege.outcome() {
+                    Outcome::Playing => false,
+                    Outcome::Won(_) => person.side == Side::Besiegers,
+                    Outcome::Lost => person.side == Side::Garrison,
+                },
+                resting: person.side == Side::Besiegers && engine.is_none(),
+                heavy: engine.is_some_and(|engine| {
+                    matches!(siege.engines().get(engine), Some(Engine::Tower(_)))
+                }),
+            };
             let place = figure.move_on(kit, (who, person), body, at, &frame);
             let nodes = kit.folk().piece(figure.piece);
             posed(nodes, place, &figure.pose, &mut self.places);
@@ -354,7 +446,7 @@ impl Crowd {
                 Quat::from_rotation_arc(Vec3::Y, -velocity.normalize_or(Vec3::Y)),
                 at,
             );
-            let what = (kit.rope(), kit.plain().traces[trace]);
+            let what = (kit.bar(), kit.plain().traces[trace]);
             self.things.mesh(world, what, streak, false);
         }
         for missile in siege.missiles().spent() {
@@ -485,6 +577,20 @@ impl Crowd {
     }
 }
 
+/// The middle of where the company rests.
+fn rest_of(siege: &Siege) -> Vec3 {
+    let people = siege.people().all().iter().enumerate();
+    let resting = people.filter(|(who, person)| {
+        person.side == Side::Besiegers
+            && person.doing == Doing::Watch
+            && siege.besiegers().engine_of(*who).is_none()
+    });
+    let (sum, count) = resting.fold((Vec3::ZERO, 0.0), |(sum, count), (_, person)| {
+        (sum + vec3(person.at), count + 1.0)
+    });
+    sum / f32::max(count, 1.0)
+}
+
 /// How far behind the gate's face its doors' backs are (metres).
 const DOORS: f32 = 0.35;
 
@@ -589,6 +695,7 @@ mod tests {
         let mut motion = Motion::default();
         motion.read(&siege);
         let mut crowd = Crowd::default();
+        let ground = Ground::new(siege.scenario());
         let mut person = siege.people().all()[0].clone();
         let mut a = Figure::new(piece_of(0, &person), &[], &person);
         let mut b = Figure::new(piece_of(1, &person), &[], &person);
@@ -611,7 +718,7 @@ mod tests {
 
         let mut people = Vec::new();
         for eye in [Vec3::ZERO, Vec3::splat(500.), Vec3::ZERO] {
-            crowd.show(&mut world, &kit, &siege, &motion, 0.5, eye);
+            crowd.show(&mut world, (&kit, &ground), &siege, &motion, 0.5, eye);
             let poses = crowd
                 .figures
                 .iter()

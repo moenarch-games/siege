@@ -4,14 +4,17 @@
 use crate::ui::{Atlas, Item};
 use render_engine::glam::Mat4;
 use render_engine::grading::ColorGrading;
-use render_engine::particles::Emitter;
+use render_engine::grass::GrassView;
+use render_engine::material::{TextureData, WaterReflections};
+use render_engine::particles::{Emitter, ParticleTexture, TextureMapping};
 use render_engine::renderer::{
-    AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Msaa, Renderer, Viewport,
-    Warmup,
+    AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Msaa, Renderer, ViewSettings,
+    Viewport, Warmup,
 };
 use render_engine::scene::Scene;
 use render_engine::wgpu;
-use render_engine::world::{EmitterId, World};
+use render_engine::wind::Wind;
+use render_engine::world::{EmitterId, TextureId, World};
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -51,6 +54,8 @@ pub struct Gpu {
     pub world: World,
     size: (u32, u32),
     emitters: Vec<EmitterId>,
+    /// The wind, the grass and the colours of the picture, on every path.
+    view: ViewSettings,
 }
 
 /// Contact shadows in the joints of the masonry and where stones lie.
@@ -60,6 +65,32 @@ const AMBIENT_OCCLUSION: AmbientOcclusion = AmbientOcclusion {
     thickness: 0.4,
     depth: AmbientOcclusionDepth::MainPass,
 };
+
+/// Seen from above: every blade out to where a camera close to the ground looks, and none beyond.
+const GRASS: GrassView = GrassView {
+    near: 15.0,
+    ..GrassView::HIGH
+};
+
+/// On WebGL 2 the processor places every blade, and on a split screen the card draws up to four
+/// fields: grass ends sooner. Fewer blades would be wider, and short ones then look like thorns.
+#[cfg(target_arch = "wasm32")]
+const SPARSE: GrassView = GrassView {
+    distance: 48.0,
+    near: 15.0,
+    density: 0.8,
+    max_blades: 220_000,
+    ..GrassView::LOW
+};
+
+fn view(grass: GrassView) -> ViewSettings {
+    ViewSettings {
+        wind: Some(Wind::default()),
+        grass: Some(grass),
+        deband_dither: true,
+        ..ViewSettings::default()
+    }
+}
 
 /// The adapter's device, with what the engine uses beyond the defaults where the adapter has it.
 async fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), String> {
@@ -108,7 +139,13 @@ impl Device {
         if let Err(error) = viewport.set_ambient_occlusion(&renderer, Some(AMBIENT_OCCLUSION)) {
             crate::log(&format!("no ambient occlusion: {error}"));
         }
-        viewport.set_deband_dither(true);
+        // In a page they come when everything else is there (`Gpu::add_reflections`): a third of
+        // all shaders is theirs.
+        #[cfg(not(target_arch = "wasm32"))]
+        viewport.set_water_reflections(&renderer, Some(WaterReflections::default()));
+        // A page's frames do not wait for a shader: what needs it is drawn when it is there.
+        #[cfg(target_arch = "wasm32")]
+        renderer.set_async_pipelines(true);
         let ui = Atlas::new(&mut world);
         let this = Self {
             ui,
@@ -124,11 +161,12 @@ impl Device {
 
     fn render(
         &mut self,
-        world: &mut World,
+        (world, view): (&mut World, &ViewSettings),
         scene: &mut Scene,
         ui: &[Item],
         particle_steps: u32,
     ) -> Result<(), String> {
+        self.viewport.set_view_settings(view);
         scene.overlay = self.ui.quads(world, ui, 1.0);
         let view_of = |texture: &wgpu::Texture| {
             texture.create_view(&wgpu::TextureViewDescriptor {
@@ -258,6 +296,14 @@ impl Gpu {
             world,
             size,
             emitters: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            view: view(if crate::web::is_split() {
+                SPARSE
+            } else {
+                GRASS
+            }),
+            #[cfg(not(target_arch = "wasm32"))]
+            view: view(GRASS),
         }
     }
 
@@ -276,6 +322,7 @@ impl Gpu {
             world,
             size: (size.width.max(1), size.height.max(1)),
             emitters: Vec::new(),
+            view: view(SPARSE),
         })
     }
 
@@ -357,39 +404,98 @@ impl Gpu {
     }
 
     pub fn set_grading(&mut self, grading: ColorGrading) {
-        match &mut self.output {
-            Output::Device(gpu) => gpu.viewport.set_color_grading(grading),
-            #[cfg(target_arch = "wasm32")]
-            Output::WebGl(_) => webgl::grade(
-                grading.global.temperature,
-                grading.midtones.saturation,
-                grading.midtones.contrast,
-            ),
-        }
+        self.view.color_grading = grading;
     }
 
     /// Compiles the pipelines the world needs before its first frame.
     pub fn warm_up(&self) {
         match &self.output {
             Output::Device(gpu) => {
+                // What the materials there are draw with, and not every way their traits could
+                // meet in others: a page would wait a minute for shaders nothing uses.
                 let warmup = Warmup {
                     sky: gpu.renderer.capabilities().sky,
+                    uv1: false,
+                    mirrored: false,
+                    double_sided: false,
+                    masked: false,
+                    blended: false,
+                    wind: false,
+                    // In a page it comes with the first frames, without what bends under feet.
+                    grass: cfg!(not(target_arch = "wasm32")),
+                    grass_scatter: cfg!(not(target_arch = "wasm32")),
+                    alpha_to_coverage: false,
                     ..Warmup::of(&self.world)
                 };
-                gpu.renderer.warm_up(&gpu.viewport, &warmup);
+                let made = gpu.renderer.warm_up(&gpu.viewport, &warmup);
+                crate::log(&format!("{made} shaders to make"));
             }
             #[cfg(target_arch = "wasm32")]
             Output::WebGl(_) => {}
         }
     }
 
-    /// Adds a burst-only emitter; its number is for [`Self::burst`].
-    pub fn add_emitter(&mut self, emitter: &Emitter) -> usize {
+    /// Has the water mirror the castle, which takes shaders of its own.
+    #[cfg(target_arch = "wasm32")]
+    pub fn add_reflections(&mut self) {
+        if let Output::Device(gpu) = &mut self.output
+            && !crate::web::is_split()
+        {
+            gpu.viewport
+                .set_water_reflections(&gpu.renderer, Some(WaterReflections::default()));
+        }
+    }
+
+    /// From now on, WebGL 2 shows in every frame all there is to see in it: there are few.
+    #[cfg(target_arch = "wasm32")]
+    pub fn hurry(&self) {
+        if matches!(self.output, Output::WebGl(_)) {
+            webgl::hurry();
+        }
+    }
+
+    /// Whether the page is known to draw slowly: on WebGL 2 without a graphics card, or as found
+    /// out before.
+    #[cfg(target_arch = "wasm32")]
+    pub fn is_slow(&self) -> bool {
+        matches!(self.output, Output::WebGl(_)) && (webgl::is_software() || crate::web::is_slow())
+    }
+
+    /// Whether shaders are still being made that something waits for.
+    #[cfg(target_arch = "wasm32")]
+    pub fn is_warming_up(&self) -> bool {
+        match &self.output {
+            Output::Device(gpu) => gpu.renderer.pipelines_compiling() > 0,
+            Output::WebGl(_) => webgl::is_warming_up(),
+        }
+    }
+
+    /// Adds the picture soft particles are cut out by; there is one.
+    pub fn add_puff(&mut self, puff: &TextureData) -> Option<TextureId> {
         #[cfg(target_arch = "wasm32")]
         if matches!(self.output, Output::WebGl(_)) {
-            return webgl::emitter(emitter) as usize;
+            webgl::puff(puff.width, &puff.levels[0]);
         }
-        self.emitters.push(self.world.add_emitter(emitter));
+        Some(self.world.add_texture(puff))
+    }
+
+    /// Adds a burst-only emitter, cut out by `soft` if it is given; its number is for
+    /// [`Self::burst`].
+    pub fn add_emitter(&mut self, emitter: &Emitter, soft: Option<TextureId>) -> usize {
+        #[cfg(target_arch = "wasm32")]
+        if matches!(self.output, Output::WebGl(_)) {
+            return webgl::emitter(emitter, soft.is_some()) as usize;
+        }
+        let texture = soft.map(|texture| ParticleTexture {
+            texture,
+            mapping: TextureMapping::Modulate,
+            flipbook: None,
+        });
+        let emitter = Emitter {
+            texture,
+            ..emitter.clone()
+        };
+        self.emitters.push(self.world.add_emitter(&emitter));
         self.emitters.len() - 1
     }
 
@@ -415,11 +521,18 @@ impl Gpu {
         particle_steps: u32,
     ) -> Result<(), String> {
         match &mut self.output {
-            Output::Device(gpu) => gpu.render(&mut self.world, scene, ui, particle_steps),
-            #[cfg(target_arch = "wasm32")]
-            Output::WebGl(hud) => {
-                webgl::render(hud, &mut self.world, scene, ui, self.size, particle_steps)
+            Output::Device(gpu) => {
+                gpu.render((&mut self.world, &self.view), scene, ui, particle_steps)
             }
+            #[cfg(target_arch = "wasm32")]
+            Output::WebGl(hud) => webgl::render(
+                hud,
+                (&mut self.world, &self.view),
+                scene,
+                ui,
+                self.size,
+                particle_steps,
+            ),
         }
     }
 

@@ -78,22 +78,55 @@ impl Marks {
         self.things.end(world);
     }
 
-    /// The logs laid across the water so far.
+    /// What is laid into the water so far: bundles of brushwood from the bank on, and on them, when
+    /// they reach across, planks for the wheels.
     fn causeways(&mut self, world: &mut World, kit: &Kit, siege: &Siege) {
-        const LOGS: u8 = 14;
+        const BUNDLES: u8 = 9;
+        const PLANKS: [(f32, &str); 3] = [
+            (1.42, "thing.planks-a"),
+            (-1.42, "thing.planks-b"),
+            (0.0, "thing.planks-a"),
+        ];
         for way in siege.causeways().all() {
             let share = if way.done { 1.0 } else { way.laid };
-            for i in (0..LOGS).filter(|&i| f32::from(i) < share * f32::from(LOGS)) {
-                // From the bank on, a little uneven.
-                let far = FAR + 0.3 - (FAR - NEAR + 0.6) * f32::from(i) / f32::from(LOGS - 1);
-                let skew = if i % 2 == 0 { 0.12 } else { -0.09 };
-                let ends = [-1.0, 1.0].map(|side| {
-                    let at = Vector(side * (LANE - 0.1) + skew, 0.02, far + side * skew);
-                    vec3(way.to.at(at))
-                });
-                self.line(world, kit, kit.plain().timber, ends, 0.13);
+            let across =
+                Mat4::from_translation(vec3(way.to.origin)) * Mat4::from_rotation_y(way.to.yaw);
+            let filled = share / 0.8 * f32::from(BUNDLES);
+            for i in (0..BUNDLES).filter(|&i| f32::from(i) < filled) {
+                let far = FAR + 0.25 - (FAR - NEAR + 0.5) * f32::from(i) / f32::from(BUNDLES - 1);
+                // A little uneven, every other one turned round.
+                let odd = f32::from(i % 2) * 2.0 - 1.0;
+                let place = across
+                    * Mat4::from_translation(Vec3::new(0.10 * odd, -0.545 + 0.015 * odd, far))
+                    * Mat4::from_rotation_y(0.05 * odd + 0.02 * f32::from(i));
+                let name = ["thing.fascine-a", "thing.fascine-b"][usize::from(i % 2)];
+                if !self.lay(world, kit, name, place) {
+                    let ends = [-1.0, 1.0].map(|side| {
+                        let at = Vector(side * (LANE - 0.1), 0.02, far + side * 0.1 * odd);
+                        vec3(way.to.at(at))
+                    });
+                    self.line(world, kit, kit.plain().timber, ends, 0.13);
+                }
+            }
+            let laid = (share - 0.8) / 0.2 * 3.0;
+            for (i, (aside, name)) in PLANKS.into_iter().enumerate() {
+                #[allow(clippy::cast_precision_loss)]
+                if laid >= i as f32 + 1.0 {
+                    let middle = Vec3::new(aside, -0.105, f32::midpoint(NEAR, FAR));
+                    self.lay(world, kit, name, across * Mat4::from_translation(middle));
+                }
             }
         }
+    }
+
+    /// Puts one of the kit's things somewhere, if there is a kit.
+    fn lay(&mut self, world: &mut World, kit: &Kit, name: &str, place: Mat4) -> bool {
+        let layers = kit.land().get(name).and_then(|thing| thing.levels.first());
+        for (layer, _) in layers.into_iter().flatten() {
+            self.things
+                .mesh(world, (layer.mesh, layer.material), place, true);
+        }
+        layers.is_some()
     }
 
     /// The tower's way up to the wall and where its bridge would lie: red where that is no good.
@@ -150,7 +183,7 @@ impl Marks {
             Quat::from_rotation_arc(Vec3::Y, along / long),
             a,
         );
-        let what = (kit.rope(), material);
+        let what = (kit.bar(), material);
         self.things.mesh(world, what, place, false);
     }
 }

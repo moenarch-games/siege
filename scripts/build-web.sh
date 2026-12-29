@@ -47,8 +47,9 @@ node "target/phone-controller-$revision/scripts/stage-split.mts" web web/dist
 mkdir -p web/dist/fonts
 cp crates/siege-client/assets/fonts/* web/dist/fonts/
 scripts/fetch-kits.sh
-for kit in siege-castle siege-garrison siege-tower; do
+for kit in siege-castle siege-garrison siege-tower siege-field; do
   mkdir -p "web/dist/$kit"
-  cp "target/$kit/kit.tar" "web/dist/$kit/kit.tar"
+  # Pages sends a tar as it is, and a third of one is air.
+  gzip -9 -n -c "target/$kit/kit.tar" > "web/dist/$kit/kit.tar.gz"
 done
 echo "web/dist is ready: python3 -m http.server -d web/dist"

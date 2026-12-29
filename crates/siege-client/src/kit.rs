@@ -6,13 +6,15 @@
 mod art;
 mod figures;
 pub mod folk;
+pub mod land;
 mod standin;
 
 use crate::shape::Shaper;
 pub use art::Art;
 pub use figures::Figures;
 use folk::Folk;
-use render_engine::glam::Vec3;
+pub use land::Land;
+use render_engine::glam::{Mat4, Vec3};
 use render_engine::mesh::MeshData;
 use render_engine::world::{MaterialId, MeshId, World};
 use siege_sim::{Corner, Material, Part, Place, Trim};
@@ -41,6 +43,8 @@ pub struct Kits {
     pub garrison: Option<Figures>,
     /// The siege tower and who goes over its bridge.
     pub tower: Option<Figures>,
+    /// The land around, and what lies about on it.
+    pub field: Option<Land>,
 }
 
 /// See the module.
@@ -51,15 +55,16 @@ pub struct Kit {
     /// The standard's cloth at rest.
     cloth: MeshData,
     made: HashMap<String, Vec<Layer>>,
-    rope: MeshId,
+    bar: MeshId,
     folk: Folk,
+    land: land::Grown,
 }
 
 impl Kit {
     pub fn new(world: &mut World, kits: &Kits) -> Self {
         let art = kits.castle.as_ref();
-        let mut rope = Shaper::new(0.3);
-        rope.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
+        let mut bar = Shaper::new(0.3);
+        bar.bar(Vec3::ZERO, Vec3::Y, (1.0, 1.0), 6);
         let standin = Standin::new(world);
         let folk = match &kits.garrison {
             Some(figures) => figures.hang(world),
@@ -67,26 +72,62 @@ impl Kit {
         };
         let tower = kits.tower.as_ref().map(|figures| figures.hang(world));
         Self {
-            rope: world.add_mesh(&rope.finish()),
-            folk: folk.with_a_tower(world, standin.palette(), tower),
+            bar: world.add_mesh(&bar.finish()),
+            folk: {
+                let mut folk = folk.with_a_tower(world, standin.palette(), tower);
+                if let Some(field) = &kits.field {
+                    folk.learn(field.movements());
+                }
+                folk
+            },
             art: art.map(|art| art.hang(world)),
             cloth: art
                 .and_then(Art::cloth)
                 .cloned()
                 .unwrap_or_else(standin::cloth),
+            land: kits
+                .field
+                .as_ref()
+                .map(|field| field.hang(world))
+                .unwrap_or_default(),
             standin,
             made: HashMap::new(),
         }
     }
 
-    /// A rope's length of 1 along Y, to be stretched.
-    pub fn rope(&self) -> MeshId {
-        self.rope
+    /// A round bar 1 long along Y and as thick, to be stretched: streaks and lines on the ground.
+    pub fn bar(&self) -> MeshId {
+        self.bar
+    }
+
+    /// A rope from `a` to `b`: what to draw, and where.
+    pub fn rope_between(&self, a: Vec3, b: Vec3, radius: f32) -> (Layer, Mat4) {
+        self.land.rope(a, b, radius).unwrap_or_else(|| {
+            let material = self.plain().rope;
+            let mesh = self.bar;
+            let place = land::between(a, b, radius, a.distance(b).max(1e-3));
+            (Layer { mesh, material }, place)
+        })
+    }
+
+    /// An iron strap from `a` to `b`.
+    pub fn strap_between(&self, a: Vec3, b: Vec3, radius: f32) -> (Layer, Mat4) {
+        self.land.strap(a, b, radius).unwrap_or_else(|| {
+            let material = self.plain().iron;
+            let mesh = self.bar;
+            let place = land::between(a, b, radius, a.distance(b).max(1e-3));
+            (Layer { mesh, material }, place)
+        })
     }
 
     /// People and what they have.
     pub fn folk(&self) -> &Folk {
         &self.folk
+    }
+
+    /// The land, and what grows and lies on it.
+    pub fn land(&self) -> &land::Grown {
+        &self.land
     }
 
     /// The materials of what no kit has: ground, trees, ropes, traces.

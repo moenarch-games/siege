@@ -44,6 +44,15 @@ pub struct App {
     last: Option<Instant>,
     #[cfg(target_arch = "wasm32")]
     parked: bool,
+    /// Everything has been drawn once: the page has taken its note away.
+    #[cfg(target_arch = "wasm32")]
+    shown: bool,
+    /// How long the last frames took, until the country has been made plainer for it.
+    #[cfg(target_arch = "wasm32")]
+    pace: Option<crate::pace::Pace>,
+    /// When the next frame is due until then.
+    #[cfg(target_arch = "wasm32")]
+    next: Instant,
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -71,6 +80,12 @@ impl App {
             last: None,
             #[cfg(target_arch = "wasm32")]
             parked: false,
+            #[cfg(target_arch = "wasm32")]
+            shown: false,
+            #[cfg(target_arch = "wasm32")]
+            pace: Some(crate::pace::Pace::default()),
+            #[cfg(target_arch = "wasm32")]
+            next: Instant::now(),
         }
     }
 
@@ -86,20 +101,37 @@ impl App {
         #[allow(clippy::cast_possible_truncation)]
         game.set_density(window.scale_factor() as f32);
         let now = Instant::now();
-        let seconds = self
+        let took = self
             .last
             .replace(now)
-            .map_or(0.0, |last| (now - last).as_secs_f32().min(game.longest()));
+            .map_or(0.0, |last| (now - last).as_secs_f32());
+        let seconds = took.min(game.longest());
         #[cfg(target_arch = "wasm32")]
         let seconds = {
             let waiting = crate::web::waiting();
             // Keep the last picture while the host pairs phones or pauses both views.
-            if waiting && self.parked && !resized {
+            if waiting && self.parked && self.shown && !resized {
                 window.request_redraw();
                 return;
             }
             self.parked = waiting;
-            if waiting { 0.0 } else { seconds }
+            // On WebGPU, frames keep the browser from handing over the shaders they wait for: few, till then.
+            if !self.shown && gpu.renderer() == "webgpu" && gpu.is_warming_up() && now < self.next {
+                window.request_redraw();
+                return;
+            }
+            self.next = now + std::time::Duration::from_millis(300);
+            if self.shown
+                && gpu.renderer() == "webgl2"
+                && self.pace.as_mut().is_some_and(|pace| pace.is_slow(took))
+            {
+                crate::log("a frame takes long here: a plainer country");
+                self.pace = None;
+                crate::web::remember_slow();
+                gpu.hurry();
+                game.simplify(&mut gpu.world);
+            }
+            if waiting || !self.shown { 0.0 } else { seconds }
         };
         game.play(gpu, seconds);
         if let Err(error) = game.draw(gpu) {
@@ -108,7 +140,18 @@ impl App {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::publish(&game.state(gpu.renderer()));
+        {
+            // The loading note stays, and the siege waits, until everything can be drawn.
+            if !self.shown && !gpu.is_warming_up() {
+                self.shown = true;
+                gpu.add_reflections();
+                crate::web::ready();
+            }
+            // Whoever reads this may press at once, which the note would catch.
+            if self.shown {
+                crate::web::publish(&game.state(gpu.renderer()));
+            }
+        }
         window.request_redraw();
     }
 
@@ -224,10 +267,14 @@ impl ApplicationHandler<GpuReady> for App {
                 if let Some(most) = crate::web::query("catchup").and_then(|n| n.parse().ok()) {
                     game.most_ticks = most;
                 }
+                #[cfg(target_arch = "wasm32")]
+                if gpu.is_slow() {
+                    self.pace = None;
+                    gpu.hurry();
+                    game.simplify(&mut gpu.world);
+                }
                 gpu.warm_up();
                 self.playing = Some((gpu, game));
-                #[cfg(target_arch = "wasm32")]
-                crate::web::ready();
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }

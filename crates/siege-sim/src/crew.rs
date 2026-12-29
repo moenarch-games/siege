@@ -326,6 +326,16 @@ impl Besiegers {
         Self { bands, camp }
     }
 
+    /// The engine somebody works at, unless they rest in camp.
+    #[must_use]
+    pub fn engine_of(&self, who: usize) -> Option<usize> {
+        let band = self.bands.iter().find(|band| {
+            let mut members = band.members.iter().flatten();
+            members.any(|member| member.who == who)
+        });
+        band.map(|band| band.engine)
+    }
+
     #[must_use]
     pub fn bands(&self) -> &[Band] {
         &self.bands

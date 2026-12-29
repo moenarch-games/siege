@@ -18,7 +18,9 @@ use render_engine::scene::{
     SunShadows, Tonemapping,
 };
 use siege_sim::campaign::Stage as Leg;
-use siege_sim::{Command, Difficulty, Engine, EngineState, Outcome, Scenario, Siege, TICK};
+use siege_sim::{
+    Command, Difficulty, Engine, EngineState, Material, Outcome, Scenario, Siege, TICK,
+};
 use winit::keyboard::KeyCode;
 
 /// A slow frame plays at most so many ticks: the siege slows down instead of falling behind.
@@ -484,6 +486,12 @@ impl Game {
         }
     }
 
+    /// Lays a plainer country, for who draws slowly.
+    #[cfg(target_arch = "wasm32")]
+    pub fn simplify(&mut self, world: &mut render_engine::world::World) {
+        self.stage.simplify(world, &self.siege);
+    }
+
     /// Puts a siege that has just been set up on the stage.
     fn begin(&mut self, world: &mut render_engine::world::World) {
         self.commands.clear();
@@ -590,7 +598,14 @@ impl Game {
         self.siege.tick(&commands);
         self.follow_haul();
         self.motion.read(&self.siege);
-        self.effects.tick(gpu, self.siege.events());
+        let masonry = self.siege.scenario().structure.blocks.first();
+        let masonry = masonry.map_or(Material::Limestone, |block| block.material);
+        self.effects.tick(gpu, self.siege.events(), masonry);
+        for (at, speed) in self.stage.splashes(&self.motion) {
+            self.effects.splash(gpu, at, speed);
+        }
+        self.effects
+            .warm(gpu, self.siege.scenario(), self.siege.ticks());
         if let Some((_, tower)) = self.siege.tower() {
             self.effects.burn(gpu, tower, self.siege.ticks());
         }
@@ -743,7 +758,7 @@ impl Game {
         if let Some(sounds) = &mut self.sounds {
             sounds.pump(eye, self.camera.right());
         }
-        let mut scene = scene(eye, forward);
+        let mut scene = scene(eye, forward, self.seconds);
         let steps = std::mem::take(&mut self.particle_steps);
         let panels = if self.bare { &[] } else { self.hud.items() };
         gpu.render(&mut scene, panels, steps)
@@ -871,11 +886,12 @@ fn grading() -> ColorGrading {
 
 /// The light of the field: a clear late afternoon, the sun over the engine's left shoulder and low
 /// along the front, so that it rakes the wall and every joint and corbel casts a shadow.
-fn scene(eye: Vec3, forward: Vec3) -> Scene {
+fn scene(eye: Vec3, forward: Vec3, time: f32) -> Scene {
     Scene {
         camera: Lens {
             eye,
             target: eye + forward,
+            up: Vec3::Y,
             fov_y: FOV_Y,
             near: 0.3,
             ev100: 12.15,
@@ -908,12 +924,12 @@ fn scene(eye: Vec3, forward: Vec3) -> Scene {
         fog: Some(Fog {
             color: Vec3::new(0.52, 0.64, 0.82).extend(0.55),
             falloff: FogFalloff::Linear {
-                start: 120.0,
-                end: 520.0,
+                start: 170.0,
+                end: 1300.0,
             },
             ..Fog::default()
         }),
         overlay: Vec::new(),
-        time: 0.0,
+        time,
     }
 }

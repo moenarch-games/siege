@@ -4,6 +4,7 @@
 use crate::ui::Item;
 use render_engine::{
     particles::{ColorBlend, Emitter, InitModifier, Orient, ParticleBlend, ShapeDimension, Value},
+    renderer::ViewSettings,
     scene::Scene,
     world::World,
 };
@@ -14,14 +15,16 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(catch)]
     pub async fn start(canvas: JsValue) -> Result<JsValue, JsValue>;
-    pub fn grade(temperature: f32, saturation: f32, contrast: f32);
     fn add_emitter(description: &str) -> u32;
+    pub fn puff(side: u32, pixels: &[u8]);
     pub fn burst(id: u32, count: u32, transform: &[f32]);
+    pub fn is_warming_up() -> bool;
+    pub fn hurry();
+    pub fn is_software() -> bool;
     #[wasm_bindgen(catch)]
     fn draw(
         commands: &str,
         data: &[u8],
-        scene: &str,
         ui: &[f32],
         width: u32,
         height: u32,
@@ -42,7 +45,7 @@ fn mapped<T>(value: Value<T>, encode: impl Fn(T) -> Json) -> Json {
 }
 
 /// Describes a burst-only emitter to three-lighting's `ParticleEmitter`.
-pub fn emitter(e: &Emitter) -> u32 {
+pub fn emitter(e: &Emitter, soft: bool) -> u32 {
     let scalar = |value| mapped(value, |v: f32| json!(v));
     let vector = |value| mapped(value, |v: render_engine::glam::Vec3| json!(v.to_array()));
     let init: Vec<_> = e
@@ -89,7 +92,7 @@ pub fn emitter(e: &Emitter) -> u32 {
             "accel": e.accel.to_array(), "roundness": e.roundness, "depthFade": e.depth_fade,
             "orient": if e.orient == Orient::AlongVelocity { "alongVelocity" } else { "cameraPlane" },
             "blend": if e.blend == ParticleBlend::Alpha { "alpha" } else { "add" },
-            "sizeOverLife": sizes, "colorOverLife": colors
+            "sizeOverLife": sizes, "colorOverLife": colors, "soft": soft
         })
         .to_string(),
     )
@@ -102,13 +105,13 @@ pub struct Hud(Vec<f32>);
 #[allow(clippy::cast_precision_loss)]
 pub fn render(
     hud: &mut Hud,
-    world: &mut World,
+    (world, view): (&mut World, &ViewSettings),
     scene: &Scene,
     ui: &[Item],
     size: (u32, u32),
     steps: u32,
 ) -> Result<(), String> {
-    let changes = world.mirror_changes(&[]);
+    let changes = world.mirror_frame(scene, view, &[]);
     // Ten floats an item: a negative tag is a glyph's character, zero a filled rectangle.
     hud.0.clear();
     for &item in ui {
@@ -139,7 +142,6 @@ pub fn render(
     draw(
         &changes.commands,
         &changes.data.contiguous(),
-        &render_engine::mirror::scene_json(scene),
         &hud.0,
         size.0,
         size.1,
