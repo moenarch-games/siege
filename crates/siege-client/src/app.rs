@@ -147,7 +147,10 @@ impl App {
                 gpu.add_reflections();
                 crate::web::ready();
             }
-            crate::web::publish(&game.state(gpu.renderer()));
+            // Whoever reads this may press at once, which the note would catch.
+            if self.shown {
+                crate::web::publish(&game.state(gpu.renderer()));
+            }
         }
         window.request_redraw();
     }
