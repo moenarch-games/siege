@@ -28,6 +28,67 @@ impl Pose {
         root: Vec3::ZERO,
     };
 
+    /// The pose `share` of the way from the second to the third of four that follow each other, on
+    /// a curve through them; the first or the last may only stand for one that is not there (`ends`).
+    pub fn through([a, b, c, d]: [&Self; 4], share: f32, ends: [bool; 2]) -> Self {
+        if share == 0.0 {
+            return *b;
+        }
+        let (t, u) = (share, 1.0 - share);
+        let mut weights = [
+            -0.5 * t * u * u,
+            1.0 + t * t * (1.5 * t - 2.5),
+            1.0 + u * u * (1.5 * u - 2.5),
+            -0.5 * u * t * t,
+        ];
+        // Where nothing comes before or after, it goes on as it goes.
+        if ends[0] {
+            weights = [
+                0.0,
+                weights[1] + 2.0 * weights[0],
+                weights[2] - weights[0],
+                weights[3],
+            ];
+        }
+        if ends[1] {
+            weights = [
+                weights[0],
+                weights[1] - weights[3],
+                weights[2] + 2.0 * weights[3],
+                0.0,
+            ];
+        }
+        Self {
+            turns: std::array::from_fn(|i| {
+                let near = b.turns[i];
+                let turns = [a, b, c, d].map(|pose| {
+                    let turn = pose.turns[i];
+                    if turn.dot(near) < 0.0 { -turn } else { turn }
+                });
+                let sum = turns
+                    .iter()
+                    .zip(weights)
+                    .map(|(&turn, weight)| turn * weight);
+                sum.fold(Quat::from_xyzw(0.0, 0.0, 0.0, 0.0), |all, one| all + one)
+                    .normalize()
+            }),
+            root: a.root * weights[0]
+                + b.root * weights[1]
+                + c.root * weights[2]
+                + d.root * weights[3],
+        }
+    }
+
+    /// This pose with the arms of `other`.
+    pub fn with_the_arms_of(mut self, other: &Self) -> Self {
+        for (index, limb) in LIMBS.iter().enumerate() {
+            if limb.starts_with("arm") || limb.starts_with("hand") {
+                self.turns[index] = other.turns[index];
+            }
+        }
+        self
+    }
+
     /// The pose `share` of the way to `other`.
     pub fn towards(&self, other: &Self, share: f32) -> Self {
         if share == 1.0 {
@@ -48,6 +109,8 @@ impl Pose {
 pub struct Clip {
     pub seconds: f32,
     pub loops: bool,
+    /// How far one goes in it, for one that goes somewhere (metres).
+    pub stride: f32,
     pub poses: Vec<Pose>,
 }
 
@@ -59,12 +122,27 @@ impl Clip {
         } else {
             share.clamp(0.0, 1.0)
         };
+        let last = self.poses.len() - 1;
         #[allow(clippy::cast_precision_loss)]
-        let at = share * (self.poses.len() - 1) as f32;
+        let at = share * last as f32;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let index = (at as usize).min(self.poses.len() - 1);
-        let next = self.poses.get(index + 1).unwrap_or(&self.poses[index]);
-        self.poses[index].towards(next, at.fract())
+        let index = (at as usize).min(last);
+        let next = (index + 1).min(last);
+        if last < 3 {
+            return self.poses[index].towards(&self.poses[next], at.fract());
+        }
+        // Through the poses in a curve, not from one to the next: limbs do not change their
+        // minds thirty times a second.
+        let (before, after) = if self.loops {
+            ((index + last - 1) % last, (index + 2) % last)
+        } else {
+            (index.saturating_sub(1), (index + 2).min(last))
+        };
+        Pose::through(
+            [before, index, next, after].map(|i| &self.poses[i]),
+            at.fract(),
+            [index, last - next].map(|left| !self.loops && left == 0),
+        )
     }
 }
 
@@ -210,6 +288,7 @@ impl Folk {
             let clip = Clip {
                 seconds: 1.0,
                 loops: true,
+                stride: 0.0,
                 poses: vec![still(pose)],
             };
             (name.to_owned(), clip)
@@ -218,6 +297,16 @@ impl Folk {
             pieces,
             clips: clips.into_iter().collect(),
         }
+    }
+
+    /// Teaches everybody more movements.
+    pub fn learn(&mut self, clips: HashMap<String, Clip>) {
+        self.clips.extend(clips);
+    }
+
+    /// A movement by its name, if they know it.
+    pub fn movement(&self, name: &str) -> Option<&Clip> {
+        self.clips.get(name)
     }
 
     pub fn clip(&self, doing: Doing) -> &Clip {
@@ -668,6 +757,7 @@ mod tests {
         let mut clip = Clip {
             seconds: 1.0,
             loops: false,
+            stride: 0.0,
             poses: vec![Pose::STILL, high],
         };
         assert!((clip.at(0.25).root.y - 0.25).abs() < 1e-6);

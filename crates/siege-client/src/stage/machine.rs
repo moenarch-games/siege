@@ -1,9 +1,9 @@
 //! The siege engines' looks. What moves is posed by the simulation.
 
 use super::{Drawn, Motion, instance};
-use crate::kit::{CHEST, Kit};
+use crate::kit::{CHEST, Kit, Layer};
 use render_engine::glam::{Mat4, Quat, Vec3};
-use render_engine::world::World;
+use render_engine::world::{Instance, World};
 use siege_sim::engine::TrebuchetSpec;
 use siege_sim::engine::ram;
 use siege_sim::field::{ARM, COUNTERWEIGHT, MOUNT, RAM_BEAM, RAM_FRAME};
@@ -31,14 +31,15 @@ impl Machine {
     pub fn show(
         &mut self,
         world: &mut World,
+        kit: &Kit,
         siege: &Siege,
         engine: &Engine,
         motion: &Motion,
         share: f32,
     ) {
         match self {
-            Self::Trebuchet(model) => model.show(world, siege, motion, share),
-            Self::Ram(model) => model.show(world, engine, motion, share),
+            Self::Trebuchet(model) => model.show(world, kit, siege, motion, share),
+            Self::Ram(model) => model.show(world, kit, engine, motion, share),
             Self::Tower => {}
         }
     }
@@ -82,10 +83,8 @@ impl Trebuchet {
         let away = Mat4::from_translation(GONE);
         let [frame, arm, chest, pouch] = ["frame", "arm", "chest", "pouch"]
             .map(|name| hidden(world, kit, &format!("trebuchet.{name}")));
-        let rope = kit.rope();
-        let (iron, hemp) = (kit.plain().iron, kit.plain().rope);
-        let ropes = [iron, iron, hemp, hemp]
-            .map(|material| Drawn::new(world, instance(rope, material, away)));
+        let layer = kit.rope_between(Vec3::ZERO, Vec3::Y, 1.0).0;
+        let ropes = [(); 4].map(|()| Drawn::new(world, instance(layer.mesh, layer.material, away)));
         Self {
             spec: *spec,
             frame,
@@ -101,7 +100,7 @@ impl Trebuchet {
         parts.into_iter().flatten().chain(self.ropes).collect()
     }
 
-    fn show(&mut self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
+    fn show(&mut self, world: &mut World, kit: &Kit, siege: &Siege, motion: &Motion, share: f32) {
         let places = [MOUNT, ARM, COUNTERWEIGHT].map(|id| motion.place(id, share));
         let [Some(mount), Some(arm), Some(chest)] = places else {
             return;
@@ -120,7 +119,7 @@ impl Trebuchet {
         for (rope, x) in self.ropes[..2].iter_mut().zip([-1.0, 1.0]) {
             let hook = arm.transform_point3(Vec3::new(x * 0.24, 0.0, -half));
             let eye = chest.transform_point3(Vec3::new(x * side * 0.8, side, 0.0));
-            rope.place(world, stretched(hook, eye, 0.045));
+            rig(rope, world, kit.strap_between(hook, eye, 0.05));
         }
         let stone = siege.engine().loaded().and_then(|id| {
             let place = motion.place(id, share)?;
@@ -129,10 +128,13 @@ impl Trebuchet {
         let tip = arm.transform_point3(Vec3::Z * half);
         let across = arm.transform_vector3(Vec3::X);
         for (rope, x) in self.ropes[2..].iter_mut().zip([-1.0, 1.0]) {
-            let place = stone.map_or(Mat4::from_translation(GONE), |(at, radius)| {
-                stretched(tip + across * x * 0.08, at + across * x * radius, 0.03)
-            });
-            rope.place(world, place);
+            match stone {
+                Some((at, radius)) => {
+                    let (from, to) = (tip + across * x * 0.08, at + across * x * radius);
+                    rig(rope, world, kit.rope_between(from, to, 0.032));
+                }
+                None => rope.place(world, Mat4::from_translation(GONE)),
+            }
         }
         // The pouch cups the stone on the side away from the beam's end.
         let pouch = stone.map_or(Mat4::from_translation(GONE), |(at, radius)| {
@@ -165,14 +167,14 @@ const TRACK: f32 = 1.44;
 
 impl Ram {
     fn new(world: &mut World, kit: &mut Kit) -> Self {
-        let rope = kit.rope();
+        let rope = kit.rope_between(Vec3::ZERO, Vec3::Y, 1.0).0;
         let away = Mat4::from_translation(GONE);
         Self {
             frame: hidden(world, kit, "ram.frame"),
             beam: hidden(world, kit, "ram.beam"),
             wheels: std::array::from_fn(|_| hidden(world, kit, "ram.wheel")),
             slings: std::array::from_fn(|_| {
-                Drawn::new(world, instance(rope, kit.plain().rope, away))
+                Drawn::new(world, instance(rope.mesh, rope.material, away))
             }),
         }
     }
@@ -183,7 +185,7 @@ impl Ram {
         parts.chain(wheels).chain(self.slings).collect()
     }
 
-    fn show(&mut self, world: &mut World, engine: &Engine, motion: &Motion, share: f32) {
+    fn show(&mut self, world: &mut World, kit: &Kit, engine: &Engine, motion: &Motion, share: f32) {
         let places = [RAM_FRAME, RAM_BEAM].map(|id| motion.place(id, share));
         let ([Some(frame), Some(beam)], Some(engine)) = (places, engine.as_ram()) else {
             return;
@@ -202,13 +204,12 @@ impl Ram {
             let along = ram::HANGS[usize::from(end > 0.0)];
             let hook = Vec3::new(side * ram::APART, ram::HANG_HEIGHT, along);
             let eye = Vec3::new(side * 0.22, 0.0, along - ram::AHEAD);
-            let place = if hung {
+            if hung {
                 let (hook, eye) = (frame.transform_point3(hook), beam.transform_point3(eye));
-                stretched(hook, eye, 0.028)
+                rig(sling, world, kit.rope_between(hook, eye, 0.032));
             } else {
-                Mat4::from_translation(GONE)
-            };
-            sling.place(world, place);
+                sling.place(world, Mat4::from_translation(GONE));
+            }
         }
     }
 }
@@ -219,13 +220,13 @@ fn place_all(layers: &mut [Drawn], world: &mut World, place: Mat4) {
     }
 }
 
-/// The unit bar from `a` to `b`, `radius` thick.
-fn stretched(a: Vec3, b: Vec3, radius: f32) -> Mat4 {
-    let along = b - a;
-    let length = along.length().max(1e-3);
-    Mat4::from_scale_rotation_translation(
-        Vec3::new(radius, length, radius),
-        Quat::from_rotation_arc(Vec3::Y, along / length),
-        a,
-    )
+/// Draws a rope or a strap as the kit has it for its length now.
+fn rig(drawn: &mut Drawn, world: &mut World, (layer, place): (Layer, Mat4)) {
+    let wanted = Instance {
+        mesh: layer.mesh,
+        material: layer.material,
+        world_from_local: place,
+        ..drawn.instance
+    };
+    drawn.set(world, wanted);
 }

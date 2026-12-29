@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 siege-sim.workspace = true
 render-engine.workspace = true
+render-engine-kits.workspace = true
 input-bindings-core.workspace = true
 # The generated stone, timber and ground textures.
 noise-kernels.workspace = true
@@ -23,7 +24,7 @@ web-time = "1.1.0"
 serde_json = "1.0.154"
 # The castle kit: glTF scenes, their KTX2 textures and the pin's checksum.
 gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "allow_empty_texture"] }
-basisu = "=0.1.0"
+basisu = "=0.1.1"
 sha2 = "0.11.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

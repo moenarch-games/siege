@@ -1,7 +1,7 @@
 //! Gets the pinned kits: files that `scripts/fetch-kits.sh` put there, or on a page those beside
 //! it. Without one the game plays with its stand-ins.
 
-use crate::kit::{Art, Figures, Kits};
+use crate::kit::{Art, Figures, Kits, Land};
 
 fn said<T>(name: &str, kit: Result<T, String>) -> Option<T> {
     kit.map_err(|error| crate::log(&format!("no {name} kit, drawing stand-ins: {error}")))
@@ -9,7 +9,7 @@ fn said<T>(name: &str, kit: Result<T, String>) -> Option<T> {
 }
 
 /// Reads the kits from `target/siege-NAME/kit.tar`, or from `$SIEGE_CASTLE_KIT`,
-/// `$SIEGE_GARRISON_KIT` and `$SIEGE_TOWER_KIT`, which may still be being made.
+/// `$SIEGE_GARRISON_KIT`, `$SIEGE_TOWER_KIT` and `$SIEGE_FIELD_KIT`, which may still be being made.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn kits() -> Kits {
     fn read<T>(
@@ -27,6 +27,7 @@ pub fn kits() -> Kits {
         castle: read("castle", Art::read, Art::unpinned),
         garrison: read("garrison", Figures::read, Figures::unpinned),
         tower: read("tower", Figures::tower, Figures::unpinned),
+        field: read("field", Land::read, Land::unpinned),
     }
 }
 
@@ -36,9 +37,11 @@ pub async fn kits() -> Kits {
     let castle = crate::web::fetch("siege-castle/kit.tar").await;
     let garrison = crate::web::fetch("siege-garrison/kit.tar").await;
     let tower = crate::web::fetch("siege-tower/kit.tar").await;
+    let field = crate::web::fetch("siege-field/kit.tar").await;
     Kits {
         castle: said("castle", castle.and_then(|tar| Art::read(&tar))),
         garrison: said("garrison", garrison.and_then(|tar| Figures::read(&tar))),
         tower: said("tower", tower.and_then(|tar| Figures::tower(&tar))),
+        field: said("field", field.and_then(|tar| Land::read(&tar))),
     }
 }

@@ -1,389 +1,771 @@
-//! The country around the siege: turf worn to earth where people walk, low hills on the horizon
-//! and woods. None of it is in the simulation, whose ground is flat; where stones land it is.
+//! The country around the siege: the ground with its wear, grass, woods, undergrowth and rocks, and
+//! the water before the walls. None of it is in the simulation; where everything is, [`Ground`] says.
 
+use super::camp;
+use super::ground::{Ground, Spot, WATER};
 use super::instance;
-use crate::kit::Palette;
-use crate::shape::{Dice, Shaper};
-use noise_kernels::{Permutation, simplex2};
+use crate::kit::Kit;
+use crate::kit::land::{self, Growth};
+use crate::shape::Dice;
 use render_engine::glam::{Mat4, Vec2, Vec3};
-use render_engine::world::{Appearance, Instance, InstanceId, MeshId, ShadowCasting, World};
-use siege_sim::{Blueprint, Scenario};
+use render_engine::grass::{GrassSpecies, GrassTile, ScatterLevel, ScatterSpecies, TileSplit};
+use render_engine::material::{Sampler, TextureData};
+use render_engine::mesh::MeshData;
+use render_engine::wgpu::{AddressMode, TextureFormat};
+use render_engine::world::{
+    Appearance, GrassTileId, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, TextureId,
+    World,
+};
+use siege_sim::{EngineSpec, Scenario, Vector};
 
-/// Flat out to here from the castle's middle (metres), and how far the ground reaches.
-const FLAT: f32 = 175.0;
-const REACH: f32 = 420.0;
+/// The field's ground reaches so far to every side, in so many cells, its wear in so many texels.
+const FIELD: f32 = 120.0;
 const CELLS: u32 = 300;
-const TREES: u32 = 420;
+const WEAR: usize = 640;
+/// The land beyond: how far, in how many rings of how many corners, and how far its wear is known.
+const LAND: f32 = 1500.0;
+const RINGS: u32 = 64;
+const AROUND: u32 = 4 * 100;
+const LAND_WEAR: f32 = 560.0;
+const LAND_WEAR_SIDE: usize = 512;
+/// Grass grows in squares of this size, out to this far.
+const TILE: f32 = 32.0;
+const GRASS: f32 = 192.0;
+/// Trees stand from here on, farther apart from there, and up to there; undergrowth from here.
+const WOODS: [f32; 3] = [112.0, 330.0, 900.0];
+const THICKET: f32 = 94.0;
+/// Which level of detail something is drawn in is looked at when the eye has moved so far.
+const STEP: f32 = 2.0;
+
+/// Something that grows, and at which level it is drawn.
+struct Planted {
+    kind: usize,
+    at: Vec3,
+    size: f32,
+    place: Mat4,
+    tint: Vec3,
+    level: usize,
+    drawn: Vec<InstanceId>,
+}
+
+/// What is laid for one castle.
+#[derive(Default)]
+struct Laid {
+    instances: Vec<InstanceId>,
+    meshes: Vec<MeshId>,
+    materials: Vec<MaterialId>,
+    textures: Vec<TextureId>,
+    tiles: Vec<GrassTileId>,
+    planted: Vec<Planted>,
+}
 
 /// See the module.
 pub struct Country {
-    ground: (InstanceId, MeshId),
-    /// Grass and stones along the walls' feet and the track, of which there are a few models.
-    litter: Vec<InstanceId>,
-    tufts: [MeshId; TUFTS],
-    rocks: [MeshId; 2],
+    kinds: Vec<Growth>,
+    water: MaterialId,
+    ground: Ground,
+    laid: Laid,
+    /// Where the eye was when levels were last chosen.
+    eye: Option<Vec3>,
 }
 
-const TUFTS: usize = 3;
+/// Everything that grows, by its name in the kit.
+const KINDS: [&str; 18] = [
+    "tree.oak-1",
+    "tree.oak-2",
+    "tree.birch",
+    "tree.alder",
+    "tree.spruce-1",
+    "tree.spruce-2",
+    "tree.pine",
+    "bush.hazel",
+    "bush.hawthorn",
+    "bush.bramble",
+    "rock.block-1",
+    "rock.block-2",
+    "rock.outcrop",
+    "rock.scree",
+    "water.reeds",
+    "water.rushes",
+    "water.sedge",
+    "water.lilies",
+];
+
+fn kind_of(name: &str) -> usize {
+    KINDS.iter().position(|&kind| kind == name).unwrap_or(0)
+}
 
 impl Country {
-    pub fn new(world: &mut World, palette: &Palette, scenario: &Scenario) -> Self {
-        let lattice = Permutation::from_seed(5);
-        plant(world, palette, &lattice);
-        let tufts = [1, 2, 3].map(|seed| world.add_mesh(&tuft(seed).finish()));
-        let rocks = [1, 2].map(|seed| {
-            let mut rock = Shaper::new(1.0);
-            rock.stone(1.0, 0.35, 70 + seed);
-            world.add_mesh(&rock.finish())
-        });
+    pub fn new(world: &mut World, kit: &Kit, scenario: &Scenario) -> Self {
+        let water = land::water(world);
+        world.set_grass_species(&species());
+        world.set_grass_scatter(&flowers(kit));
+        let kinds = KINDS.map(|name| kit.land().get(name).cloned().unwrap_or_default());
         let mut this = Self {
-            ground: lay(world, palette, &lattice, scenario),
-            litter: Vec::new(),
-            tufts,
-            rocks,
+            kinds: kinds.into(),
+            water,
+            ground: Ground::new(scenario),
+            laid: Laid::default(),
+            eye: None,
         };
-        this.strew(world, palette, &lattice, scenario);
+        this.lay(world, kit, scenario);
         this
     }
 
-    /// Lays the ground of another castle.
-    pub fn begin(&mut self, world: &mut World, palette: &Palette, scenario: &Scenario) {
-        world.remove_instance(self.ground.0);
-        world.remove_mesh(self.ground.1);
-        for instance in self.litter.drain(..) {
+    /// Lays the land around another castle.
+    pub fn begin(&mut self, world: &mut World, kit: &Kit, scenario: &Scenario) {
+        let old = std::mem::take(&mut self.laid);
+        let grown = old.planted.into_iter().flat_map(|one| one.drawn);
+        for instance in old.instances.into_iter().chain(grown) {
             world.remove_instance(instance);
         }
-        let lattice = Permutation::from_seed(5);
-        self.ground = lay(world, palette, &lattice, scenario);
-        self.strew(world, palette, &lattice, scenario);
+        for tile in old.tiles {
+            world.remove_grass_tile(tile);
+        }
+        for mesh in old.meshes {
+            world.remove_mesh(mesh);
+        }
+        for material in old.materials {
+            world.remove_material(material);
+        }
+        for texture in old.textures {
+            world.remove_texture(texture);
+        }
+        self.eye = None;
+        self.ground = Ground::new(scenario);
+        self.lay(world, kit, scenario);
     }
 
-    /// Grass that was never cut close under the walls and beside the track, and stones that came
-    /// off them, so that neither ends in a line.
-    fn strew(
-        &mut self,
-        world: &mut World,
-        palette: &Palette,
-        lattice: &Permutation,
-        scenario: &Scenario,
-    ) {
-        let mut dice = Dice::new(scenario.seed.unwrap_or(0));
-        let feet = Feet::new(&scenario.structure);
-        let mut spots: Vec<(Vec2, f32)> = Vec::new();
-        for &(at, out) in &feet.outer {
-            for _ in 0..4 {
-                let off = dice.between(0.38, 1.0);
-                let along = dice.between(-0.7, 0.7);
-                spots.push((at + out * off + out.perp() * along, off));
-            }
+    /// Draws what grows as finely as is seen from `eye`.
+    pub fn show(&mut self, world: &mut World, eye: Vec3) {
+        if self.eye.is_some_and(|last| last.distance(eye) < STEP) {
+            return;
         }
-        for _ in 0..500 {
-            let z = dice.between(5.0, 75.0);
-            let side = if dice.next() > 0.5 { 1.0 } else { -1.0 };
-            let x = track_middle(lattice, z) + side * dice.between(1.3, 3.4);
-            spots.push((Vec2::new(x, z), 1.0));
-        }
-        for (at, off) in spots {
-            // In clumps, and nowhere that men come and go or water lies.
-            if wet(&scenario.structure, at.x, at.y) > 0.0
-                || noise(lattice, at.x, at.y, 4.5) < dice.between(-0.7, 0.5)
-                || feet.distance(at) < 0.3
-                || track(lattice, at.x, at.y) > if off < 1.0 { 0.3 } else { 0.8 }
-            {
+        self.eye = Some(eye);
+        for one in &mut self.laid.planted {
+            let growth = &self.kinds[one.kind];
+            let away = one.at.distance(eye) / one.size;
+            let level = growth.ends.iter().filter(|&&end| away > end).count();
+            if level == one.level {
                 continue;
             }
-            let rise = scenario
-                .structure
-                .mound
-                .as_ref()
-                .map_or(0.0, |mound| mound.height_at(at.x, at.y));
-            let turn = Mat4::from_rotation_y(dice.between(0.0, std::f32::consts::TAU));
-            let ground = Mat4::from_translation(Vec3::new(at.x, rise - 0.02, at.y)) * turn;
-            let shade = dice.between(0.75, 1.15);
-            let (mesh, material, size, tint) = if dice.next() < 0.14 {
-                let size = dice.between(0.05, 0.15);
-                let grey = Vec3::new(0.40, 0.37, 0.32) * shade;
-                (
-                    self.rocks[usize::from(dice.next() > 0.5)],
-                    palette.ground,
-                    size,
-                    grey,
-                )
-            } else {
-                let kind = if dice.next() < 0.45 {
-                    0
-                } else {
-                    1 + usize::from(dice.next() > 0.5)
-                };
-                let dry = Vec3::new(shade * dice.between(0.95, 1.35), shade, shade);
-                (
-                    self.tufts[kind],
-                    palette.leaves,
-                    dice.between(0.6, 1.25),
-                    dry,
-                )
-            };
-            self.litter.push(world.add_instance(Instance {
+            one.level = level;
+            for id in one.drawn.drain(..) {
+                world.remove_instance(id);
+            }
+            for &(layer, shadow) in growth.levels.get(level).into_iter().flatten() {
+                one.drawn.push(world.add_instance(Instance {
+                    shadow,
+                    appearance: Appearance {
+                        tint: one.tint,
+                        ..Appearance::DEFAULT
+                    },
+                    ..instance(layer.mesh, layer.material, one.place)
+                }));
+            }
+        }
+    }
+
+    /// The lie of the land.
+    pub fn ground(&self) -> &Ground {
+        &self.ground
+    }
+
+    fn lay(&mut self, world: &mut World, kit: &Kit, scenario: &Scenario) {
+        let grown = kit.land().get(KINDS[0]).is_some();
+        self.lay_ground(world, kit, grown);
+        if scenario.structure.moat.is_some() {
+            let mesh = world.add_mesh(&surface(&self.ground));
+            self.laid.meshes.push(mesh);
+            self.laid.instances.push(world.add_instance(Instance {
                 shadow: ShadowCasting::NONE,
-                appearance: Appearance {
-                    tint,
-                    ..Appearance::DEFAULT
-                },
-                ..instance(mesh, material, ground * Mat4::from_scale(Vec3::splat(size)))
+                ..instance(mesh, self.water, Mat4::IDENTITY)
+            }));
+        }
+        if grown {
+            self.sow(world);
+            self.plant(world, scenario);
+            self.pitch(world, kit, scenario);
+        }
+    }
+
+    /// The field, finely, and the land beyond it to the horizon.
+    fn lay_ground(&mut self, world: &mut World, kit: &Kit, grown: bool) {
+        let ground = &self.ground;
+        for (reach, texels, mesh) in [
+            (FIELD, WEAR, field_mesh(ground, grown)),
+            (LAND_WEAR, LAND_WEAR_SIDE, land_mesh(ground, grown)),
+        ] {
+            let mut material = kit.plain().ground;
+            if grown {
+                let wear = world.add_texture(&wear(ground, reach, texels));
+                self.laid.textures.push(wear);
+                if let Some(layers) = kit.land().ground(wear) {
+                    material = world.add_material(&layers);
+                    self.laid.materials.push(material);
+                }
+            }
+            let mesh = world.add_mesh(&mesh);
+            self.laid.meshes.push(mesh);
+            self.laid.instances.push(world.add_instance(Instance {
+                shadow: ShadowCasting::NONE,
+                ..instance(mesh, material, Mat4::IDENTITY)
             }));
         }
     }
-}
 
-/// Where the walls stand on the ground.
-struct Feet {
-    /// The middle of every bottom block and the way it faces: out of the castle.
-    outer: Vec<(Vec2, Vec2)>,
-    /// By square metre, how near the next block is.
-    near: std::collections::HashMap<(i32, i32), Vec<Vec2>>,
-}
-
-impl Feet {
-    fn new(structure: &Blueprint) -> Self {
-        let mut this = Self {
-            outer: Vec::new(),
-            near: std::collections::HashMap::new(),
+    /// Sows the grass.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    fn sow(&mut self, world: &mut World) {
+        let ground = &self.ground;
+        let reach = if world.is_mirrored() {
+            GRASS / 2.0
+        } else {
+            GRASS
         };
-        for block in &structure.blocks {
-            let stone = matches!(block.part.spec().class, siege_sim::parts::Class::Stone);
-            if !stone || block.place.course != 0 {
+        let share = |grown: f32| (grown.clamp(0.0, 1.0) * 255.0) as u8;
+        let tiles = (reach * 2.0 / TILE) as u32;
+        for tile in 0..tiles * tiles {
+            let origin = Vec2::new((tile % tiles) as f32, (tile / tiles) as f32) * TILE - reach;
+            let middle = origin + TILE / 2.0;
+            if middle.length() > reach + TILE / 4.0 {
                 continue;
             }
-            let at = Vec2::new(block.position.0, block.position.2);
-            let out = Vec2::new(block.yaw.sin(), block.yaw.cos());
-            let along = out.perp();
-            let half = block.part.single().unwrap_or(siege_sim::Vector::ZERO);
-            // Some blocks reach further along the wall than into it.
-            let reach = Vec2::new((half.0 - 0.3).max(0.0), (half.2 - 0.3).max(0.0));
-            for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let part = at + along * (reach.x * x) + out * (reach.y * z);
-                this.near.entry(Self::cell(part)).or_default().push(part);
-            }
-            this.outer.push((at + out * reach.y, out));
+            // Finer where paths and walls are.
+            let samples: u32 = if middle.length() < 100.0 { 65 } else { 33 };
+            let step = TILE / (samples - 1) as f32;
+            let spots: Vec<Spot> = (0..samples * samples)
+                .map(|i| {
+                    let at = Vec2::new((i % samples) as f32, (i / samples) as f32) * step + origin;
+                    ground.spot(at.x, at.y)
+                })
+                .collect();
+            let coverage = spots.iter().map(|spot| {
+                let [short, high, grain] = spot.grass.map(share);
+                [short, high, grain, 0]
+            });
+            self.laid.tiles.push(
+                world.add_grass_tile(&GrassTile {
+                    origin,
+                    size: TILE,
+                    samples,
+                    heights: spots.iter().map(|spot| spot.height - 0.01).collect(),
+                    coverage: coverage.collect(),
+                    coverage_1: Vec::new(),
+                    scatter: spots
+                        .iter()
+                        .map(|spot| [share(spot.flowers), 0, 0, 0])
+                        .collect(),
+                    split: TileSplit::AntiDiagonal,
+                }),
+            );
         }
-        this
     }
 
-    #[allow(clippy::cast_possible_truncation)]
-    fn cell(at: Vec2) -> (i32, i32) {
-        ((at.x / 3.0).floor() as i32, (at.y / 3.0).floor() as i32)
-    }
-
-    /// How far `at` is from the next wall's face, no more than 3 m.
-    fn distance(&self, at: Vec2) -> f32 {
-        let (x, z) = Self::cell(at);
-        let mut nearest = 3.3f32;
-        for near in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (x + i, z + j))) {
-            for part in self.near.get(&near).into_iter().flatten() {
-                nearest = nearest.min((*part - at).length());
-            }
-        }
-        (nearest - 0.3).max(0.0)
-    }
-}
-
-/// How deep in the water before a wall a place is, 0 to 1; its banks slope.
-fn wet(structure: &Blueprint, x: f32, z: f32) -> f32 {
-    let moat = structure.moat.as_ref();
-    moat.map_or(0.0, |moat| {
-        let within = moat.within(siege_sim::Vector(x, 0.0, z));
-        ((within + 0.4) / 0.9).clamp(0.0, 1.0)
-    })
-}
-
-/// Where the track to the gate runs, `z` metres before it.
-fn track_middle(lattice: &Permutation, z: f32) -> f32 {
-    3.0 * noise(lattice, z, 0.0, 45.0) * ((z - 20.0) / 40.0).clamp(0.0, 1.0)
-}
-
-/// How trodden the track is at a point, 0 to 1: widest before the gate.
-fn track(lattice: &Permutation, x: f32, z: f32) -> f32 {
-    let wide = 1.9 + 2.2 * (1.0 - (z - 5.0) / 14.0).clamp(0.0, 1.0);
-    let off = (x - track_middle(lattice, z)) / wide;
-    (1.35 - off.abs() + 0.35 * noise(lattice, x, z, 3.0)).clamp(0.0, 1.0)
-        * ((z - 1.0) / 2.0).clamp(0.0, 1.0)
-}
-
-/// A tuft of grass: the first kind tall, the others broad and low.
-fn tuft(seed: u32) -> Shaper {
-    let mut tuft = Shaper::new(1.0);
-    let mut dice = Dice::new(500 + seed);
-    let (blades, tall, wide) = if seed == 1 {
-        (16, 0.34, 0.13)
-    } else {
-        (20, 0.17, 0.24)
-    };
-    for _ in 0..blades {
-        let turn = dice.between(0.0, std::f32::consts::TAU);
-        let way = Vec3::new(turn.cos(), 0.0, turn.sin());
-        let foot = way * dice.between(0.0, wide);
-        let tip = foot + way * dice.between(0.05, 0.22) + Vec3::Y * dice.between(0.5, 1.0) * tall;
-        tuft.tint(Vec3::new(0.21, 0.27, 0.09) * dice.between(0.7, 1.3));
-        tuft.bar(foot, tip, (0.014, 0.002), 3);
-    }
-    tuft
-}
-
-fn noise(lattice: &Permutation, x: f32, z: f32, size: f32) -> f32 {
-    #[allow(clippy::cast_possible_truncation)]
-    let value = simplex2(lattice, f64::from(x / size), f64::from(z / size)) as f32;
-    value
-}
-
-/// The hills' height; the field between them is flat.
-fn hill(lattice: &Permutation, x: f32, z: f32) -> f32 {
-    let far = (Vec2::new(x, z).length() - FLAT).max(0.0);
-    let rise = (far / 160.0).min(1.0);
-    rise * rise * (36.0 + 17.0 * noise(lattice, x, z, 130.0))
-        + rise * 2.0 * noise(lattice, x, z, 40.0)
-}
-
-/// The ground of `scenario`: its mound, the ward and the engine's places worn to earth, and a
-/// track to the gate.
-fn lay(
-    world: &mut World,
-    palette: &Palette,
-    lattice: &Permutation,
-    scenario: &Scenario,
-) -> (InstanceId, MeshId) {
-    let noise = |x: f32, z: f32, size: f32| noise(lattice, x, z, size);
-    let structure = &scenario.structure;
-    // How far the castle reaches from its middle, towards any side.
-    let reach = structure
-        .blocks
-        .iter()
-        .map(|block| Vec2::new(block.position.0, block.position.2).length())
-        .fold(8.0, f32::max);
-    let feet = Feet::new(structure);
-    let mut ground = Shaper::new(7.0);
-    #[allow(clippy::cast_precision_loss)]
-    ground.sheet(CELLS, CELLS, |column, row| {
-        // Cells grow outwards: two thirds of a metre in the middle, a dozen at the rim.
-        let spread = |i: u32| {
-            let s = i as f32 / CELLS as f32 * 2.0 - 1.0;
-            s * (0.24 + 0.76 * s * s) * REACH
+    /// Woods with clearings, thickets at their edges, rocks, and reeds in the water.
+    fn plant(&mut self, world: &World, scenario: &Scenario) {
+        let mut dice = Dice::new(scenario.seed.unwrap_or(0) ^ 0x77);
+        // On WebGL 2 every tree is an upload and a draw: fewer of them.
+        let (spacing, wide) = if world.is_mirrored() {
+            (12.5, 27.0)
+        } else {
+            (8.5, 15.0)
         };
-        let (x, z) = (spread(column), spread(row));
-        let worn = |at: Vec2, size: f32| {
-            let off = (Vec2::new(x, z) - at).length() / size;
-            (1.35 - off + 0.35 * noise(x, z, 5.0)).clamp(0.0, 1.0)
-        };
-        let track = track(lattice, x, z);
-        // Two ruts of the carts that went in and out.
-        let rut = (x - track_middle(lattice, z)).abs() - 0.75;
-        let rut = track * (1.0 - (rut / 0.45).abs()).max(0.0) * ((z - 6.0) / 6.0).clamp(0.0, 1.0);
-        // Bare, damp ground with crumbled mortar along the walls.
-        let away = feet.distance(Vec2::new(x, z));
-        let foot = (1.25 - away / 1.1 + 0.5 * noise(x, z, 2.6)).clamp(0.0, 1.0);
-        let ward = worn(Vec2::ZERO, reach * 0.95);
-        let earth = scenario
-            .stations
-            .iter()
-            .map(|station| worn(Vec2::new(station.foot.0, station.foot.2), 7.0))
-            .fold(ward.max(0.9 * track), f32::max);
-        let rise = structure
-            .mound
-            .as_ref()
-            .map_or(0.0, |mound| mound.height_at(x, z));
-        let height = rise + hill(lattice, x, z);
-        let patch = 0.5 + 0.3 * noise(x, z, 34.0) + 0.2 * noise(x, z, 9.0);
-        let turf = Vec3::new(0.17, 0.27, 0.085).lerp(Vec3::new(0.34, 0.38, 0.15), patch);
-        // Dry earth is pale, wet earth dark; both wear in patches.
-        let dust = Vec3::new(0.44, 0.345, 0.235) * (1.0 + 0.16 * noise(x, z, 6.0) - 0.3 * rut);
-        let mire = Vec3::new(0.205, 0.17, 0.12);
-        // Still water, a little paler where the sky lies on it.
-        let water = Vec3::new(0.035, 0.085, 0.105) * (1.0 + 0.25 * noise(x, z, 7.0));
-        let wet = wet(structure, x, z);
-        let color = turf
-            .lerp(dust, (earth * 1.15).min(0.95))
-            .lerp(mire, foot * (0.75 - 0.3 * track))
-            .lerp(mire, (3.0 * wet).min(1.0))
-            .lerp(water, (2.0 * wet - 1.0).max(0.0));
-        (Vec3::new(x, height - 0.08 * wet, z), Vec2::new(x, z), color)
-    });
-    let mesh = world.add_mesh(&ground.finish());
-    let instance = world.add_instance(Instance {
-        shadow: ShadowCasting::NONE,
-        ..instance(mesh, palette.ground, Mat4::IDENTITY)
-    });
-    (instance, mesh)
-}
-
-/// Woods with clearings around the field, out of the engine's way on every side.
-fn plant(world: &mut World, palette: &Palette, lattice: &Permutation) {
-    let kinds = [conifer(1), conifer(2), broadleaf(3), broadleaf(4)]
-        .map(|tree| world.add_mesh(&tree.finish()));
-    let mut dice = Dice::new(99);
-    let mut planted = 0;
-    while planted < TREES {
-        let turn = dice.between(0.0, std::f32::consts::TAU);
-        let away = dice.between(118.0, 340.0);
-        let (x, z) = (turn.sin() * away, turn.cos() * away);
-        planted += 1;
-        if noise(lattice, x, z, 55.0) < dice.between(-0.5, 0.6) {
-            continue;
+        for (from, to, spacing) in [(0.0, WOODS[1], spacing), (WOODS[1], WOODS[2], wide)] {
+            let mut at = Vec2::splat(-to);
+            while at.y < to {
+                let spot = at + Vec2::new(dice.next(), dice.next()) * spacing;
+                if (from..to).contains(&spot.length()) {
+                    self.tree(spot, &mut dice);
+                    self.thicket(spot + spacing * 0.5, &mut dice);
+                }
+                at.x += spacing;
+                if at.x >= to {
+                    at = Vec2::new(-to, at.y + spacing);
+                }
+            }
         }
-        let kind =
-            usize::from(noise(lattice, z, x, 80.0) > 0.0) * 2 + usize::from(dice.next() > 0.5);
-        let place = Mat4::from_translation(Vec3::new(x, hill(lattice, x, z) - 0.2, z))
-            * Mat4::from_rotation_y(turn * 9.0)
-            * Mat4::from_scale(Vec3::splat(dice.between(0.75, 1.35)));
-        let shade = dice.between(0.75, 1.2);
-        world.add_instance(Instance {
-            appearance: Appearance {
-                tint: Vec3::new(shade * dice.between(0.9, 1.2), shade, shade),
-                ..Appearance::DEFAULT
-            },
-            ..instance(kinds[kind], palette.leaves, place)
+        self.plant_water(scenario, &mut dice);
+    }
+
+    fn tree(&mut self, at: Vec2, dice: &mut Dice) {
+        let far = at.length();
+        let chance = dice.next();
+        if far < WOODS[0] {
+            return;
+        }
+        let wood = self.ground.wood(at.x, at.y);
+        // A few stand alone in the pastures.
+        if chance > wood * 0.92 + 0.008 {
+            return;
+        }
+        // Firs up the hills and in stands of their own, oaks below, birches at the edges.
+        let dark = self.ground.noise(at.y, at.x, 120.0)
+            + 0.02 * self.ground.hill(at.x, at.y)
+            + dice.between(-0.25, 0.25);
+        let draw = dice.next();
+        let name = if wood < 0.3 {
+            match draw {
+                d if d < 0.45 => "tree.oak-1",
+                d if d < 0.75 => "tree.birch",
+                _ => "tree.oak-2",
+            }
+        } else if dark > 0.35 {
+            match draw {
+                d if d < 0.55 => "tree.spruce-1",
+                d if d < 0.75 => "tree.pine",
+                d if d < 0.92 => "tree.spruce-2",
+                _ => "tree.birch",
+            }
+        } else {
+            match draw {
+                d if d < 0.40 => "tree.oak-1",
+                d if d < 0.72 => "tree.oak-2",
+                d if d < 0.86 => "tree.alder",
+                _ => "tree.birch",
+            }
+        };
+        let size = dice.between(0.78, 1.22);
+        let shade = dice.between(0.82, 1.15);
+        let tint = Vec3::new(shade * dice.between(0.92, 1.16), shade, shade * 0.95);
+        self.put(name, at, (size, tint), dice);
+    }
+
+    fn thicket(&mut self, at: Vec2, dice: &mut Dice) {
+        let far = at.length();
+        let (chance, draw) = (dice.next(), dice.next());
+        if !(THICKET..260.0).contains(&far) {
+            return;
+        }
+        let wood = self.ground.wood(at.x, at.y);
+        let edge = (wood * (1.0 - wood) * 4.0).min(1.0);
+        let clump = self.ground.noise(at.x + 300.0, at.y, 24.0);
+        let stony = self.ground.noise(at.x, at.y + 500.0, 40.0);
+        let bush = 0.55 * edge + if clump > 0.55 { 0.35 } else { 0.0 };
+        let tint = Vec3::splat(dice.between(0.85, 1.15));
+        if chance < bush {
+            let name = match draw {
+                d if d < 0.4 => "bush.hazel",
+                d if d < 0.7 => "bush.hawthorn",
+                _ => "bush.bramble",
+            };
+            self.put(name, at, (dice.between(0.8, 1.5), tint), dice);
+        } else if stony > 0.62 && chance > 0.72 {
+            let name = match draw {
+                d if d < 0.45 => "rock.block-1",
+                d if d < 0.85 => "rock.block-2",
+                _ => "rock.outcrop",
+            };
+            self.put(name, at, (dice.between(0.5, 1.05), tint * 0.9), dice);
+        }
+    }
+
+    /// Reeds and lilies, but where somebody will want to cross.
+    fn plant_water(&mut self, scenario: &Scenario, dice: &mut Dice) {
+        use siege_sim::moat::{FAR, NEAR};
+        let Some(moat) = &scenario.structure.moat else {
+            return;
+        };
+        let mut ways = Vec::new();
+        for engine in &scenario.engines {
+            match engine {
+                EngineSpec::Ram(ram) => ways.push(ram.route.to),
+                EngineSpec::Tower(tower) => ways.extend(tower.stretches.iter().map(|s| s.route.to)),
+                EngineSpec::Trebuchet(_) => {}
+            }
+        }
+        let count = moat.outline.len();
+        for side in (0..count).filter(|&side| moat.sides[side]) {
+            let (from, to) = (moat.outline[side], moat.outline[(side + 1) % count]);
+            let length = (to - from).length();
+            let along = (to - from).unit();
+            let out = Vector(-along.2, 0.0, along.0);
+            let mut far = -5.0;
+            while far < length + 5.0 {
+                far += dice.between(0.5, 1.6);
+                let edge = dice.next();
+                let across = match edge {
+                    // At the outer bank, or the wall's, or out in the water.
+                    e if e < 0.62 => FAR - dice.between(-0.2, 0.6),
+                    e if e < 0.8 => NEAR + dice.between(-0.1, 0.5),
+                    _ => dice.between(NEAR + 0.9, FAR - 0.9),
+                };
+                let at = from + along * far + out * across;
+                let at = Vec2::new(at.0, at.2);
+                let depth = self.ground.depth(at.x, at.y);
+                let clumped = self.ground.noise(at.x, at.y, 7.0) + dice.between(-0.4, 0.4);
+                let crossed = ways.iter().any(|way| {
+                    let ahead = Vec2::new(way.yaw.sin(), way.yaw.cos());
+                    let off = at - Vec2::new(way.origin.0, way.origin.2);
+                    off.dot(ahead.perp()).abs() < 3.0 && (0.0..12.0).contains(&off.dot(ahead))
+                });
+                if clumped < 0.0 || crossed {
+                    continue;
+                }
+                let draw = dice.next();
+                let (name, size) = if depth > 0.6 && edge >= 0.8 {
+                    ("water.lilies", dice.between(0.7, 1.1))
+                } else if (0.08..0.6).contains(&depth) {
+                    match draw {
+                        d if d < 0.35 => ("water.reeds", dice.between(0.40, 0.62)),
+                        d if d < 0.75 => ("water.rushes", dice.between(0.6, 1.0)),
+                        _ => ("water.sedge", dice.between(0.6, 1.0)),
+                    }
+                } else {
+                    continue;
+                };
+                let tint = Vec3::splat(dice.between(0.8, 1.1));
+                self.put(name, at, (size, tint), dice);
+                if name == "water.lilies"
+                    && let Some(lily) = self.laid.planted.last_mut()
+                {
+                    let up = WATER + 0.01 - lily.at.y;
+                    lily.place = Mat4::from_translation(Vec3::Y * up) * lily.place;
+                }
+            }
+        }
+    }
+
+    /// Pitches the camp.
+    fn pitch(&mut self, world: &mut World, kit: &Kit, scenario: &Scenario) {
+        for (name, at, yaw, _) in camp::places(scenario) {
+            let layers = kit.land().get(name).and_then(|thing| thing.levels.first());
+            for &(layer, shadow) in layers.into_iter().flatten() {
+                self.laid.instances.push(world.add_instance(Instance {
+                    shadow,
+                    ..instance(layer.mesh, layer.material, camp::stand(at, yaw))
+                }));
+            }
+        }
+    }
+
+    /// Has something grow at a place, so large and of such a colour.
+    fn put(&mut self, name: &str, at: Vec2, (size, tint): (f32, Vec3), dice: &mut Dice) {
+        let sunk = if name.starts_with("rock.") {
+            0.18
+        } else {
+            0.05
+        };
+        let at = Vec3::new(at.x, self.ground.height(at.x, at.y) - sunk * size, at.y);
+        self.laid.planted.push(Planted {
+            kind: kind_of(name),
+            at,
+            size,
+            place: Mat4::from_translation(at)
+                * Mat4::from_rotation_y(dice.between(0.0, std::f32::consts::TAU))
+                * Mat4::from_scale(Vec3::splat(size)),
+            tint,
+            level: usize::MAX,
+            drawn: Vec::new(),
         });
     }
 }
 
-fn trunk(tree: &mut Shaper, height: f32) {
-    tree.tint(Vec3::new(0.12, 0.085, 0.055));
-    tree.bar(Vec3::ZERO, Vec3::Y * height, (0.28, 0.16), 6);
+/// The pasture, cropped by beasts, what grew high in it, and the manor's grain.
+fn species() -> [GrassSpecies; 3] {
+    [
+        GrassSpecies {
+            density: 900.0,
+            height: [0.05, 0.15],
+            dryness: 0.30,
+            tip_color: Vec3::new(0.17, 0.26, 0.050),
+            root_color: Vec3::new(0.030, 0.055, 0.014),
+            ..GrassSpecies::SHORT
+        },
+        GrassSpecies {
+            density: 520.0,
+            height: [0.16, 0.42],
+            dryness: 0.38,
+            tip_color: Vec3::new(0.21, 0.29, 0.060),
+            ..GrassSpecies::MEADOW
+        },
+        GrassSpecies {
+            density: 420.0,
+            height: [0.55, 0.85],
+            clumping: 0.35,
+            cover_clumping: 0.3,
+            tip_color: Vec3::new(0.52, 0.40, 0.14),
+            root_color: Vec3::new(0.16, 0.13, 0.045),
+            dry_color: Vec3::new(0.55, 0.40, 0.16),
+            ..GrassSpecies::TALL_DRY
+        },
+    ]
 }
 
-fn conifer(seed: u32) -> Shaper {
-    let mut tree = Shaper::new(1.0);
-    let mut dice = Dice::new(seed);
-    trunk(&mut tree, 2.5);
-    let mut base = 1.4;
-    for tier in 0..4u8 {
-        let size = 2.3 - 0.45 * f32::from(tier);
-        let sway = Vec3::new(dice.between(-0.15, 0.15), 0.0, dice.between(-0.15, 0.15));
-        tree.tint(Vec3::new(0.035, 0.075, 0.032) * (0.8 + 0.12 * f32::from(tier)));
-        tree.bar(
-            Vec3::Y * base + sway,
-            Vec3::Y * (base + size * 1.45),
-            (size, 0.03),
-            9,
-        );
-        base += size * 0.75;
-    }
-    tree
+/// What flowers in the high grass, in drifts of a colour each.
+fn flowers(kit: &Kit) -> Vec<ScatterSpecies> {
+    let kinds = [
+        ("flower.yellow", 0.34),
+        ("flower.white", 0.38),
+        ("flower.red", 0.14),
+    ];
+    let kinds = kinds.into_iter().filter_map(|(name, coverage)| {
+        let growth = kit.land().get(name)?;
+        let levels = growth.levels.iter().zip([26.0, 80.0]);
+        let levels = levels.map(|(parts, distance)| ScatterLevel {
+            parts: parts
+                .iter()
+                .map(|(layer, _)| (layer.mesh, layer.material))
+                .collect(),
+            distance,
+        });
+        Some(ScatterSpecies {
+            coverage,
+            scale: [0.45, 0.8],
+            drift_size: 5.0,
+            grass: None,
+            lushness: 0.0,
+            tint: Vec3::splat(2.0),
+            near: 30.0,
+            distance: 80.0,
+            ..ScatterSpecies::flowers(levels.collect(), 0.55)
+        })
+    });
+    kinds.collect()
 }
 
-fn broadleaf(seed: u32) -> Shaper {
-    let mut tree = Shaper::new(1.0);
-    let mut dice = Dice::new(seed);
-    trunk(&mut tree, 3.5);
-    for i in 0..5u32 {
-        let at = Vec3::new(
-            dice.between(-1.5, 1.5),
-            dice.between(3.6, 6.2),
-            dice.between(-1.5, 1.5),
-        );
-        let size = dice.between(1.5, 2.4);
-        let mut crown = Shaper::new(1.0);
-        crown.tint(Vec3::new(0.075, 0.125, 0.032) * dice.between(0.8, 1.25));
-        crown.stone(size, 0.3, seed * 10 + i);
-        tree.append(crown.unfinished(), Mat4::from_translation(at));
+/// The colour a place's ground is multiplied by, or without the kit its own.
+fn color(spot: &Spot, grown: bool) -> Vec3 {
+    let bare = (spot.earth.max(spot.mud).max(spot.straw).max(spot.litter)).min(1.0);
+    if grown {
+        // Earth, straw and litter keep the colours they have; mud under water is dark.
+        let wet = 1.0 - 0.45 * (spot.depth / 0.3).min(1.0);
+        let other = Vec3::splat(0.86).lerp(Vec3::new(0.42, 0.52, 0.55), spot.litter);
+        return spot.tint.lerp(other, bare) * wet;
     }
-    tree
+    let turf = Vec3::new(0.26, 0.30, 0.13) * spot.tint;
+    turf.lerp(Vec3::new(0.44, 0.345, 0.235), spot.earth.max(spot.straw))
+        .lerp(Vec3::new(0.205, 0.17, 0.12), spot.mud.max(spot.litter))
+}
+
+/// How the ground within `reach` of the castle's middle is worn, as the layers' masks.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn wear(ground: &Ground, reach: f32, texels: usize) -> TextureData {
+    let level: Vec<u8> = (0..texels * texels)
+        .flat_map(|i| {
+            let (column, row) = (i % texels, i / texels);
+            let at = |n: usize| ((n as f32 + 0.5) / texels as f32 * 2.0 - 1.0) * reach;
+            // The rim is repeated for ever.
+            if column.min(row) == 0 || column.max(row) == texels - 1 {
+                return [0; 4];
+            }
+            let spot = ground.spot(at(column), at(row));
+            [spot.earth, spot.mud, spot.straw, spot.litter]
+                .map(|share| (share.clamp(0.0, 1.0) * 255.0) as u8)
+        })
+        .collect();
+    let mut levels = vec![level];
+    let mut side = texels;
+    while side > 1 {
+        let (fine, half) = (&levels[levels.len() - 1], side / 2);
+        let coarse = (0..half * half)
+            .flat_map(|i| {
+                let (x, y) = (i % half * 2, i / half * 2);
+                std::array::from_fn::<u8, 4, _>(|c| {
+                    let at = |x: usize, y: usize| u32::from(fine[(y * side + x) * 4 + c]);
+                    ((at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4) as u8
+                })
+            })
+            .collect();
+        levels.push(coarse);
+        side = half;
+    }
+    TextureData {
+        width: texels as u32,
+        height: texels as u32,
+        format: TextureFormat::Rgba8Unorm,
+        levels,
+        sampler: Sampler {
+            address_mode_u: AddressMode::ClampToEdge,
+            address_mode_v: AddressMode::ClampToEdge,
+            ..Sampler::default()
+        },
+    }
+}
+
+/// A mesh of a grid of `columns`×`rows` corners, `at` saying where each is; its wear is known
+/// within `reach`.
+fn grid(
+    (columns, rows): (u32, u32),
+    (reach, grown): (f32, bool),
+    ground: &Ground,
+    at: impl Fn(u32, u32) -> Vec2,
+) -> MeshData {
+    let mut mesh = MeshData::default();
+    for row in 0..rows {
+        for column in 0..columns {
+            let at = at(column, row);
+            let spot = ground.spot(at.x, at.y);
+            mesh.positions.push(Vec3::new(at.x, spot.height, at.y));
+            mesh.uvs.push(if grown {
+                at / (2.0 * reach) + 0.5
+            } else {
+                at / 7.0
+            });
+            mesh.colors.push(color(&spot, grown).extend(1.0));
+        }
+    }
+    for row in 0..rows - 1 {
+        for column in 0..columns - 1 {
+            let p = row * columns + column;
+            let q = p + columns;
+            mesh.indices.extend([p, q, p + 1, p + 1, q, q + 1]);
+        }
+    }
+    mesh.normals = vec![Vec3::ZERO; mesh.positions.len()];
+    for corners in mesh.indices.chunks(3) {
+        let [a, b, c] = [corners[0], corners[1], corners[2]].map(|i| mesh.positions[i as usize]);
+        let normal = (b - a).cross(c - a);
+        for &i in corners {
+            mesh.normals[i as usize] += normal;
+        }
+    }
+    for normal in &mut mesh.normals {
+        *normal = normal.normalize_or(Vec3::Y);
+    }
+    if !grown {
+        mesh.generate_tangents()
+            .expect("the ground has texture coordinates");
+    }
+    mesh
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn field_mesh(ground: &Ground, grown: bool) -> MeshData {
+    // Cells grow outwards: a third of a metre in the middle, a metre and a half at the rim.
+    let spread = |i: u32| {
+        let s = i as f32 / CELLS as f32 * 2.0 - 1.0;
+        s * (0.42 + 0.58 * s * s) * FIELD
+    };
+    let corners = (CELLS + 1, CELLS + 1);
+    grid(corners, (FIELD, grown), ground, |column, row| {
+        Vec2::new(spread(column), spread(row))
+    })
+}
+
+/// Rings around the field: the first is its rim, the others round to circles as they widen.
+#[allow(clippy::cast_precision_loss)]
+fn land_mesh(ground: &Ground, grown: bool) -> MeshData {
+    let rim = |i: u32| {
+        let side = i % AROUND / (AROUND / 4);
+        let along = (i % (AROUND / 4)) as f32 / (AROUND / 4) as f32 * 2.0 - 1.0;
+        match side {
+            0 => Vec2::new(-1.0, along),
+            1 => Vec2::new(along, 1.0),
+            2 => Vec2::new(1.0, -along),
+            _ => Vec2::new(-along, -1.0),
+        }
+    };
+    let widest = LAND / FIELD;
+    let corners = (AROUND + 1, RINGS + 1);
+    let mut mesh = grid(corners, (LAND_WEAR, grown), ground, |column, row| {
+        let rim = rim(column);
+        let out = widest.powf(row as f32 / RINGS as f32);
+        let round = (row as f32 / 10.0).min(1.0);
+        rim.lerp(rim.normalize() * 1.25, round) * out * FIELD
+    });
+    // The seam's normals meet.
+    let columns = (AROUND + 1) as usize;
+    for row in 0..=RINGS as usize {
+        let (first, last) = (row * columns, row * columns + columns - 1);
+        let normal = (mesh.normals[first] + mesh.normals[last]).normalize_or(Vec3::Y);
+        (mesh.normals[first], mesh.normals[last]) = (normal, normal);
+    }
+    mesh
+}
+
+/// The water's face: wherever its bed is lower.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn surface(ground: &Ground) -> MeshData {
+    const CELL: f32 = 0.6;
+    let mut mesh = MeshData::default();
+    let cells = ((ground.reach() + 14.0) / CELL).ceil() as i32;
+    for row in -cells..cells {
+        for column in -cells..cells {
+            let corners = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .map(|(i, j)| Vec2::new((column + i) as f32, (row + j) as f32) * CELL);
+            if corners.iter().all(|at| ground.depth(at.x, at.y) < 0.04) {
+                continue;
+            }
+            let first = u32::try_from(mesh.positions.len()).expect("a small mesh");
+            for at in corners {
+                mesh.positions.push(Vec3::new(at.x, WATER, at.y));
+                mesh.normals.push(Vec3::Y);
+                mesh.uvs.push(at);
+                mesh.colors.push(Vec3::ONE.extend(1.0));
+            }
+            mesh.indices
+                .extend([0, 1, 2, 2, 1, 3].map(|corner| first + corner));
+        }
+    }
+    mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use siege_sim::Difficulty;
+
+    #[test]
+    fn the_land_goes_on_from_the_field_without_a_gap() {
+        let scenario = Scenario::castle(3, Difficulty::Normal);
+        let ground = Ground::new(&scenario);
+        let land = land_mesh(&ground, true);
+        let faces_up = land.normals.iter().all(|normal| normal.y > 0.0);
+        assert!(faces_up, "the rings are wound the wrong way");
+        for at in &land.positions[..=AROUND as usize] {
+            assert!((at.x.abs().max(at.z.abs()) - FIELD).abs() < 1e-2, "{at}");
+        }
+        assert!(land.positions.iter().any(|at| at.y > 40.0), "no hills");
+    }
+}
+#[cfg(test)]
+mod timing {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn times() {
+        let scenario = Scenario::castle(101, siege_sim::Difficulty::Normal);
+        let t = std::time::Instant::now();
+        let ground = Ground::new(&scenario);
+        println!("ground {:?}", t.elapsed());
+        for (name, r) in [
+            ("in", 30.0f32),
+            ("field", 90.0),
+            ("mid", 150.0),
+            ("hill", 400.0),
+        ] {
+            let t = std::time::Instant::now();
+            let mut s = 0.0;
+            for i in 0..100_000 {
+                let a = i as f32 * 0.1;
+                let q = r * (0.9 + 0.1 * (i % 100) as f32 / 100.0);
+                s += ground.spot(a.sin() * q, a.cos() * q).height;
+            }
+            println!("{name} {:?} ns {s}", t.elapsed().as_nanos() / 100_000);
+        }
+        let t = std::time::Instant::now();
+        let w = wear(&ground, FIELD, WEAR);
+        println!("wear near {:?} {}", t.elapsed(), w.width);
+        let t = std::time::Instant::now();
+        let w = wear(&ground, LAND_WEAR, LAND_WEAR_SIDE);
+        println!("wear far {:?} {}", t.elapsed(), w.width);
+        let t = std::time::Instant::now();
+        let w = field_mesh(&ground, true);
+        println!("field {:?} {}", t.elapsed(), w.positions.len());
+        let t = std::time::Instant::now();
+        let w = land_mesh(&ground, true);
+        println!("land {:?} {}", t.elapsed(), w.positions.len());
+        let t = std::time::Instant::now();
+        let w = surface(&ground);
+        println!("water {:?} {}", t.elapsed(), w.positions.len());
+    }
 }

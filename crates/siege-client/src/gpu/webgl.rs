@@ -16,6 +16,7 @@ extern "C" {
     pub async fn start(canvas: JsValue) -> Result<JsValue, JsValue>;
     pub fn grade(temperature: f32, saturation: f32, contrast: f32);
     fn add_emitter(description: &str) -> u32;
+    pub fn puff(side: u32, pixels: &[u8]);
     pub fn burst(id: u32, count: u32, transform: &[f32]);
     #[wasm_bindgen(catch)]
     fn draw(
@@ -42,7 +43,7 @@ fn mapped<T>(value: Value<T>, encode: impl Fn(T) -> Json) -> Json {
 }
 
 /// Describes a burst-only emitter to three-lighting's `ParticleEmitter`.
-pub fn emitter(e: &Emitter) -> u32 {
+pub fn emitter(e: &Emitter, soft: bool) -> u32 {
     let scalar = |value| mapped(value, |v: f32| json!(v));
     let vector = |value| mapped(value, |v: render_engine::glam::Vec3| json!(v.to_array()));
     let init: Vec<_> = e
@@ -89,7 +90,7 @@ pub fn emitter(e: &Emitter) -> u32 {
             "accel": e.accel.to_array(), "roundness": e.roundness, "depthFade": e.depth_fade,
             "orient": if e.orient == Orient::AlongVelocity { "alongVelocity" } else { "cameraPlane" },
             "blend": if e.blend == ParticleBlend::Alpha { "alpha" } else { "add" },
-            "sizeOverLife": sizes, "colorOverLife": colors
+            "sizeOverLife": sizes, "colorOverLife": colors, "soft": soft
         })
         .to_string(),
     )

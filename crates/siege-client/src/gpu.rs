@@ -4,14 +4,17 @@
 use crate::ui::{Atlas, Item};
 use render_engine::glam::Mat4;
 use render_engine::grading::ColorGrading;
-use render_engine::particles::Emitter;
+use render_engine::grass::GrassView;
+use render_engine::material::{TextureData, WaterReflections};
+use render_engine::particles::{Emitter, ParticleTexture, TextureMapping};
 use render_engine::renderer::{
     AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Msaa, Renderer, Viewport,
     Warmup,
 };
 use render_engine::scene::Scene;
 use render_engine::wgpu;
-use render_engine::world::{EmitterId, World};
+use render_engine::wind::Wind;
+use render_engine::world::{EmitterId, TextureId, World};
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -59,6 +62,12 @@ const AMBIENT_OCCLUSION: AmbientOcclusion = AmbientOcclusion {
     radius: 1.2,
     thickness: 0.4,
     depth: AmbientOcclusionDepth::MainPass,
+};
+
+/// Seen from above: every blade out to where a camera close to the ground looks, and none beyond.
+const GRASS: GrassView = GrassView {
+    near: 20.0,
+    ..GrassView::HIGH
 };
 
 /// The adapter's device, with what the engine uses beyond the defaults where the adapter has it.
@@ -109,6 +118,9 @@ impl Device {
             crate::log(&format!("no ambient occlusion: {error}"));
         }
         viewport.set_deband_dither(true);
+        viewport.set_wind(Some(Wind::default()));
+        viewport.set_grass(Some(GRASS));
+        viewport.set_water_reflections(&renderer, Some(WaterReflections::default()));
         let ui = Atlas::new(&mut world);
         let this = Self {
             ui,
@@ -383,13 +395,32 @@ impl Gpu {
         }
     }
 
-    /// Adds a burst-only emitter; its number is for [`Self::burst`].
-    pub fn add_emitter(&mut self, emitter: &Emitter) -> usize {
+    /// Adds the picture soft particles are cut out by; there is one.
+    pub fn add_puff(&mut self, puff: &TextureData) -> Option<TextureId> {
         #[cfg(target_arch = "wasm32")]
         if matches!(self.output, Output::WebGl(_)) {
-            return webgl::emitter(emitter) as usize;
+            webgl::puff(puff.width, &puff.levels[0]);
         }
-        self.emitters.push(self.world.add_emitter(emitter));
+        Some(self.world.add_texture(puff))
+    }
+
+    /// Adds a burst-only emitter, cut out by `soft` if it is given; its number is for
+    /// [`Self::burst`].
+    pub fn add_emitter(&mut self, emitter: &Emitter, soft: Option<TextureId>) -> usize {
+        #[cfg(target_arch = "wasm32")]
+        if matches!(self.output, Output::WebGl(_)) {
+            return webgl::emitter(emitter, soft.is_some()) as usize;
+        }
+        let texture = soft.map(|texture| ParticleTexture {
+            texture,
+            mapping: TextureMapping::Modulate,
+            flipbook: None,
+        });
+        let emitter = Emitter {
+            texture,
+            ..emitter.clone()
+        };
+        self.emitters.push(self.world.add_emitter(&emitter));
         self.emitters.len() - 1
     }
 

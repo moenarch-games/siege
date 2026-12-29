@@ -2,8 +2,11 @@
 //! ([`machine`]), the traces of the last shots and the country around. It only reads the
 //! simulation.
 
+mod acting;
+pub mod camp;
 mod country;
 mod crowd;
+mod ground;
 mod machine;
 mod marks;
 mod tower;
@@ -12,6 +15,7 @@ use crate::kit::{Kit, Kits, Look, wear_stage};
 use crate::shape::{Dice, Shaper};
 use country::Country;
 use crowd::Crowd;
+use ground::Ground;
 use machine::Machine;
 use marks::Marks;
 use render_engine::glam::{Mat4, Quat, Vec3};
@@ -198,7 +202,7 @@ pub struct Stage {
 impl Stage {
     pub fn new(world: &mut World, siege: &Siege, kits: &Kits) -> Self {
         let kit = Kit::new(world, kits);
-        let country = Country::new(world, kit.plain(), siege.scenario());
+        let country = Country::new(world, &kit, siege.scenario());
         let mut dot = Shaper::new(1.0);
         dot.stone(1.0, 0.0, 0);
         let dot = world.add_mesh(&dot.finish());
@@ -222,8 +226,7 @@ impl Stage {
     /// Clears the stage for `siege`, which may be about another castle.
     pub fn begin(&mut self, world: &mut World, siege: &Siege) {
         self.clear(world);
-        self.country
-            .begin(world, self.kit.plain(), siege.scenario());
+        self.country.begin(world, &self.kit, siege.scenario());
     }
 
     /// Takes the siege off the stage.
@@ -267,14 +270,34 @@ impl Stage {
             let machines = engines.map(|engine| Machine::new(world, &mut self.kit, engine));
             self.machines = machines.collect();
         }
+        self.country.show(world, eye);
         self.show_pieces(world, siege, motion, share);
         for (machine, engine) in self.machines.iter_mut().zip(siege.engines()) {
-            machine.show(world, siege, engine, motion, share);
+            machine.show(world, &self.kit, siege, engine, motion, share);
         }
-        self.crowd.show(world, &self.kit, siege, motion, share, eye);
+        let ground = self.country.ground();
+        self.crowd
+            .show(world, (&self.kit, ground), siege, motion, share, eye);
         self.fly(world, siege, motion, share, seconds);
         self.show_traces(world, siege);
         self.show_pile(world, siege);
+    }
+
+    /// What fell into the water in the tick just read: where, and how fast.
+    pub fn splashes(&self, motion: &Motion) -> Vec<(Vec3, f32)> {
+        /// As high over the field as this a stone meets the water.
+        const MEETS: f32 = 0.75;
+        let ground = self.country.ground();
+        let fallen = motion.now.iter().filter_map(|(id, now)| {
+            let before = motion.before.get(id)?;
+            let fell = before.position.1 - now.position.1;
+            (before.position.1 > MEETS && now.position.1 <= MEETS && fell > 0.02)
+                .then(|| (vec3(now.position), fell / siege_sim::TICK))
+        });
+        fallen
+            .filter(|(at, _)| ground.depth(at.x, at.z) > 0.25)
+            .map(|(at, speed)| (Vec3::new(at.x, ground::WATER, at.z), speed))
+            .collect()
     }
 
     /// Draws what helps to decide: how far the garrison's bows reach, if `reach`, where the
@@ -307,6 +330,12 @@ impl Stage {
             ) {
                 continue;
             }
+            let place = if piece.is_fixed() {
+                place
+            } else {
+                let sunk = sink(siege, self.country.ground(), place.w_axis.truncate());
+                Mat4::from_translation(Vec3::NEG_Y * sunk) * place
+            };
             let worn = siege.gate().and_then(|gate| gate.wear(id)).unwrap_or(0.0);
             let wear = piece.part.map_or(0, |part| wear_stage(part, worn));
             if let Some(shown) = self.pieces.get_mut(&id) {
@@ -431,6 +460,21 @@ impl Stage {
             self.pile.push(Shown::new(world, &look, place, Vec3::ONE));
         }
     }
+}
+
+/// How far something at `at` is drawn below where the simulation has it: into the water, unless a
+/// causeway carries it there.
+fn sink(siege: &Siege, ground: &Ground, at: Vec3) -> f32 {
+    let sunk = ground.sink(at);
+    if sunk <= 0.0 {
+        return 0.0;
+    }
+    let laid = siege.causeways().all().iter().filter_map(|way| {
+        let off = at - vec3(way.to.origin);
+        let across = off.dot(Vec3::new(way.to.yaw.cos(), 0.0, -way.to.yaw.sin()));
+        (across.abs() < siege_sim::moat::LANE).then_some(if way.done { 1.0 } else { way.laid })
+    });
+    sunk * (1.0 - laid.fold(0.0, f32::max).min(1.0))
 }
 
 /// What the years did to a wall where `block` stands in it, `foot` the height of its foot: a

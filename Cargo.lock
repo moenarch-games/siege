@@ -141,12 +141,12 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "basisu"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36056503b9996959defdfcf058811637fdf68a2e35a48ee8e39c89a787fe9cdc"
+checksum = "fa6599689dacf7411a7b8529925ab952ead3fa57a1566dc06fc17f85bbe7c65d"
 dependencies = [
  "portable-atomic",
- "ruzstd 0.7.3",
+ "ruzstd",
 ]
 
 [[package]]
@@ -248,6 +248,12 @@ name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
+
+[[package]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
 name = "calloop"
@@ -892,6 +898,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "image"
+version = "0.25.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
+dependencies = [
+ "bytemuck",
+ "byteorder-lite",
+ "moxcms",
+ "num-traits",
+ "png",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1161,6 +1180,16 @@ name = "mint"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e53debba6bda7a793e5f99b8dacf19e626084f525f7829104ba9898f367d85ff"
+
+[[package]]
+name = "moxcms"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
+dependencies = [
+ "num-traits",
+ "pxfm",
+]
 
 [[package]]
 name = "naga"
@@ -1823,6 +1852,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "pxfm"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "740e594f0899d249fa3a476bb2bdb6e1854ab64aa7729113a19b16db138a0a1c"
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1922,7 +1957,7 @@ checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 [[package]]
 name = "render-engine"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/render-engine?rev=5a89c3b62b5a2e34b9fb113bbfcb10f33e94fb21#5a89c3b62b5a2e34b9fb113bbfcb10f33e94fb21"
+source = "git+https://github.com/moritzbrantner/render-engine?rev=bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7#bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7"
 dependencies = [
  "arrayvec",
  "bevy_mikktspace",
@@ -1932,10 +1967,31 @@ dependencies = [
  "ktx2",
  "pollster",
  "rand",
- "ruzstd 0.9.1",
+ "ruzstd",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wgpu",
+]
+
+[[package]]
+name = "render-engine-animation"
+version = "0.1.0"
+source = "git+https://github.com/moritzbrantner/render-engine?rev=bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7#bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7"
+dependencies = [
+ "glam",
+]
+
+[[package]]
+name = "render-engine-kits"
+version = "0.1.0"
+source = "git+https://github.com/moritzbrantner/render-engine?rev=bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7#bfcb95be5c59fd7c3e81e280f98e3e3dd47a0ed7"
+dependencies = [
+ "basisu",
+ "gltf",
+ "image",
+ "render-engine",
+ "render-engine-animation",
+ "serde_json",
 ]
 
 [[package]]
@@ -1996,12 +2052,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "ruzstd"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fad02996bfc73da3e301efe90b1837be9ed8f4a462b6ed410aa35d00381de89f"
 
 [[package]]
 name = "ruzstd"
@@ -2124,6 +2174,7 @@ dependencies = [
  "png",
  "pollster",
  "render-engine",
+ "render-engine-kits",
  "serde_json",
  "sha2",
  "siege-sim",

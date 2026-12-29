@@ -16,8 +16,8 @@ const PINS: [&str; 2] = [
     include_str!("../../../../assets/siege-garrison.pin.json"),
     include_str!("../../../../assets/siege-tower.pin.json"),
 ];
-/// A clip is kept as so many poses, and one that loops ends as it begins.
-const POSES: u8 = 24;
+/// A clip is kept as so many poses a second; one that loops ends as it begins.
+const POSES: f32 = 30.0;
 
 /// A part as read: its name, what it hangs on, where, and its mesh.
 struct Part {
@@ -192,7 +192,10 @@ fn sampled<T: Copy>(times: &[f32], values: &[T], at: f32, mix: impl Fn(T, T, f32
 }
 
 /// Every clip of a scene, by its name.
-fn movements(gltf: &gltf::Gltf, buffers: &[&[u8]]) -> Result<HashMap<String, Clip>, String> {
+pub(super) fn movements(
+    gltf: &gltf::Gltf,
+    buffers: &[&[u8]],
+) -> Result<HashMap<String, Clip>, String> {
     use gltf::animation::util::ReadOutputs;
     let mut clips = HashMap::new();
     for animation in gltf.animations() {
@@ -223,8 +226,10 @@ fn movements(gltf: &gltf::Gltf, buffers: &[&[u8]]) -> Result<HashMap<String, Cli
         }
         let ends = turns.iter().filter_map(|(_, times, _)| times.last());
         let seconds = ends.copied().fold(0.0, f32::max).max(1e-3);
-        let poses = (0..=POSES).map(|i| {
-            let at = seconds * f32::from(i) / f32::from(POSES);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let last = (seconds * POSES).ceil().max(1.0) as u16;
+        let poses = (0..=last).map(|i| {
+            let at = seconds * f32::from(i) / f32::from(last);
             let mut pose = Pose::STILL;
             for (limb, times, values) in &turns {
                 pose.turns[*limb] = sampled(times, values, at, Quat::slerp);
@@ -237,6 +242,7 @@ fn movements(gltf: &gltf::Gltf, buffers: &[&[u8]]) -> Result<HashMap<String, Cli
         let clip = Clip {
             seconds,
             loops: !matches!(name.as_str(), "draw" | "loose"),
+            stride: 0.0,
             poses: poses.collect(),
         };
         clips.insert(name, clip);
