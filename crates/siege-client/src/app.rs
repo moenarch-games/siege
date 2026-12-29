@@ -49,34 +49,10 @@ pub struct App {
     shown: bool,
     /// How long the last frames took, until the country has been made plainer for it.
     #[cfg(target_arch = "wasm32")]
-    pace: Option<Pace>,
+    pace: Option<crate::pace::Pace>,
     /// When the next frame is due until then.
     #[cfg(target_arch = "wasm32")]
     next: Instant,
-}
-
-/// Finds out whether frames keep taking long, as without a graphics card.
-#[cfg(target_arch = "wasm32")]
-#[derive(Default)]
-struct Pace {
-    /// The first frames make shaders and say nothing.
-    seen: usize,
-    last: [f32; 6],
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Pace {
-    /// Whether a frame that took `seconds` is one of too many slow ones. One long pause is none.
-    fn is_slow(&mut self, seconds: f32) -> bool {
-        /// A frame may take so long (seconds).
-        const LONG: f32 = 0.12;
-        self.last[self.seen % self.last.len()] = seconds;
-        self.seen += 1;
-        let slow = self.last.iter().filter(|&&took| took > LONG).count();
-        #[allow(clippy::cast_precision_loss)]
-        let mean = self.last.iter().sum::<f32>() / self.last.len() as f32;
-        self.seen > self.last.len() + 2 && slow > 1 && mean > LONG
-    }
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -107,7 +83,7 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             shown: false,
             #[cfg(target_arch = "wasm32")]
-            pace: Some(Pace::default()),
+            pace: Some(crate::pace::Pace::default()),
             #[cfg(target_arch = "wasm32")]
             next: Instant::now(),
         }
