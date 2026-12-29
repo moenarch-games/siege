@@ -443,12 +443,27 @@ impl Gpu {
         }
     }
 
+    /// From now on, WebGL 2 shows in every frame all there is to see in it: there are few.
+    #[cfg(target_arch = "wasm32")]
+    pub fn hurry(&self) {
+        if matches!(self.output, Output::WebGl(_)) {
+            webgl::hurry();
+        }
+    }
+
+    /// Whether the page is known to draw slowly: on WebGL 2 without a graphics card, or as found
+    /// out before.
+    #[cfg(target_arch = "wasm32")]
+    pub fn is_slow(&self) -> bool {
+        matches!(self.output, Output::WebGl(_)) && (webgl::is_software() || crate::web::is_slow())
+    }
+
     /// Whether shaders are still being made that something waits for.
     #[cfg(target_arch = "wasm32")]
     pub fn is_warming_up(&self) -> bool {
         match &self.output {
             Output::Device(gpu) => gpu.renderer.pipelines_compiling() > 0,
-            Output::WebGl(_) => false,
+            Output::WebGl(_) => webgl::is_warming_up(),
         }
     }
 

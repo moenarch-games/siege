@@ -115,8 +115,8 @@ impl App {
                 return;
             }
             self.parked = waiting;
-            // Frames keep the browser from handing over the shaders they wait for: few, till then.
-            if !self.shown && gpu.is_warming_up() && now < self.next {
+            // On WebGPU, frames keep the browser from handing over the shaders they wait for: few, till then.
+            if !self.shown && gpu.renderer() == "webgpu" && gpu.is_warming_up() && now < self.next {
                 window.request_redraw();
                 return;
             }
@@ -128,6 +128,7 @@ impl App {
                 crate::log("a frame takes long here: a plainer country");
                 self.pace = None;
                 crate::web::remember_slow();
+                gpu.hurry();
                 game.simplify(&mut gpu.world);
             }
             if waiting || !self.shown { 0.0 } else { seconds }
@@ -264,8 +265,9 @@ impl ApplicationHandler<GpuReady> for App {
                     game.most_ticks = most;
                 }
                 #[cfg(target_arch = "wasm32")]
-                if gpu.renderer() == "webgl2" && crate::web::is_slow() {
+                if gpu.is_slow() {
                     self.pace = None;
+                    gpu.hurry();
                     game.simplify(&mut gpu.world);
                 }
                 gpu.warm_up();

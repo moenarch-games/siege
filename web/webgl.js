@@ -31,6 +31,24 @@ export async function start(canvas) {
   canvas.after(hud);
 }
 
+/** Whether something is still missing from the first picture. */
+export function is_warming_up() {
+  return !lane.complete;
+}
+
+/** Whether the processor draws, for want of a graphics card. */
+export function is_software() {
+  const gl = lane.renderer.getContext();
+  const said = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = gl.getParameter(said ? said.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+}
+
+/** From now on every frame waits for all it shows: there are too few for anything to come later. */
+export function hurry() {
+  lane.slow = true;
+}
+
 /** The picture soft particles are cut out by: `side`'s square of RGBA texels. */
 export function puff(side, pixels) {
   const { three } = lane;
@@ -60,11 +78,21 @@ export function draw(commands, data, items, width, height, steps, dt) {
     renderer.setSize(width, height, false);
   }
   mirror.apply({ commands, data });
-  const first = !lane.lighting;
+  const first = !lane.complete;
   lane.lighting ??= new engine.Lighting(lane.luts, world.sceneLightingOptions(mirror.scene));
   const { lighting } = lane;
   world.sceneCamera(camera, mirror.scene, width / height);
-  mirror.prepare(lighting, camera, height);
+  lane.warm ??= mirror.warm(lighting, camera);
+  let { pending } = mirror.prepare(lighting, camera, height);
+  if (!lane.complete) {
+    // The page keeps its loading note until everything there is can be drawn; what comes later is
+    // drawn as soon as it can be.
+    if (pending > 0) return;
+    lane.complete = true;
+  }
+  for (let more = 0; lane.slow && pending > 0 && more < 16; more++) {
+    ({ pending } = mirror.prepare(lighting, camera, height));
+  }
   for (let step = 0; step < steps; step++) {
     for (const emitter of lane.emitters) emitter.step(dt);
   }

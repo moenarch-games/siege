@@ -18,6 +18,9 @@ extern "C" {
     fn add_emitter(description: &str) -> u32;
     pub fn puff(side: u32, pixels: &[u8]);
     pub fn burst(id: u32, count: u32, transform: &[f32]);
+    pub fn is_warming_up() -> bool;
+    pub fn hurry();
+    pub fn is_software() -> bool;
     #[wasm_bindgen(catch)]
     fn draw(
         commands: &str,
