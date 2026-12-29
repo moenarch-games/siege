@@ -28,13 +28,13 @@ pub fn ahead() -> Mat4 {
 
 /// One person as drawn.
 struct Figure {
-    piece: String,
+    piece: &'static str,
     parts: Vec<Option<Drawn>>,
     pose: Pose,
-    /// The pose they came from when they began what they do, and when that was (seconds).
+    /// The pose they came from when they began what they do, and its start tick.
     from: Pose,
     doing: Doing,
-    began: f32,
+    began: u64,
     /// Steps taken, in strides.
     strides: f32,
     at: Vec3,
@@ -44,16 +44,15 @@ struct Figure {
 }
 
 /// Which figure of the kit somebody is.
-fn piece_of(who: usize, person: &Person) -> String {
-    let name = match person.trade {
-        Trade::Archer => "archer",
-        Trade::Guard => "guard",
-        Trade::Gunner => "gunner",
-        Trade::Stormer => "stormer",
-        Trade::Crew if who.is_multiple_of(2) => "crew-1",
-        Trade::Crew => "crew-2",
-    };
-    format!("person.{name}")
+fn piece_of(who: usize, person: &Person) -> &'static str {
+    match person.trade {
+        Trade::Archer => "person.archer",
+        Trade::Guard => "person.guard",
+        Trade::Gunner => "person.gunner",
+        Trade::Stormer => "person.stormer",
+        Trade::Crew if who.is_multiple_of(2) => "person.crew-1",
+        Trade::Crew => "person.crew-2",
+    }
 }
 
 /// Metres of a stride at what somebody is doing; none where the feet stay.
@@ -70,15 +69,35 @@ fn stride(doing: Doing) -> Option<f32> {
 const LETS_GO: f32 = 0.5;
 const DRAWS: f32 = 1.1;
 
+/// All hands on one ram follow the same beam this frame. Blends and
+/// elapsed action time remain local to each person.
+struct Frame {
+    now: f32,
+    by: f32,
+    heave: f32,
+    stroke: std::cell::OnceCell<Pose>,
+}
+
+impl Frame {
+    fn new((now, by): (f32, f32), heave: f32) -> Self {
+        Self {
+            now,
+            by,
+            heave,
+            stroke: std::cell::OnceCell::new(),
+        }
+    }
+}
+
 impl Figure {
-    fn new(piece: String, nodes: &[Node], person: &Person) -> Self {
+    fn new(piece: &'static str, nodes: &[Node], person: &Person) -> Self {
         Self {
             piece,
             parts: nodes.iter().map(|_| None).collect(),
             pose: Pose::STILL,
             from: Pose::STILL,
             doing: person.doing,
-            began: -1.0,
+            began: person.since,
             strides: 0.0,
             at: vec3(person.at),
             yaw: person.facing,
@@ -93,19 +112,21 @@ impl Figure {
         (who, person): (usize, &Person),
         body: Option<Mat4>,
         at: Vec3,
-        (now, by): (f32, f32),
-        heave: f32,
+        frame: &Frame,
     ) -> Mat4 {
+        let Frame { now, by, .. } = *frame;
         // Stones are dropped with bare hands.
         let doing = match person.doing {
             Doing::Loose if person.trade != Trade::Archer => Doing::Work,
             doing => doing,
         };
-        if doing != self.doing {
+        if doing != self.doing || self.began != person.since {
             self.fell = doing == Doing::Lie && self.doing == Doing::Fall;
-            (self.from, self.doing, self.began) = (self.pose, doing, now);
+            (self.from, self.doing, self.began) = (self.pose, doing, person.since);
         }
-        let since = now - self.began;
+        // A late draw must sample the action at the same age as an on-time draw.
+        #[allow(clippy::cast_precision_loss)]
+        let since = (now - self.began as f32 * TICK).max(0.0);
         let moved = (at - self.at).length();
         self.at = at;
         let clip = kit.folk().clip(doing);
@@ -118,11 +139,16 @@ impl Figure {
             }
             (Doing::Draw, _) => since / DRAWS,
             (Doing::Loose, _) => since / LETS_GO,
+            (Doing::Reel | Doing::Fall, _) => since / clip.seconds,
             // With the beam: back as far as it is drawn, and forward as it strikes.
-            (Doing::Heave, _) => 0.6 - 0.35 * heave,
+            (Doing::Heave, _) => 0.6 - 0.35 * frame.heave,
             _ => now / clip.seconds + beat,
         };
-        let target = clip.at(share);
+        let target = if doing == Doing::Heave {
+            *frame.stroke.get_or_init(|| clip.at(share))
+        } else {
+            clip.at(share)
+        };
         let blend = (since / BLEND).clamp(0.0, 1.0);
         self.pose = self.from.towards(&target, blend);
         if let Some(body) = body {
@@ -133,7 +159,7 @@ impl Figure {
         self.yaw += if doing == Doing::Lie {
             left
         } else {
-            left * (by * 9.0).clamp(0.0, 1.0)
+            left * (1.0 - (-9.0 * by).exp())
         };
         let turned = if self.fell { self.yaw + PI } else { self.yaw };
         Mat4::from_translation(at) * Mat4::from_rotation_y(turned) * ahead()
@@ -256,17 +282,17 @@ impl Crowd {
         time: (f32, f32),
         eye: Vec3,
     ) {
-        let heave = drawn_back(motion, share);
+        let frame = Frame::new(time, drawn_back(motion, share));
         for (who, person) in siege.people().all().iter().enumerate() {
             if self.figures.len() == who {
                 let piece = piece_of(who, person);
-                let nodes = kit.folk().piece(&piece);
+                let nodes = kit.folk().piece(piece);
                 self.figures.push(Figure::new(piece, nodes, person));
             }
             // Who goes over the bridge and who pushes is settled only when the tower sets out.
             let piece = piece_of(who, person);
             if self.figures[who].piece != piece {
-                let nodes = kit.folk().piece(&piece);
+                let nodes = kit.folk().piece(piece);
                 let new = Figure::new(piece, nodes, person);
                 let old = std::mem::replace(&mut self.figures[who], new);
                 for drawn in old.parts.into_iter().flatten() {
@@ -276,8 +302,8 @@ impl Crowd {
             let figure = &mut self.figures[who];
             let body = person.body.and_then(|body| motion.place(body, share));
             let at = motion.stand(who, share).unwrap_or(vec3(person.at));
-            let place = figure.move_on(kit, (who, person), body, at, time, heave);
-            let nodes = kit.folk().piece(&figure.piece);
+            let place = figure.move_on(kit, (who, person), body, at, &frame);
+            let nodes = kit.folk().piece(figure.piece);
             posed(nodes, place, &figure.pose, &mut self.places);
             let far = usize::from(place.w_axis.truncate().distance(eye) > NEAR);
             for ((node, drawn), &place) in nodes.iter().zip(&mut figure.parts).zip(&self.places) {
@@ -471,4 +497,159 @@ fn drawn_back(motion: &Motion, share: f32) -> f32 {
     let ahead = frame.z_axis.truncate();
     let off = (beam.w_axis - frame.w_axis).truncate().dot(ahead);
     ((siege_sim::engine::ram::AHEAD - off) / 1.0).clamp(-0.3, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::{Figures, Kits};
+    use siege_sim::Scenario;
+
+    fn garrison(world: &mut World) -> Kit {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/siege-garrison/kit.tar"
+        );
+        let garrison =
+            Figures::read(&std::fs::read(path).expect("run scripts/fetch-kits.sh")).unwrap();
+        Kit::new(
+            world,
+            &Kits {
+                garrison: Some(garrison),
+                ..Kits::default()
+            },
+        )
+    }
+
+    #[test]
+    fn formation_turn_takes_the_same_time_on_a_late_frame() {
+        let kit = Kit::new(&mut World::mirrored(), &Kits::default());
+        let mut person = Siege::new(Scenario::practice()).people().all()[0].clone();
+        person.facing = 3.;
+        let first = Figure::new(piece_of(0, &person), &[], &person);
+        person.facing = -2.;
+        let turn = |frames: u16| {
+            let mut f = Figure::new(piece_of(0, &person), &[], &person);
+            f.yaw = first.yaw;
+            let dt = 0.15 / f32::from(frames);
+            for i in 1..=frames {
+                f.move_on(
+                    &kit,
+                    (0, &person),
+                    None,
+                    Vec3::ZERO,
+                    &Frame::new((dt * f32::from(i), dt), 0.),
+                );
+            }
+            f.yaw
+        };
+        println!("single={} split={}", turn(1), turn(9));
+        assert!((turn(1) - turn(9)).abs() < 1e-5);
+        assert!(turn(1) > 3. && turn(1) < 2. * PI - 2.);
+    }
+
+    #[test]
+    #[ignore = "requires scripts/fetch-kits.sh"]
+    fn late_reactions_stay_on_each_archers_own_clock() {
+        let kit = garrison(&mut World::mirrored());
+        let mut person = Siege::new(Scenario::practice()).people().all()[0].clone();
+        person.trade = Trade::Archer;
+        let mut poses = vec![];
+        for tick in [60_u16, 74] {
+            person.doing = Doing::Watch;
+            let mut figure = Figure::new(piece_of(0, &person), &[], &person);
+            person.doing = Doing::Draw;
+            person.since = u64::from(tick);
+            figure.move_on(
+                &kit,
+                (0, &person),
+                None,
+                Vec3::ZERO,
+                &Frame::new((100. * TICK, 0.1), 0.),
+            );
+            let expected = kit
+                .folk()
+                .clip(Doing::Draw)
+                .at((100. * TICK - f32::from(tick) * TICK) / DRAWS);
+            assert_eq!(figure.pose, expected);
+            poses.push(figure.pose);
+        }
+        assert_ne!(poses[0], poses[1]);
+    }
+
+    #[test]
+    #[ignore = "requires scripts/fetch-kits.sh"]
+    fn sharing_a_stroke_keeps_individual_blends_and_a_cut_keeps_clocks() {
+        let mut world = World::mirrored();
+        let kit = garrison(&mut world);
+        let mut siege = Siege::new(Scenario::practice());
+        for _ in 0..60 {
+            siege.tick(&[]);
+        }
+        let mut motion = Motion::default();
+        motion.read(&siege);
+        let mut crowd = Crowd::default();
+        let mut person = siege.people().all()[0].clone();
+        let mut a = Figure::new(piece_of(0, &person), &[], &person);
+        let mut b = Figure::new(piece_of(1, &person), &[], &person);
+        let frame = Frame::new((2., 0.1), 0.2);
+        person.doing = Doing::Heave;
+        person.since = 60;
+        a.move_on(&kit, (0, &person), None, Vec3::ZERO, &frame);
+        let expected = kit.folk().clip(Doing::Heave).at(0.6 - 0.35 * 0.2);
+        assert_eq!(frame.stroke.get(), Some(&expected));
+        assert_eq!(a.pose, expected);
+        person.since = 118;
+        b.move_on(&kit, (1, &person), None, Vec3::ZERO, &frame);
+        assert_ne!(a.pose, b.pose);
+        let frame = Frame::new((2.3, 0.3), -0.2);
+        for f in [&mut a, &mut b] {
+            f.move_on(&kit, (0, &person), None, Vec3::ZERO, &frame);
+        }
+        assert_eq!(a.pose, b.pose);
+        assert_ne!(a.pose, expected);
+
+        let mut people = Vec::new();
+        for eye in [Vec3::ZERO, Vec3::splat(500.), Vec3::ZERO] {
+            crowd.show(&mut world, &kit, &siege, &motion, 0.5, eye);
+            let poses = crowd
+                .figures
+                .iter()
+                .map(|f| (f.pose, f.strides, f.began, f.yaw))
+                .collect::<Vec<_>>();
+            if people.is_empty() {
+                people = poses;
+            } else {
+                assert_eq!(people, poses);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "timing with the fetched garrison"]
+    fn sample_formation() {
+        let kit = garrison(&mut World::mirrored());
+        let siege = Siege::new(Scenario::practice());
+        for doing in [Doing::Heave, Doing::Watch] {
+            let mut people = siege.people().all().to_vec();
+            for p in &mut people {
+                p.doing = doing;
+            }
+            let mut figures: Vec<_> = people
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Figure::new(piece_of(i, p), &[], p))
+                .collect();
+            let start = std::time::Instant::now();
+            for frame in 1..=12000_u16 {
+                let time = f32::from(frame) * TICK;
+                let frame = Frame::new((time, TICK), time.sin());
+                for (i, (f, p)) in figures.iter_mut().zip(&people).enumerate() {
+                    std::hint::black_box(f.move_on(&kit, (i, p), None, vec3(p.at), &frame));
+                    std::hint::black_box(f.pose);
+                }
+            }
+            println!("{doing:?} {} actors {:?}", figures.len(), start.elapsed());
+        }
+    }
 }
