@@ -35,3 +35,7 @@ The siege tower, Hard, `--plan all --engine 2 --view engine`, drawn with asset-t
 The stonework before and after its second pass (sandstone, seed 4):
 
 ![Before on the left, after on the right](stonework-before-after.jpg)
+
+The land, the water and the camp before and after `siege-field`:
+
+![Before on the left, after on the right](land-before-after.jpg)
