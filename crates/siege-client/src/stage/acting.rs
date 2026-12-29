@@ -3,6 +3,7 @@
 //! ([`crate::kit::land`]). What it does not bring is shown by the garrison kit's own clip.
 
 use crate::kit::folk::{Clip, Folk, Pose};
+use siege_sim::people::WALK;
 use siege_sim::{Doing, Health, Person, Trade};
 
 /// What of a siege shows in how people hold themselves.
@@ -43,8 +44,42 @@ pub struct Actor<'a> {
 const DOWN: f32 = 5.0;
 /// Metres one goes up a ladder in a loop of climbing it.
 const RUNG: f32 = 0.56;
-/// How fast people walk and run in the simulation (m/s).
-use siege_sim::people::{RUN, WALK};
+/// Every movement asked for here, for the check that the kit has them.
+#[cfg(test)]
+pub const MOVEMENTS: [&str; 32] = [
+    "cheer",
+    "cheer-jump",
+    "chop",
+    "climb",
+    "crank",
+    "crouch",
+    "die-a",
+    "die-b",
+    "die-c",
+    "die-d",
+    "drink",
+    "flinch",
+    "get-up",
+    "guard",
+    "hammer",
+    "haul",
+    "jog",
+    "knocked-down",
+    "lift",
+    "limp",
+    "push",
+    "push-heavy",
+    "sit",
+    "slash",
+    "stand",
+    "stand-arms",
+    "stand-shift",
+    "swing-a",
+    "swing-b",
+    "talk",
+    "walk",
+    "walk-brisk",
+];
 
 /// A number of 0..1 that is always the same for the same person and purpose.
 fn draw(who: usize, purpose: usize) -> f32 {
@@ -159,7 +194,6 @@ impl Actor<'_> {
                 Some((Act { arms, ..act }, stride))
             }
             Doing::Run | Doing::Cross => {
-                debug_assert!(RUN > 2.5, "a jog is no longer how they run");
                 gait("jog", "jog", 0.0).map(|(act, stride)| (act, stride * (1.0 + 0.3 * own)))
             }
             Doing::Push if self.mood.heavy => gait("push-heavy", "push", 0.0),

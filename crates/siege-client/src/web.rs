@@ -117,6 +117,11 @@ pub async fn unpacked(asked: Result<js_sys::Promise, String>) -> Result<Vec<u8>,
     Ok(js_sys::Uint8Array::new(&bytes).to_vec())
 }
 
+/// Whether the page is one of several on a split screen, which share a graphics card.
+pub fn is_split() -> bool {
+    web_sys::window().is_some_and(|window| window.parent().ok().flatten() != Some(window.clone()))
+}
+
 /// Both views load and draw while the split-screen host holds the clock at the start.
 pub fn waiting() -> bool {
     web_sys::window()

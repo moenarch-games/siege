@@ -77,8 +77,12 @@ What works today is described in the [README](../../README.md).
 - **Q8** What does the game look like? Interim (since the stonework, D6): naturalistic worn stone, brick
   and oak in low afternoon light, modelled in Blender. A wall is one masonry whose joints run across the
   blocks it breaks into, with a battered foot, squared corners and a corbelled course under the
-  battlements; what a breach shows is rubble. Ground, grass, trees and ropes are built in code. Whether it
-  reads as stonework is the owner's to say. Recommended next: a second pass on trees and hills.
+  battlements; what a breach shows is rubble. Since the second pass on the land (2026-12-29) a castle stands
+  in a country of its own seed: worn pasture with ways and ruts, a manor's strips of grain and plough, woods up
+  hills to a horizon, and water with a bed, reeds and the castle in it. The besiegers have a camp, a causeway is
+  brushwood and planks, and people walk, work, rest, cheer and fall in movements of asset-tooling's animation kit.
+  All of it is `siege-field`, for the eye alone: the rules do not know of it. Whether it reads as the place the
+  stonework belongs in is the owner's to say. Recommended next: ground that keeps the ruts and craters of a siege.
 - **Q9** Where do the models live? Interpretation of D5, open to correction: asset-tooling builds the
   `siege-castle` kit with Blender (asset-tooling#1357) and Siege pins a release of it, takes the sizes and
   weights of the pieces from it, and draws stand-ins built in code when it is missing. Recommended.

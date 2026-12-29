@@ -115,11 +115,7 @@ impl App {
                 return;
             }
             self.next = now + std::time::Duration::from_millis(300);
-            if waiting || !self.shown {
-                0.0
-            } else {
-                seconds
-            }
+            if waiting || !self.shown { 0.0 } else { seconds }
         };
         game.play(gpu, seconds);
         if let Err(error) = game.draw(gpu) {

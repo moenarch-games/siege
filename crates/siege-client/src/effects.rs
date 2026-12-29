@@ -146,6 +146,25 @@ fn thrown(
     ]
 }
 
+/// What is thrown up out of the water, `wide` (radians) about straight up.
+fn spouting(
+    radius: f32,
+    wide: f32,
+    (slow, fast): (f32, f32),
+    (short, long): (f32, f32),
+) -> Vec<InitModifier> {
+    let mut init = thrown(radius, 0.0, (slow, fast), (short, long));
+    init[1] = InitModifier::VelocityCone {
+        direction: Vec3::Y,
+        spread: wide,
+        speed: Value::Uniform {
+            min: slow,
+            max: fast,
+        },
+    };
+    init
+}
+
 /// A cloud of puffs that spread and fade; only [`Gpu::burst`] starts them.
 fn puffs(capacity: u32, seed: u32, color: Vec3) -> Emitter {
     Emitter {
@@ -255,16 +274,17 @@ impl Effects {
             embers: gpu.add_emitter(&flames(128, 33, 0.42), soft),
             spray: gpu.add_emitter(
                 &Emitter {
-                    init: thrown(0.35, 0.9, (1.2, 4.2), (0.5, 1.2)),
-                    accel: Vec3::new(0.2, -4.5, 0.0),
-                    size_over_life: growing(&[(0.0, 0.5), (0.4, 1.3), (1.0, 1.9)]),
+                    init: spouting(0.4, 0.42, (1.5, 6.5), (0.45, 1.0)),
+                    accel: Vec3::new(0.2, -7.5, 0.0),
+                    size_over_life: growing(&[(0.0, 0.35), (0.4, 0.95), (1.0, 1.5)]),
                     ..puffs(256, 34, Vec3::new(0.72, 0.78, 0.80))
                 },
                 soft,
             ),
             drops: gpu.add_emitter(
                 &Emitter {
-                    init: thrown(0.3, 0.55, (2.5, 7.5), (0.5, 1.3)),
+                    init: spouting(0.3, 0.75, (2.5, 8.5), (0.6, 1.5)),
+                    size_over_life: growing(&[(0.0, 0.10), (1.0, 0.05)]),
                     ..bits(512, 35, Vec3::new(0.66, 0.74, 0.78))
                 },
                 None,

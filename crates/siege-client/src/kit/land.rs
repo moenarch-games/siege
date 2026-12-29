@@ -166,7 +166,8 @@ impl Land {
                 }
             }
         }
-        let casts = |model: &Model, last: bool| {
+        let count = lod.levels.len();
+        let casts = |model: &Model, index: usize| {
             let parts = model.parts.iter().map(|part| {
                 let layer = Layer {
                     mesh: part.mesh,
@@ -180,19 +181,27 @@ impl Land {
                         ..ShadowCasting::ALL
                     },
                     // Too far off for a shadow to be seen.
-                    "tree" if last => ShadowCasting::NONE,
+                    "tree" if index + 1 == count => ShadowCasting::NONE,
+                    "tree" => {
+                        let mut shadow = ShadowCasting::ALL;
+                        let coarse = lod.levels.last().map(|level| &level.parts);
+                        let coarse = coarse.into_iter().flatten();
+                        if let Some(coarse) = coarse.into_iter().find(|it| it.name == part.name) {
+                            for proxy in &mut shadow.proxies[1..] {
+                                *proxy = Some(coarse.mesh);
+                            }
+                        }
+                        shadow
+                    }
                     _ => ShadowCasting::ALL,
                 };
                 (layer, shadow)
             });
             parts.collect::<Vec<_>>()
         };
-        let count = lod.levels.len();
         let levels = lod.levels.iter().enumerate();
         Ok(Growth {
-            levels: levels
-                .map(|(index, model)| casts(model, index + 1 == count))
-                .collect(),
+            levels: levels.map(|(index, model)| casts(model, index)).collect(),
             ends: match kind {
                 "tree" => vec![120.0, 300.0],
                 "rock" => vec![80.0; count - 1],
@@ -254,20 +263,23 @@ impl Land {
             colors: world.add_texture_array(&colors),
             normals: Some(world.add_texture_array(&normals)),
         };
-        let layer = |index: u32, seed: u32| SurfaceLayer {
+        let layer = |index: u32| SurfaceLayer {
             normal: Some(index),
             perceptual_roughness: if index == 2 { 0.72 } else { 0.96 },
             normal_strength: 1.15,
-            stochastic: Stochastic::Hex(HexTiling {
-                seed,
-                ..HexTiling::default()
-            }),
+            // Only turf lies wide enough to show that it repeats, and it costs three times the
+            // reads.
+            stochastic: if index == 0 {
+                Stochastic::Hex(HexTiling::default())
+            } else {
+                Stochastic::None
+            },
             ..SurfaceLayer::new(index, LAYERS[index as usize].1)
         };
         let mut ground = LayeredSurface {
             projection: LayerProjection::World,
             sharpness: 8.0,
-            ..LayeredSurface::new(library, layer(0, 1))
+            ..LayeredSurface::new(library, layer(0))
         };
         // In the order they cover each other: litter, straw, dry earth, mud.
         for (index, channel) in [
@@ -277,7 +289,7 @@ impl Land {
             (2, LayerChannel::G),
         ] {
             ground = ground.with(Overlay {
-                layer: layer(index, 1 + index),
+                layer: layer(index),
                 cover: Cover::mask(channel),
             });
         }

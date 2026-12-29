@@ -68,11 +68,12 @@ const AMBIENT_OCCLUSION: AmbientOcclusion = AmbientOcclusion {
 
 /// Seen from above: every blade out to where a camera close to the ground looks, and none beyond.
 const GRASS: GrassView = GrassView {
-    near: 20.0,
+    near: 15.0,
     ..GrassView::HIGH
 };
 
-/// On WebGL 2 the processor places every blade.
+/// On WebGL 2 the processor places every blade, and on a split screen the card draws up to four
+/// fields.
 #[cfg(target_arch = "wasm32")]
 const SPARSE: GrassView = GrassView {
     distance: 70.0,
@@ -292,6 +293,13 @@ impl Gpu {
             world,
             size,
             emitters: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            view: view(if crate::web::is_split() {
+                SPARSE
+            } else {
+                GRASS
+            }),
+            #[cfg(not(target_arch = "wasm32"))]
             view: view(GRASS),
         }
     }
@@ -427,7 +435,9 @@ impl Gpu {
     /// Has the water mirror the castle, which takes shaders of its own.
     #[cfg(target_arch = "wasm32")]
     pub fn add_reflections(&mut self) {
-        if let Output::Device(gpu) = &mut self.output {
+        if let Output::Device(gpu) = &mut self.output
+            && !crate::web::is_split()
+        {
             gpu.viewport
                 .set_water_reflections(&gpu.renderer, Some(WaterReflections::default()));
         }
@@ -493,18 +503,18 @@ impl Gpu {
         particle_steps: u32,
     ) -> Result<(), String> {
         match &mut self.output {
-            Output::Device(gpu) => gpu.render((&mut self.world, &self.view), scene, ui, particle_steps),
-            #[cfg(target_arch = "wasm32")]
-            Output::WebGl(hud) => {
-                webgl::render(
-                    hud,
-                    (&mut self.world, &self.view),
-                    scene,
-                    ui,
-                    self.size,
-                    particle_steps,
-                )
+            Output::Device(gpu) => {
+                gpu.render((&mut self.world, &self.view), scene, ui, particle_steps)
             }
+            #[cfg(target_arch = "wasm32")]
+            Output::WebGl(hud) => webgl::render(
+                hud,
+                (&mut self.world, &self.view),
+                scene,
+                ui,
+                self.size,
+                particle_steps,
+            ),
         }
     }
 

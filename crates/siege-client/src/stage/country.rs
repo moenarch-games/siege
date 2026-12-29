@@ -34,6 +34,7 @@ const GRASS: f32 = 192.0;
 /// Trees stand from here on, farther apart from there, and up to there; undergrowth from here.
 const WOODS: [f32; 3] = [112.0, 330.0, 900.0];
 const THICKET: f32 = 94.0;
+const SCRUB: f32 = 46.0;
 /// Which level of detail something is drawn in is looked at when the eye has moved so far.
 const STEP: f32 = 2.0;
 
@@ -70,7 +71,7 @@ pub struct Country {
 }
 
 /// Everything that grows, by its name in the kit.
-const KINDS: [&str; 18] = [
+const KINDS: [&str; 17] = [
     "tree.oak-1",
     "tree.oak-2",
     "tree.birch",
@@ -84,7 +85,6 @@ const KINDS: [&str; 18] = [
     "rock.block-1",
     "rock.block-2",
     "rock.outcrop",
-    "rock.scree",
     "water.reeds",
     "water.rushes",
     "water.sedge",
@@ -338,7 +338,20 @@ impl Country {
     fn thicket(&mut self, at: Vec2, dice: &mut Dice) {
         let far = at.length();
         let (chance, draw) = (dice.next(), dice.next());
-        if !(THICKET..260.0).contains(&far) {
+        if !(SCRUB..260.0).contains(&far) {
+            return;
+        }
+        if far < THICKET {
+            // Low scrub where neither beasts nor besiegers have been.
+            if chance < 0.16 && self.ground.is_waste(at) {
+                let tint = Vec3::splat(dice.between(0.75, 1.05));
+                let name = if draw < 0.7 {
+                    "bush.bramble"
+                } else {
+                    "bush.hazel"
+                };
+                self.put(name, at, (dice.between(0.32, 0.62), tint), dice);
+            }
             return;
         }
         let wood = self.ground.wood(at.x, at.y);
@@ -472,7 +485,7 @@ fn species() -> [GrassSpecies; 3] {
             density: 900.0,
             height: [0.05, 0.15],
             dryness: 0.30,
-            tip_color: Vec3::new(0.17, 0.26, 0.050),
+            tip_color: Vec3::new(0.21, 0.31, 0.065),
             root_color: Vec3::new(0.030, 0.055, 0.014),
             ..GrassSpecies::SHORT
         },
@@ -480,7 +493,7 @@ fn species() -> [GrassSpecies; 3] {
             density: 520.0,
             height: [0.16, 0.42],
             dryness: 0.38,
-            tip_color: Vec3::new(0.21, 0.29, 0.060),
+            tip_color: Vec3::new(0.25, 0.34, 0.075),
             ..GrassSpecies::MEADOW
         },
         GrassSpecies {
@@ -714,6 +727,43 @@ mod tests {
     use super::*;
     use siege_sim::Difficulty;
 
+    /// Needs `scripts/fetch-kits.sh`, which CI runs first.
+    #[test]
+    fn the_pinned_field_has_all_that_grows_and_lies_about() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/siege-field/kit.tar"
+        );
+        let Ok(tar) = std::fs::read(path) else {
+            assert!(std::env::var_os("CI").is_none(), "no {path}");
+            return;
+        };
+        let land = crate::kit::Land::read(&tar).unwrap();
+        let grown = land.hang(&mut World::mirrored());
+        let camp = camp::places(&Scenario::castle(1, Difficulty::Normal));
+        let laid = [
+            "fascine-a",
+            "fascine-b",
+            "planks-a",
+            "planks-b",
+            "rope",
+            "hanger",
+        ];
+        let laid = laid.map(|name| format!("thing.{name}"));
+        let flowers = ["yellow", "white", "red"].map(|name| format!("flower.{name}"));
+        let named = KINDS.into_iter().chain(camp.iter().map(|place| place.0));
+        for name in named.map(str::to_owned).chain(laid).chain(flowers) {
+            let growth = grown.get(&name).unwrap_or_else(|| panic!("no {name}"));
+            assert_eq!(growth.levels.len(), growth.ends.len() + 1, "{name}");
+        }
+        assert!(grown.rope(Vec3::ZERO, Vec3::Y * 3.2, 0.03).is_some());
+        let clips = land.movements();
+        for name in super::super::acting::MOVEMENTS {
+            assert!(clips.contains_key(name), "nobody can {name}");
+        }
+        assert!((clips["walk"].stride - 1.36).abs() < 0.1 && !clips["die-a"].loops);
+    }
+
     #[test]
     fn the_land_goes_on_from_the_field_without_a_gap() {
         let scenario = Scenario::castle(3, Difficulty::Normal);
@@ -725,47 +775,5 @@ mod tests {
             assert!((at.x.abs().max(at.z.abs()) - FIELD).abs() < 1e-2, "{at}");
         }
         assert!(land.positions.iter().any(|at| at.y > 40.0), "no hills");
-    }
-}
-#[cfg(test)]
-mod timing {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn times() {
-        let scenario = Scenario::castle(101, siege_sim::Difficulty::Normal);
-        let t = std::time::Instant::now();
-        let ground = Ground::new(&scenario);
-        println!("ground {:?}", t.elapsed());
-        for (name, r) in [
-            ("in", 30.0f32),
-            ("field", 90.0),
-            ("mid", 150.0),
-            ("hill", 400.0),
-        ] {
-            let t = std::time::Instant::now();
-            let mut s = 0.0;
-            for i in 0..100_000 {
-                let a = i as f32 * 0.1;
-                let q = r * (0.9 + 0.1 * (i % 100) as f32 / 100.0);
-                s += ground.spot(a.sin() * q, a.cos() * q).height;
-            }
-            println!("{name} {:?} ns {s}", t.elapsed().as_nanos() / 100_000);
-        }
-        let t = std::time::Instant::now();
-        let w = wear(&ground, FIELD, WEAR);
-        println!("wear near {:?} {}", t.elapsed(), w.width);
-        let t = std::time::Instant::now();
-        let w = wear(&ground, LAND_WEAR, LAND_WEAR_SIDE);
-        println!("wear far {:?} {}", t.elapsed(), w.width);
-        let t = std::time::Instant::now();
-        let w = field_mesh(&ground, true);
-        println!("field {:?} {}", t.elapsed(), w.positions.len());
-        let t = std::time::Instant::now();
-        let w = land_mesh(&ground, true);
-        println!("land {:?} {}", t.elapsed(), w.positions.len());
-        let t = std::time::Instant::now();
-        let w = surface(&ground);
-        println!("water {:?} {}", t.elapsed(), w.positions.len());
     }
 }

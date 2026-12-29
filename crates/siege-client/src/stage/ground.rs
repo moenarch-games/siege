@@ -119,6 +119,19 @@ impl Ground {
         self.waves.at(x / size, z / size)
     }
 
+    /// Whether nobody has a way or a place anywhere near.
+    pub fn is_waste(&self, at: Vec2) -> bool {
+        let trodden = |&(from, to, _): &(Vec2, Vec2, f32)| {
+            let along = to - from;
+            let share = ((at - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+            (at - from - along * share).length() < 7.0
+        };
+        let stood = |&(stand, size): &(Vec2, f32)| (at - stand).length() < size + 6.0;
+        !(at.x.abs() < 12.0 && at.y > 0.0
+            || self.ways.iter().any(trodden)
+            || self.stands.iter().any(stood))
+    }
+
     /// How deep the bed lies under a place, 0 on dry land; its banks slope.
     pub fn depth(&self, x: f32, z: f32) -> f32 {
         let Some(moat) = &self.moat else {
@@ -309,9 +322,10 @@ impl Ground {
 
         // Green in the hollows, bleached on the rises, in patches.
         let patch = 0.5 + 0.32 * self.noise(x, z, 46.0) + 0.24 * self.noise(x, z, 13.0);
-        let lush = Vec3::new(0.44, 0.80, 0.50);
-        let pale = Vec3::new(0.76, 0.92, 0.66);
+        let lush = Vec3::new(0.40, 0.73, 0.43);
+        let pale = Vec3::new(0.64, 0.81, 0.54);
         let mut tint = lush.lerp(pale, patch.clamp(0.0, 1.0));
+        tint *= 1.0 + 0.13 * self.noise(x, z, 6.3) + 0.10 * self.noise(z, x, 2.4);
         let mut short = 1.0 - 0.45 * patch;
         let mut high = smooth(
             0.12,
@@ -378,7 +392,9 @@ impl Ground {
             tint,
             grass: [
                 short * grown,
-                (high * grown).max(0.7 * fringe * grown).max(0.6 * bankside),
+                (0.95 * high * grown)
+                    .max(0.7 * fringe * grown)
+                    .max(0.6 * bankside),
                 grain * grown,
             ],
             flowers: grown
@@ -426,7 +442,7 @@ impl Waves {
         let (i, j) = (left as i32 as usize & mask, top as i32 as usize & mask);
         let row = |j: usize| {
             let row = (j & mask) * Self::SIDE;
-            let (a, b) = (self.0[row + i], self.0[row + (i + 1 & mask)]);
+            let (a, b) = (self.0[row + i], self.0[row + ((i + 1) & mask)]);
             a + (b - a) * s
         };
         let (a, b) = (row(j), row(j + 1));

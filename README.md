@@ -210,13 +210,13 @@ More pictures are in [docs/pictures](docs/pictures/README.md).
 ## Run it
 
 ```sh
-scripts/fetch-kits.sh                      # the models, about 12 MB
+scripts/fetch-kits.sh                      # the models, about 20 MB
 cargo run --release -p siege-client        # Linux needs libasound2-dev
 scripts/build-web.sh                       # the page, into web/dist
 python3 -m http.server -d web/dist
 ```
 
-Without the models the game draws plain stand-ins.
+Without the models the game draws plain stand-ins, and nothing grows on the field.
 
 The page keeps the castle's seed and difficulty in its address (`?seed=1066&difficulty=hard`), so a link
 shows the same castle; `--seed 1066 --difficulty hard` does it natively. `?renderer=webgl2` on the page's address forces the WebGL 2 path. `--shots 2:12:30` (or `?shots=` on

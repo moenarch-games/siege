@@ -19,9 +19,11 @@ use ground::Ground;
 use machine::Machine;
 use marks::Marks;
 use render_engine::glam::{Mat4, Quat, Vec3};
+use render_engine::grass::GrassInteractor;
 use render_engine::world::{
     Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, World,
 };
+use siege_sim::field::{RAM_FRAME, TOWER};
 use siege_sim::{Block, Form, PieceId, Place, Pose, Role, Siege, Vector};
 use std::collections::HashMap;
 
@@ -271,6 +273,7 @@ impl Stage {
             self.machines = machines.collect();
         }
         self.country.show(world, eye);
+        self.tread(world, siege, motion, share);
         self.show_pieces(world, siege, motion, share);
         for (machine, engine) in self.machines.iter_mut().zip(siege.engines()) {
             machine.show(world, &self.kit, siege, engine, motion, share);
@@ -298,6 +301,39 @@ impl Stage {
             .filter(|(at, _)| ground.depth(at.x, at.z) > 0.25)
             .map(|(at, speed)| (Vec3::new(at.x, ground::WATER, at.z), speed))
             .collect()
+    }
+
+    /// Lets the grass feel who goes through it: engines, people and stones near the ground.
+    fn tread(&self, world: &mut World, siege: &Siege, motion: &Motion, share: f32) {
+        let ball = |at: Vec3, radius| GrassInteractor::sphere(at + Vec3::Y * radius * 0.6, radius);
+        let mut treads: Vec<GrassInteractor> = Vec::new();
+        for (who, person) in siege.people().all().iter().enumerate() {
+            if person.body.is_none() && person.at.1 < 0.6 {
+                let at = motion.stand(who, share).unwrap_or(vec3(person.at));
+                treads.push(ball(at, 0.27));
+            }
+        }
+        for (id, piece) in siege.field().pieces() {
+            let radius = match (piece.role, piece.form) {
+                (Role::Boulder, Form::Ball(radius)) => radius * 1.2,
+                _ => continue,
+            };
+            if let Some(place) = motion.place(id, share)
+                && place.w_axis.y < 2.0
+            {
+                treads.push(GrassInteractor::sphere(place.w_axis.truncate(), radius));
+            }
+        }
+        for (id, wide, long) in [(RAM_FRAME, 1.44, 2.4), (TOWER, 1.9, 2.4)] {
+            let Some(place) = motion.place(id, share) else {
+                continue;
+            };
+            for side in [-wide, wide] {
+                let end = |z: f32| place.transform_point3(Vec3::new(side, 0.25, z));
+                treads.push(GrassInteractor::capsule(end(-long), end(long), 0.35));
+            }
+        }
+        world.set_grass_interactors(&treads);
     }
 
     /// Draws what helps to decide: how far the garrison's bows reach, if `reach`, where the
