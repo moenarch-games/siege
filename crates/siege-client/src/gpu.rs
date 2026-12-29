@@ -73,10 +73,13 @@ const GRASS: GrassView = GrassView {
 };
 
 /// On WebGL 2 the processor places every blade, and on a split screen the card draws up to four
-/// fields.
+/// fields: grass ends sooner. Fewer blades would be wider, and short ones then look like thorns.
 #[cfg(target_arch = "wasm32")]
 const SPARSE: GrassView = GrassView {
-    distance: 70.0,
+    distance: 48.0,
+    near: 15.0,
+    density: 0.8,
+    max_blades: 220_000,
     ..GrassView::LOW
 };
 
