@@ -79,20 +79,39 @@ pub fn publish(state: &str) {
     }
 }
 
-/// The bytes of a file beside the page.
-pub async fn fetch(path: &str) -> Result<Vec<u8>, String> {
+/// Asks for a file beside the page. What is asked for at once comes at once.
+pub fn ask(path: &str) -> Result<js_sys::Promise, String> {
+    let window = web_sys::window().ok_or("no window")?;
+    Ok(window.fetch_with_str(path))
+}
+
+/// The bytes of a gzipped file that was asked for.
+pub async fn unpacked(asked: Result<js_sys::Promise, String>) -> Result<Vec<u8>, String> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
-    let error = |error: wasm_bindgen::JsValue| format!("{path}: {error:?}");
-    let window = web_sys::window().ok_or("no window")?;
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(path))
+    let error = |error: wasm_bindgen::JsValue| format!("{error:?}");
+    let response: web_sys::Response = JsFuture::from(asked?)
         .await
         .map_err(error)?
         .unchecked_into();
     if !response.ok() {
-        return Err(format!("{path}: {}", response.status()));
+        return Err(format!("{}: {}", response.url(), response.status()));
     }
-    let bytes = JsFuture::from(response.array_buffer().map_err(error)?)
+    // web-sys has no `DecompressionStream` yet but behind a flag.
+    let of = |what: &wasm_bindgen::JsValue, name: &str| js_sys::Reflect::get(what, &name.into());
+    let class = of(&js_sys::global(), "DecompressionStream").map_err(error)?;
+    let class = class.dyn_into::<js_sys::Function>();
+    let class = class.map_err(|_| "this browser cannot unpack the kits")?;
+    let gunzip = js_sys::Reflect::construct(&class, &js_sys::Array::of1(&"gzip".into()));
+    let gunzip = gunzip.map_err(error)?;
+    let ends = web_sys::ReadableWritablePair::new(
+        of(&gunzip, "readable").map_err(error)?.unchecked_ref(),
+        of(&gunzip, "writable").map_err(error)?.unchecked_ref(),
+    );
+    let packed = response.body().ok_or("an empty answer")?;
+    let stream = packed.pipe_through(&ends);
+    let whole = web_sys::Response::new_with_opt_readable_stream(Some(&stream)).map_err(error)?;
+    let bytes = JsFuture::from(whole.array_buffer().map_err(error)?)
         .await
         .map_err(error)?;
     Ok(js_sys::Uint8Array::new(&bytes).to_vec())

@@ -918,8 +918,8 @@ fn scene(eye: Vec3, forward: Vec3, time: f32) -> Scene {
         fog: Some(Fog {
             color: Vec3::new(0.52, 0.64, 0.82).extend(0.55),
             falloff: FogFalloff::Linear {
-                start: 120.0,
-                end: 520.0,
+                start: 170.0,
+                end: 1300.0,
             },
             ..Fog::default()
         }),

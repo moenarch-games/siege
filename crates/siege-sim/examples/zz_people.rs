@@ -4,7 +4,7 @@ fn main() {
     let seed = a[1].parse().unwrap();
     let ticks: u32 = a[2].parse().unwrap();
     let plan = &a[3];
-    let mut siege = Siege::new(Scenario::castle(seed, Difficulty::Normal));
+    let mut siege = Siege::new(Scenario::castle(seed, if std::env::var_os("EASY").is_some() { Difficulty::Easy } else { Difficulty::Normal }));
     let mut practice = gunner::Practice::new();
     let p = match plan.as_str() {
         "ram" => gunner::Plan::Ram,

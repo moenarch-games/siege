@@ -18,7 +18,7 @@ export async function start(canvas) {
   if (!renderer.extensions.has("EXT_color_buffer_float")) {
     throw new Error("render-engine requires WebGL 2 with floating-point render targets");
   }
-  const mirror = new world.WorldMirror();
+  const mirror = new world.WorldMirror({ renderer });
   const scene = new three.Scene();
   scene.add(mirror.root);
   lane = {
@@ -31,13 +31,21 @@ export async function start(canvas) {
   canvas.after(hud);
 }
 
-export function grade(temperature, saturation, contrast) {
-  const section = { saturation, contrast };
-  lane.grade = { global: { temperature }, shadows: section, midtones: section, highlights: section };
+/** The picture soft particles are cut out by: `side`'s square of RGBA texels. */
+export function puff(side, pixels) {
+  const { three } = lane;
+  lane.puff = new three.DataTexture(pixels.slice(), side, side);
+  lane.puff.colorSpace = three.SRGBColorSpace;
+  lane.puff.minFilter = three.LinearMipmapLinearFilter;
+  lane.puff.magFilter = three.LinearFilter;
+  lane.puff.generateMipmaps = true;
+  lane.puff.needsUpdate = true;
 }
 
 export function add_emitter(description) {
-  const emitter = new lane.particles.ParticleEmitter(JSON.parse(description));
+  const { soft, ...said } = JSON.parse(description);
+  const texture = soft ? { texture: lane.puff, mapping: "modulate", flipbook: null } : null;
+  const emitter = new lane.particles.ParticleEmitter({ ...said, texture });
   lane.scene.add(emitter);
   return lane.emitters.push(emitter) - 1;
 }
@@ -46,20 +54,17 @@ export function burst(id, count, transform) {
   lane.emitters[id].burst(count, new lane.three.Matrix4().fromArray(transform));
 }
 
-export function draw(commands, data, sceneJson, items, width, height, steps, dt) {
+export function draw(commands, data, items, width, height, steps, dt) {
   const { renderer, mirror, camera, world, engine, scene } = lane;
   if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
     renderer.setSize(width, height, false);
   }
   mirror.apply({ commands, data });
-  const frame = JSON.parse(sceneJson);
   const first = !lane.lighting;
-  lane.lighting ??= new engine.Lighting(lane.luts, world.sceneLightingOptions(frame));
+  lane.lighting ??= new engine.Lighting(lane.luts, world.sceneLightingOptions(mirror.scene));
   const { lighting } = lane;
-  world.sceneCamera(camera, frame, width / height);
-  world.applyScene(lighting, frame);
-  if (lane.grade) lighting.colorGrading = lane.grade;
-  lighting.debandDither = true;
+  world.sceneCamera(camera, mirror.scene, width / height);
+  mirror.prepare(lighting, camera, height);
   for (let step = 0; step < steps; step++) {
     for (const emitter of lane.emitters) emitter.step(dt);
   }

@@ -34,10 +34,11 @@ pub fn kits() -> Kits {
 /// Fetches the kits from beside the page.
 #[cfg(target_arch = "wasm32")]
 pub async fn kits() -> Kits {
-    let castle = crate::web::fetch("siege-castle/kit.tar").await;
-    let garrison = crate::web::fetch("siege-garrison/kit.tar").await;
-    let tower = crate::web::fetch("siege-tower/kit.tar").await;
-    let field = crate::web::fetch("siege-field/kit.tar").await;
+    use crate::web::{ask, unpacked};
+    let [castle, garrison, tower, field] = ["castle", "garrison", "tower", "field"]
+        .map(|name| ask(&format!("siege-{name}/kit.tar.gz")));
+    let (castle, garrison) = (unpacked(castle).await, unpacked(garrison).await);
+    let (tower, field) = (unpacked(tower).await, unpacked(field).await);
     Kits {
         castle: said("castle", castle.and_then(|tar| Art::read(&tar))),
         garrison: said("garrison", garrison.and_then(|tar| Figures::read(&tar))),

@@ -97,7 +97,7 @@ impl Marks {
                 // A little uneven, every other one turned round.
                 let odd = f32::from(i % 2) * 2.0 - 1.0;
                 let place = across
-                    * Mat4::from_translation(Vec3::new(0.10 * odd, -0.63 + 0.03 * odd, far))
+                    * Mat4::from_translation(Vec3::new(0.10 * odd, -0.545 + 0.015 * odd, far))
                     * Mat4::from_rotation_y(0.05 * odd + 0.02 * f32::from(i));
                 let name = ["thing.fascine-a", "thing.fascine-b"][usize::from(i % 2)];
                 if !self.lay(world, kit, name, place) {

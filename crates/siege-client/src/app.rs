@@ -44,6 +44,12 @@ pub struct App {
     last: Option<Instant>,
     #[cfg(target_arch = "wasm32")]
     parked: bool,
+    /// Everything has been drawn once: the page has taken its note away.
+    #[cfg(target_arch = "wasm32")]
+    shown: bool,
+    /// When the next frame is due until then.
+    #[cfg(target_arch = "wasm32")]
+    next: Instant,
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -71,6 +77,10 @@ impl App {
             last: None,
             #[cfg(target_arch = "wasm32")]
             parked: false,
+            #[cfg(target_arch = "wasm32")]
+            shown: false,
+            #[cfg(target_arch = "wasm32")]
+            next: Instant::now(),
         }
     }
 
@@ -94,12 +104,22 @@ impl App {
         let seconds = {
             let waiting = crate::web::waiting();
             // Keep the last picture while the host pairs phones or pauses both views.
-            if waiting && self.parked && !resized {
+            if waiting && self.parked && self.shown && !resized {
                 window.request_redraw();
                 return;
             }
             self.parked = waiting;
-            if waiting { 0.0 } else { seconds }
+            // Frames keep the browser from handing over the shaders they wait for: few, till then.
+            if !self.shown && gpu.is_warming_up() && now < self.next {
+                window.request_redraw();
+                return;
+            }
+            self.next = now + std::time::Duration::from_millis(300);
+            if waiting || !self.shown {
+                0.0
+            } else {
+                seconds
+            }
         };
         game.play(gpu, seconds);
         if let Err(error) = game.draw(gpu) {
@@ -108,7 +128,15 @@ impl App {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::publish(&game.state(gpu.renderer()));
+        {
+            // The loading note stays, and the siege waits, until everything can be drawn.
+            if !self.shown && !gpu.is_warming_up() {
+                self.shown = true;
+                gpu.add_reflections();
+                crate::web::ready();
+            }
+            crate::web::publish(&game.state(gpu.renderer()));
+        }
         window.request_redraw();
     }
 
@@ -226,8 +254,6 @@ impl ApplicationHandler<GpuReady> for App {
                 }
                 gpu.warm_up();
                 self.playing = Some((gpu, game));
-                #[cfg(target_arch = "wasm32")]
-                crate::web::ready();
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
