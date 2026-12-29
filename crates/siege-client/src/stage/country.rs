@@ -66,6 +66,8 @@ pub struct Country {
     water: MaterialId,
     ground: Ground,
     laid: Laid,
+    /// The ground is one texture and bare of grass, for who draws slowly.
+    is_plain: bool,
     /// Where the eye was when levels were last chosen.
     eye: Option<Vec3>,
 }
@@ -106,6 +108,7 @@ impl Country {
             water,
             ground: Ground::new(scenario),
             laid: Laid::default(),
+            is_plain: false,
             eye: None,
         };
         this.lay(world, kit, scenario);
@@ -136,15 +139,23 @@ impl Country {
         self.lay(world, kit, scenario);
     }
 
+    /// From now on, draws a country that takes a fraction of the work.
+    #[cfg(target_arch = "wasm32")]
+    pub fn simplify(&mut self, world: &mut World, kit: &Kit, scenario: &Scenario) {
+        self.is_plain = true;
+        self.begin(world, kit, scenario);
+    }
+
     /// Draws what grows as finely as is seen from `eye`.
     pub fn show(&mut self, world: &mut World, eye: Vec3) {
         if self.eye.is_some_and(|last| last.distance(eye) < STEP) {
             return;
         }
         self.eye = Some(eye);
+        let coarser = if self.is_plain { 3.0 } else { 1.0 };
         for one in &mut self.laid.planted {
             let growth = &self.kinds[one.kind];
-            let away = one.at.distance(eye) / one.size;
+            let away = one.at.distance(eye) / one.size * coarser;
             let level = growth.ends.iter().filter(|&&end| away > end).count();
             if level == one.level {
                 continue;
@@ -173,7 +184,7 @@ impl Country {
 
     fn lay(&mut self, world: &mut World, kit: &Kit, scenario: &Scenario) {
         let grown = kit.land().get(KINDS[0]).is_some();
-        self.lay_ground(world, kit, grown);
+        self.lay_ground(world, kit, grown && !self.is_plain);
         if scenario.structure.moat.is_some() {
             let mesh = world.add_mesh(&surface(&self.ground));
             self.laid.meshes.push(mesh);
@@ -182,14 +193,16 @@ impl Country {
                 ..instance(mesh, self.water, Mat4::IDENTITY)
             }));
         }
-        if grown {
+        if grown && !self.is_plain {
             self.sow(world);
+        }
+        if grown {
             self.plant(world, scenario);
             self.pitch(world, kit, scenario);
         }
     }
 
-    /// The field, finely, and the land beyond it to the horizon.
+    /// The field, finely, and the land beyond it to the horizon, in layers or in one texture.
     fn lay_ground(&mut self, world: &mut World, kit: &Kit, grown: bool) {
         let ground = &self.ground;
         for (reach, texels, mesh) in [
@@ -270,7 +283,9 @@ impl Country {
     fn plant(&mut self, world: &World, scenario: &Scenario) {
         let mut dice = Dice::new(scenario.seed.unwrap_or(0) ^ 0x77);
         // On WebGL 2 every tree is an upload and a draw: fewer of them.
-        let (spacing, wide) = if world.is_mirrored() {
+        let (spacing, wide) = if self.is_plain {
+            (17.0, 40.0)
+        } else if world.is_mirrored() {
             (12.5, 27.0)
         } else {
             (8.5, 15.0)

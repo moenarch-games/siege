@@ -231,6 +231,12 @@ impl Stage {
         self.country.begin(world, &self.kit, siege.scenario());
     }
 
+    /// Lays a plainer country, for who draws slowly.
+    #[cfg(target_arch = "wasm32")]
+    pub fn simplify(&mut self, world: &mut World, siege: &Siege) {
+        self.country.simplify(world, &self.kit, siege.scenario());
+    }
+
     /// Takes the siege off the stage.
     fn clear(&mut self, world: &mut World) {
         for (_, shown) in self.pieces.drain() {

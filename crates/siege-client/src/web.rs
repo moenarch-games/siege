@@ -129,3 +129,20 @@ pub fn waiting() -> bool {
         .and_then(|value| value.as_bool())
         .unwrap_or(false)
 }
+
+const SLOW: &str = "siege.slow";
+
+fn session() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok()?
+}
+
+/// Whether the page was found to draw slowly before, since its tab was opened.
+pub fn is_slow() -> bool {
+    session().is_some_and(|session| matches!(session.get_item(SLOW), Ok(Some(_))))
+}
+
+pub fn remember_slow() {
+    if let Some(session) = session() {
+        let _ = session.set_item(SLOW, "yes");
+    }
+}

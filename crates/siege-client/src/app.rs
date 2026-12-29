@@ -47,9 +47,36 @@ pub struct App {
     /// Everything has been drawn once: the page has taken its note away.
     #[cfg(target_arch = "wasm32")]
     shown: bool,
+    /// How long the last frames took, until the country has been made plainer for it.
+    #[cfg(target_arch = "wasm32")]
+    pace: Option<Pace>,
     /// When the next frame is due until then.
     #[cfg(target_arch = "wasm32")]
     next: Instant,
+}
+
+/// Finds out whether frames keep taking long, as without a graphics card.
+#[cfg(target_arch = "wasm32")]
+#[derive(Default)]
+struct Pace {
+    /// The first frames make shaders and say nothing.
+    seen: usize,
+    last: [f32; 6],
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Pace {
+    /// Whether a frame that took `seconds` is one of too many slow ones. One long pause is none.
+    fn is_slow(&mut self, seconds: f32) -> bool {
+        /// A frame may take so long (seconds).
+        const LONG: f32 = 0.12;
+        self.last[self.seen % self.last.len()] = seconds;
+        self.seen += 1;
+        let slow = self.last.iter().filter(|&&took| took > LONG).count();
+        #[allow(clippy::cast_precision_loss)]
+        let mean = self.last.iter().sum::<f32>() / self.last.len() as f32;
+        self.seen > self.last.len() + 2 && slow > 1 && mean > LONG
+    }
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -80,6 +107,8 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             shown: false,
             #[cfg(target_arch = "wasm32")]
+            pace: Some(Pace::default()),
+            #[cfg(target_arch = "wasm32")]
             next: Instant::now(),
         }
     }
@@ -96,10 +125,11 @@ impl App {
         #[allow(clippy::cast_possible_truncation)]
         game.set_density(window.scale_factor() as f32);
         let now = Instant::now();
-        let seconds = self
+        let took = self
             .last
             .replace(now)
-            .map_or(0.0, |last| (now - last).as_secs_f32().min(game.longest()));
+            .map_or(0.0, |last| (now - last).as_secs_f32());
+        let seconds = took.min(game.longest());
         #[cfg(target_arch = "wasm32")]
         let seconds = {
             let waiting = crate::web::waiting();
@@ -115,6 +145,15 @@ impl App {
                 return;
             }
             self.next = now + std::time::Duration::from_millis(300);
+            if self.shown
+                && gpu.renderer() == "webgl2"
+                && self.pace.as_mut().is_some_and(|pace| pace.is_slow(took))
+            {
+                crate::log("a frame takes long here: a plainer country");
+                self.pace = None;
+                crate::web::remember_slow();
+                game.simplify(&mut gpu.world);
+            }
             if waiting || !self.shown { 0.0 } else { seconds }
         };
         game.play(gpu, seconds);
@@ -247,6 +286,11 @@ impl ApplicationHandler<GpuReady> for App {
                 #[cfg(target_arch = "wasm32")]
                 if let Some(most) = crate::web::query("catchup").and_then(|n| n.parse().ok()) {
                     game.most_ticks = most;
+                }
+                #[cfg(target_arch = "wasm32")]
+                if gpu.renderer() == "webgl2" && crate::web::is_slow() {
+                    self.pace = None;
+                    game.simplify(&mut gpu.world);
                 }
                 gpu.warm_up();
                 self.playing = Some((gpu, game));

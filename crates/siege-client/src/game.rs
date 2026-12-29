@@ -486,6 +486,12 @@ impl Game {
         }
     }
 
+    /// Lays a plainer country, for who draws slowly.
+    #[cfg(target_arch = "wasm32")]
+    pub fn simplify(&mut self, world: &mut render_engine::world::World) {
+        self.stage.simplify(world, &self.siege);
+    }
+
     /// Puts a siege that has just been set up on the stage.
     fn begin(&mut self, world: &mut render_engine::world::World) {
         self.commands.clear();
