@@ -375,6 +375,8 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         (true, _) => {
             let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
             let though = match easier {
+                // Who opens a castle first is who learns.
+                Some(WayIn::Wall) => ", if no stone opens the wall first".to_owned(),
                 Some(easiest) => format!(", though {} looks easier", what(easiest)),
                 None => String::new(),
             };

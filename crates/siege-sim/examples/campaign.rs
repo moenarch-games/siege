@@ -158,7 +158,12 @@ fn besiege(
     let mut siege = Siege::new(scenario);
     let mut lay = |siege: &Siege, mark| shot_at(siege, practice, Heeds::ALL, mark);
     // Whatever the plan, nobody leaves with an engine unused.
-    'siege: for plan in [plan, Plan::Ram, Plan::Tower] {
+    let then = if plan == Plan::Ram {
+        Plan::Stones(1)
+    } else {
+        Plan::Ram
+    };
+    'siege: for plan in [plan, then, Plan::Tower] {
         // But nobody rams what the scout says no ram breaks.
         let iron = siege.scout().gate.is_some_and(|gate| gate.outlasts_a_day());
         if !last && iron && matches!(plan, Plan::Ram) {
@@ -182,6 +187,7 @@ fn besiege(
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn thrown(
     (castle, scout, way): (usize, &Scout, WayIn),
+    ram_alone: bool,
     company: Company,
     dice: &mut Dice,
 ) -> Report {
@@ -201,7 +207,7 @@ fn thrown(
     let of = |some: u16| (f32::from(some) * share).round() as u16;
     // The stones that go with a ram open a low wall before it opens the gate, and now and then another.
     let low = scout.takes(WayIn::Wall).is_some_and(|takes| takes < 1.0);
-    let by_stones = way == WayIn::Gate && dice.unit() < if low { 0.85 } else { 0.25 };
+    let by_stones = way == WayIn::Gate && !ram_alone && dice.unit() < if low { 0.85 } else { 0.25 };
     let through = if by_stones { WayIn::Wall } else { way };
     let band = [6, 8, 16][through as usize].min(company.fit);
     Report {
@@ -302,7 +308,15 @@ fn march(
             _ => easiest,
         };
         let reads = matches!(plan, None | Some(Plan::Read));
-        let plan = plan.filter(|_| !reads).unwrap_or(way.plan());
+        // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
+        // is in first has learned it.
+        let low = halt
+            .scout
+            .takes(WayIn::Wall)
+            .is_some_and(|takes| takes < 1.0);
+        let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
+        let way_plan = if spares { Plan::Ram } else { way.plan() };
+        let plan = plan.filter(|_| !reads).unwrap_or(way_plan);
         let name = said_of(way);
         line += &format!("; {name} {:.2}", halt.scout.takes(way).unwrap_or(9.0));
         let scenario = campaign.scenario(castle).expect("it is ahead");
@@ -323,7 +337,8 @@ fn march(
                 (Report::of(castle, &siege), siege.outcome(), 0)
             }
             None => {
-                let report = thrown((castle, &halt.scout, way), company, &mut dice);
+                let ram_alone = plan == Plan::Ram;
+                let report = thrown((castle, &halt.scout, way), ram_alone, company, &mut dice);
                 (report, Outcome::Playing, 60)
             }
         };
