@@ -1,7 +1,0 @@
-{
-  "release": "siege-field",
-  "tar": "https://github.com/moritzbrantner/asset-tooling/releases/download/siege-field/siege-field.kit.tar",
-  "sha256": "2694aded9615b6cba5cfb68712edc4e62e30b2e483c086182453a7897ad4e72f",
-  "manifestSha256": "9c594e34164e0ec6c17d1314baa136f022eb2cefaafcdab0758de6f4b5e6d2f7",
-  "assetTooling": "124d67400fe26e17ba17485adb0c0a92ce7003c8"
-}

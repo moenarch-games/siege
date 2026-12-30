@@ -1,5 +1,5 @@
 //! People and what they have: figures of rigid limbs that turn about their joints, and the pieces
-//! around them, by the names of asset-tooling's `siege-garrison` kit. Until that kit is there, all
+//! around them, by the names of the `siege-garrison` kit. Until that kit is there, all
 //! of it is built here in code, simply, with a still pose for everything a person does.
 
 use super::{Layer, standin::Palette};
@@ -184,7 +184,7 @@ pub const PIECES: [&str; 18] = [
     "prop",
 ];
 
-/// What belongs to a siege tower: the pieces of asset-tooling's `siege-tower` kit, and what stands
+/// What belongs to a siege tower: the pieces of the `siege-tower` kit, and what stands
 /// for a figure of it until there is that kit. A storey, what hangs before it and what is left of
 /// it are 1 high and stretched to the tower's.
 pub const TOWER_PIECES: [&str; 18] = [

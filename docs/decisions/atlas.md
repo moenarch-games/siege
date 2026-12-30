@@ -55,6 +55,11 @@ What works today is described in the [README](../../README.md).
   owner has played a few marches. This answered "Normal and Hard are now harder for anyone who does not plan. I would
   leave them until you have played a few marches." It is agreement to wait, not a decision on the numbers: Q39.i23,
   Q55.i27 and Q60.i28 stay open.
+- **D15.i34** (owner, 2026-12-30): The models live in this repository, with the recipes that build them. The owner had
+  said of Household: "I think we shouldn't commit models to asset-tooling anymore, because it will bloat the repo. We
+  should let the models be in household or create special kits and push them to moenarch-games, if we are dealing with
+  shared assets." Asked whether the existing kits that only one game uses should move into that game, the owner
+  answered "Yes". asset-tooling stays the tool.
 
 ## Questions
 
@@ -85,7 +90,8 @@ What works today is described in the [README](../../README.md).
   stonework belongs in is the owner's to say. Recommended next: ground that keeps the ruts and craters of a siege.
 - **Q9** Where do the models live? Interpretation of D5, open to correction: asset-tooling builds the
   `siege-castle` kit with Blender (asset-tooling#1357) and Siege pins a release of it, takes the sizes and
-  weights of the pieces from it, and draws stand-ins built in code when it is missing. Recommended.
+  weights of the pieces from it, and draws stand-ins built in code when it is missing. Answered by D15.i34: the
+  castle, which Medieval uses too, is shared and stays a release; the other three kits live here.
 - **Q10** What does a castle consist of? Interim: a ward of four to six corners behind a curtain wall,
   round or square corner towers, a gatehouse with two flanking towers, battlements, and a keep or a hall
   with a stair turret that carries the banner, on flat ground or a mound of up to 3 m. Recommended to

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the page into web/dist: the client for wasm32, bound by the wasm-bindgen CLI that matches
 # Cargo.lock (installed into a cache if the global one is another version), the WebGL 2 fallback
-# (scripts/fetch-webgl.sh), the HUD's font and the pinned kits (scripts/fetch-kits.sh).
+# (scripts/fetch-webgl.sh), the HUD's font and the kits (scripts/fetch-kits.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

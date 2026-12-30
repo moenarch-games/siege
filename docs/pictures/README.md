@@ -24,7 +24,7 @@ With people, from `siege-garrison`; the gunner plays (`--plan`):
 | ![Before](tower-engine-before.jpg) Seed 101, Hard, `--plan both`: tick 896 | ![After](tower-engine-hit.jpg) The same place at tick 918 |
 | ![Menders](mending-a-breach.jpg) Seed 101, Normal, `--plan both`: tick 4640 | ![The crew](crew-behind-mantlets.jpg) The same siege at tick 1500 |
 
-The siege tower, Hard, `--plan all --engine 2 --view engine`, drawn with asset-tooling's kit `siege-tower`:
+The siege tower, Hard, `--plan all --engine 2 --view engine`, drawn with the kit `siege-tower`:
 
 | | |
 | --- | --- |

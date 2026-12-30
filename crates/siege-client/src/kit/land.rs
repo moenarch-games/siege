@@ -1,9 +1,9 @@
-//! The pinned kit of the field (asset-tooling's release `siege-field`): the ground's layers, trees,
+//! The kit of the field (`assets/kits/siege-field`): the ground's layers, trees,
 //! undergrowth, rocks, what grows at the water, and the things of a siege that lie about. Read with
 //! render-engine's own kit reader. Without it the ground is plain and nothing grows.
 
 use super::Layer;
-use super::art::{Files, buffers_of, file, pinned, unpack};
+use super::art::{Files, buffers_of, file, unpack};
 use super::figures::movements;
 use super::folk::Clip;
 use render_engine::glam::{Mat4, Quat, Vec2, Vec3};
@@ -19,7 +19,6 @@ use render_engine_kits::texture::Encoding;
 use render_engine_kits::{Kit, Loader, Model};
 use std::collections::HashMap;
 
-const PIN: &str = include_str!("../../../../assets/siege-field.pin.json");
 const KEYS: &str = "siege-field.";
 const MOTIONS: &str = "siege-field.motion.people";
 
@@ -62,18 +61,8 @@ impl Land {
     ///
     /// # Errors
     ///
-    /// If it is not the pinned one, or not what a kit is.
-    pub fn read(tar: &[u8]) -> Result<Self, String> {
-        pinned(tar, PIN)?;
-        Self::unpinned(tar)
-    }
-
-    /// Reads a kit that is no release yet.
-    ///
-    /// # Errors
-    ///
     /// If it is not what a kit is.
-    pub fn unpinned(tar: &[u8]) -> Result<Self, String> {
+    pub fn read(tar: &[u8]) -> Result<Self, String> {
         let files = unpack(tar)?.into_iter();
         let files = files.map(|(path, bytes)| (path, bytes.to_vec())).collect();
         Kit::open(files)
