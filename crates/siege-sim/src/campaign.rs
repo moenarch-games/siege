@@ -36,7 +36,7 @@ const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
 /// The first castle is the best of so many for what it is there for, and two between which there is a choice
 /// are the best pair of so many of each kind.
-const FIRST_OF: usize = 3;
+const FIRST_OF: usize = 9;
 const PAIRS: usize = 6;
 /// The people and stones that a march mostly has between its castles.
 const USUAL: (u16, u16) = (20, 10);
@@ -636,23 +636,25 @@ impl Campaign {
             self.ahead = vec![self.seat.clone()];
             return;
         }
-        let stream = |index: u64| 1000 * (leg as u64 + 1) + index;
+        let stream = move |index: u64| 1000 * (leg as u64 + 1) + index;
         let plain = |castle| on_the_way(castle, self.difficulty, None);
         let siege = |castle| Siege::new(plain(castle));
         let mut halts = Vec::new();
         // Which of them suits the crew the seat asks for.
         let mut suited = None;
         if let Some(way) = self.asked {
-            let weak = |way| move |castle: &u32| is_weak(*castle, self.difficulty, way);
-            let drawn = |from: u64| (from..from + 90).map(|index| drawn(self.seed, stream(index)));
+            let (seed, difficulty) = (self.seed, self.difficulty);
+            let drawn = |from: u64| (from..from + 90).map(move |index| drawn(seed, stream(index)));
             let scouted = |suits: bool| {
-                let there = move |castle| on_the_way(castle, self.difficulty, Some((way, suits)));
-                move |castle| (Siege::new(there(castle)), castle)
+                move |castle| {
+                    let there = on_the_way(castle, difficulty, Some((way, suits)));
+                    (Siege::new(there), castle)
+                }
             };
             // Stones open every low wall and the ram every gate that is not bound with iron. So what suits a
             // trebuchet's crew is a low wall; and what suits a ram's a plain gate, best beside a low wall, which
             // looks easier.
-            let suits = weak(WayIn::Wall);
+            let suits = |castle: &u32| is_weak(*castle, difficulty, WayIn::Wall);
             let other = drawn(200).filter(|castle| way == WayIn::Gate || !suits(castle));
             let other = other.map(scouted(false));
             if leg == 0 {
@@ -773,7 +775,8 @@ impl Campaign {
             early: !costs.late,
             broken: way == WayIn::Wall,
             through: Some(way),
-            learned: band - fell.min(band),
+            // Others from the camp take the places of those who fall, and learn it, too.
+            learned: band.min(fit - fell),
             fell_of,
         };
         let at_the_seat = |report, gives| {

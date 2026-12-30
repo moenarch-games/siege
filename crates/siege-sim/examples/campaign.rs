@@ -142,14 +142,15 @@ fn besiege(
         return (Report::of(castle, &siege), siege.outcome(), 0);
     }
     let key = format!(
-        "{:?} {:?} {} {} {:?} {:?} {:?} {plan:?}",
+        "{:?} {:?} {} {} {:?} {:?} {:?} {} {plan:?}",
         scenario.seed,
         scenario.difficulty,
         scenario.company,
         scenario.stones,
         scenario.garrison,
         scenario.skills,
-        scenario.crews
+        scenario.crews,
+        scenario.gate_toughness
     );
     if let Some(&(report, outcome, ticks)) = known.lock().expect("no panic").get(&key) {
         return (Report { castle, ..report }, outcome, ticks);
@@ -158,6 +159,11 @@ fn besiege(
     let mut lay = |siege: &Siege, mark| shot_at(siege, practice, Heeds::ALL, mark);
     // Whatever the plan, nobody leaves with an engine unused.
     'siege: for plan in [plan, Plan::Ram, Plan::Tower] {
+        // But nobody rams what the scout says no ram breaks.
+        let iron = siege.scout().gate.is_some_and(|gate| gate.outlasts_a_day());
+        if !last && iron && matches!(plan, Plan::Ram) {
+            continue;
+        }
         let mut captain = Captain::new(plan, Crew::GOOD, Heeds::ALL);
         while let Some(commands) = captain.commands(&siege, &mut lay) {
             siege.tick(&commands);
