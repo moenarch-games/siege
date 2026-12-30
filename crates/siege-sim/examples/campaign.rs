@@ -29,6 +29,8 @@ enum Pick {
     Cheapest,
     /// Whatever looks hardest.
     Hardest,
+    /// Wherever the map says there is work for the crew the seat asks for, whatever else it says.
+    Works,
     /// Whatever looks easiest, but there never by the way that does.
     Askew,
     /// Without looking.
@@ -41,11 +43,12 @@ enum Pick {
 /// How it chooses a castle, and the plan it follows there: none is the way the map names for the sake of
 /// the seat, and `Read` the way that looks easiest.
 type Player = (&'static str, Pick, Option<Plan>);
-const PLAYERS: [Player; 13] = [
+const PLAYERS: [Player; 14] = [
     ("easy", Pick::Cheapest, Some(Plan::Read)),
     ("hard", Pick::Hardest, Some(Plan::Read)),
     ("askew", Pick::Askew, None),
     ("right", Pick::Trains(0), None),
+    ("works", Pick::Works, None),
     ("wrong1", Pick::Trains(1), None),
     ("wrong2", Pick::Trains(2), None),
     ("plans", Pick::Plans, None),
@@ -90,6 +93,7 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
         Pick::Weighs => by(&|halt| worth(halt, company)),
         Pick::Cheapest | Pick::Askew => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
+        Pick::Works => by(&|halt| f32::from(u8::from(halt.suits != Some(true)))),
         Pick::First => 0,
         Pick::Trains(off) => {
             let way = trains(campaign, off);
@@ -243,6 +247,40 @@ impl Dice {
     }
 }
 
+/// The way a player goes in there, and the plan the gunner follows for it.
+fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> (WayIn, Plan) {
+    let last = campaign.is_at_the_seat();
+    let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
+    let way = match plan {
+        _ if last => easiest,
+        None if let Pick::Trains(off) = how => {
+            let way = trains(campaign, off);
+            if halt.scout.chance(way) > 0.5 {
+                way
+            } else {
+                easiest
+            }
+        }
+        None if how == Pick::Works && halt.suits == Some(true) => trains(campaign, 0),
+        None if how == Pick::Askew => {
+            let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
+            let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
+            let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
+            next.unwrap_or(easiest)
+        }
+        None => halt.then.map_or(easiest, |then| then.way),
+        _ => easiest,
+    };
+    // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
+    // is in first has learned it.
+    let low = halt.scout.takes(WayIn::Wall);
+    let low = low.is_some_and(|takes| takes < 1.0);
+    let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
+    let way_plan = if spares { Plan::Ram } else { way.plan() };
+    let reads = matches!(plan, None | Some(Plan::Read));
+    (way, plan.filter(|_| !reads).unwrap_or(way_plan))
+}
+
 struct March {
     won: bool,
     taken: usize,
@@ -286,37 +324,9 @@ fn march(
         let halts = campaign.ahead().iter().map(leg_of).collect::<Vec<_>>();
         let halts = halts.join(";");
         let brought = campaign.company();
-        let halt = &campaign.ahead()[castle];
-        let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
-        let way = match plan {
-            _ if last => easiest,
-            None if let Pick::Trains(off) = how => {
-                let way = trains(&campaign, off);
-                if halt.scout.chance(way) > 0.5 {
-                    way
-                } else {
-                    easiest
-                }
-            }
-            None if how == Pick::Askew => {
-                let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
-                let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
-                let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
-                next.unwrap_or(easiest)
-            }
-            None => halt.then.map_or(easiest, |then| then.way),
-            _ => easiest,
-        };
         let reads = matches!(plan, None | Some(Plan::Read));
-        // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
-        // is in first has learned it.
-        let low = halt
-            .scout
-            .takes(WayIn::Wall)
-            .is_some_and(|takes| takes < 1.0);
-        let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
-        let way_plan = if spares { Plan::Ram } else { way.plan() };
-        let plan = plan.filter(|_| !reads).unwrap_or(way_plan);
+        let halt = &campaign.ahead()[castle];
+        let (way, plan) = approach(&campaign, halt, how, plan);
         let name = said_of(way);
         line += &format!("; {name} {:.2}", halt.scout.takes(way).unwrap_or(9.0));
         let scenario = campaign.scenario(castle).expect("it is ahead");
@@ -389,6 +399,72 @@ fn march(
         said,
         lost: past.map(|a| a.report.fell - a.found).sum(),
     }
+}
+
+/// Plays a march in every order of castles: `W` for the one with work for the crew the seat asks for, taken by its
+/// way, and `o` for the other, taken by the way that looks easiest. A `TREE` line for each tells the company before
+/// every castle and what became of it: so what a choice is worth is read off marches that differ in it alone.
+fn tree(campaign: &Campaign, path: &str, told: &str, practice: &Practice, known: &Known) {
+    if campaign.stage() != Stage::Marching {
+        let asked = campaign.asked().map_or("none", said_of);
+        let won = u8::from(campaign.stage() == Stage::Won);
+        let (seed, difficulty) = (campaign.seed(), campaign.difficulty().name());
+        println!("TREE;{difficulty};{seed};{asked};{path};{won}{told}");
+        return;
+    }
+    let last = campaign.is_at_the_seat();
+    for (index, halt) in campaign.ahead().iter().enumerate() {
+        let (how, plan) = match halt.suits {
+            Some(true) => (Pick::Trains(0), None),
+            _ => (Pick::Cheapest, Some(Plan::Read)),
+        };
+        let (way, plan) = approach(campaign, halt, how, plan);
+        let company = campaign.company();
+        let passes = !last && takes(halt) > HARD && company.hurt[0] >= 4;
+        let scenario = campaign.scenario(index).expect("it is ahead");
+        let (report, ..) = besiege((index, scenario), plan, (last, passes), practice, known);
+        let ways = WayIn::ALL.map(|way| format!("{:.2}", halt.scout.takes(way).unwrap_or(9.0)));
+        let asked = campaign.asked().unwrap_or(WayIn::Wall) as usize;
+        let told = format!(
+            "{told};{} {} {} {} {} {} {} {} {} {}",
+            company.fit,
+            company.hurt[0] + company.hurt[1],
+            company.stones,
+            company.skills()[asked] as u8,
+            ways.join(" "),
+            said_of(way),
+            report.through.map_or("-", said_of),
+            report.fell,
+            report.stones,
+            format!("{:?}", halt.gives).replace(' ', ""),
+        );
+        let step = match halt.suits {
+            Some(true) => "W",
+            Some(false) if !campaign.past().is_empty() => "o",
+            _ => "",
+        };
+        let mut next = campaign.clone();
+        next.choose(index).expect("it is ahead");
+        next.conclude(report).expect("it was besieged");
+        tree(&next, &format!("{path}{step}"), &told, practice, known);
+    }
+}
+
+/// [`tree`] for the marches from `from` to `to`.
+fn trees(from: u32, to: u32, difficulty: Difficulty) {
+    let (practice, known) = (Practice::new(), Known::default());
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads() {
+            scope.spawn(|| {
+                while let Ok(done) = u32::try_from(next.fetch_add(1, Ordering::Relaxed))
+                    && from + done <= to
+                {
+                    tree(&begun(from + done, difficulty), "", "", &practice, &known);
+                }
+            });
+        }
+    });
 }
 
 /// The march of a seed, drawn once for all players.
@@ -645,12 +721,16 @@ fn main() {
     let seat = args.first().is_some_and(|arg| arg == "seat");
     let dice = args.first().is_some_and(|arg| arg == "dice");
     let asks_only = args.first().is_some_and(|arg| arg == "asks");
-    let args = &args[usize::from(only_lists || tries || dice || asks_only)..];
+    let all_ways = args.first().is_some_and(|arg| arg == "tree");
+    let args = &args[usize::from(only_lists || tries || dice || asks_only || all_ways)..];
     let number = |i: usize| args[i].parse::<u32>().expect("a seed");
     let (from, to) = (number(0), number(1));
     let difficulty = Difficulty::named(&args[2]).expect("easy, normal or hard");
     if asks_only {
         return (from..=to).for_each(|seed| asks(seed, difficulty));
+    }
+    if all_ways {
+        return trees(from, to, difficulty);
     }
     if only_lists {
         return (from..=to).for_each(|seed| ahead(seed, difficulty));
