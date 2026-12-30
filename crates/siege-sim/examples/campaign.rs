@@ -234,6 +234,15 @@ struct March {
     lost: u16,
 }
 
+/// A castle ahead as `LEG` lines tell it: its seed, what each way takes, and what it gives.
+fn leg_of(halt: &Halt) -> String {
+    let ways = WayIn::ALL.map(|way| format!("{:.2}", halt.scout.takes(way).unwrap_or(9.0)));
+    let then = halt.then.map_or("-".to_owned(), |then| {
+        format!("{}:{:.2}", said_of(then.way), then.hopes)
+    });
+    format!("{} {} {:?} {then}", halt.seed, ways.join(" "), halt.gives)
+}
+
 fn march(
     (seed, difficulty): (u32, Difficulty),
     (name, how, plan): Player,
@@ -243,6 +252,7 @@ fn march(
     let mut dice = Dice(u64::from(seed) << 8 ^ name.len() as u64);
     let mut campaign = begun(seed, difficulty);
     let asked = campaign.asked().map_or("none", said_of);
+    let who = name;
     let mut line = format!("MARCH;{};{seed};{name}, {asked}", difficulty.name());
     let mut at_the_seat = None;
     let first = campaign.seat().scout.least().unwrap_or(9.0);
@@ -254,6 +264,9 @@ fn march(
             said[1] = campaign.seat().scout.least().unwrap_or(9.0);
         }
         let castle = pick(&campaign, how);
+        let halts = campaign.ahead().iter().map(leg_of).collect::<Vec<_>>();
+        let halts = halts.join(";");
+        let brought = campaign.company();
         let halt = &campaign.ahead()[castle];
         let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
         let way = match plan {
@@ -295,6 +308,21 @@ fn march(
                 (report, Outcome::Playing, 60)
             }
         };
+        println!(
+            "LEG;{};{seed};{who};{};{asked};{castle};{name};{};{};{};{};{};{}+{}+{}:{};{:?};{halts}",
+            difficulty.name(),
+            campaign.past().len(),
+            report.taken,
+            report.raised,
+            report.through.map_or("-", said_of),
+            report.fell,
+            report.stones,
+            brought.fit,
+            brought.hurt[0],
+            brought.hurt[1],
+            brought.stones,
+            brought.skills().map(|skill| skill as u8),
+        );
         campaign.choose(castle).expect("it is ahead");
         campaign.conclude(report).expect("it was besieged");
         let Company {
