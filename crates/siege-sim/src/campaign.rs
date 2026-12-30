@@ -234,6 +234,8 @@ pub struct Halt {
     /// Whether the crew the seat asks for has work here that it can do; none if it asks for none, and at the
     /// seat.
     pub suits: Option<bool>,
+    /// Its gate is bound with iron, and no ram breaks it.
+    pub ironbound: bool,
     /// What going on from here looks like if it is taken the way that serves the seat best, for what that
     /// usually costs; none at the seat.
     pub then: Option<Prospect>,
@@ -478,17 +480,17 @@ fn best(castles: impl Iterator<Item = (Siege, u32)>, of: impl Fn(&Scout) -> f32)
         .expect("some are drawn")
 }
 
-/// The castle of `seed` on the way to a seat that asks for a crew and whether it suits that crew, or for none.
-/// One that does not suit the ram's has an ironbound gate: a plain one is fair to anybody's ram.
-fn on_the_way(seed: u32, difficulty: Difficulty, asked: Option<(WayIn, bool)>) -> Scenario {
+/// The castle of `seed` on the way to a seat that asks for a crew, or for none, with a gate that is bound with
+/// iron or not.
+fn on_the_way(seed: u32, difficulty: Difficulty, asks: bool, ironbound: bool) -> Scenario {
     let mut scenario = Scenario::castle(seed, difficulty);
-    if let Some((way, suits)) = asked {
+    if asks {
         let (archers, guards) = CALLED;
         scenario.garrison.archers -= archers;
         scenario.garrison.guards -= guards;
-        if way == WayIn::Gate && !suits {
-            scenario.gate_toughness = IRON;
-        }
+    }
+    if ironbound {
+        scenario.gate_toughness = IRON;
     }
     scenario
 }
@@ -603,6 +605,7 @@ impl Campaign {
                 scout: *siege.scout(),
                 gives: None,
                 suits: None,
+                ironbound: more.ironbound,
                 then: None,
             },
             more,
@@ -640,17 +643,28 @@ impl Campaign {
             return;
         }
         let stream = move |index: u64| 1000 * (leg as u64 + 1) + index;
-        let plain = |castle| on_the_way(castle, self.difficulty, None);
+        let plain = |castle| on_the_way(castle, self.difficulty, false, false);
         let siege = |castle| Siege::new(plain(castle));
         let mut halts = Vec::new();
         // Which of them suits the crew the seat asks for.
         let mut suited = None;
+        // On every other march it is the harder of the two that does.
+        let harder = unit(u64::from(self.seed) ^ 0x7a4d_0000, 0) < 0.5;
+        // No ram gets into a castle that does not suit its crew. Where the seat asks for the trebuchet's, the
+        // ram's has mostly learned at the first castle and finds every plain gate easy: there an ironbound one
+        // makes the harder castle of the two.
+        let ironbound = |suits: bool| match self.asked {
+            Some(WayIn::Gate) => !suits,
+            Some(_) => leg > 0 && suits == harder,
+            None => false,
+        };
         if let Some(way) = self.asked {
             let (seed, difficulty) = (self.seed, self.difficulty);
             let drawn = |from: u64| (from..from + 90).map(move |index| drawn(seed, stream(index)));
             let scouted = |suits: bool| {
+                let iron = ironbound(suits);
                 move |castle| {
-                    let there = on_the_way(castle, difficulty, Some((way, suits)));
+                    let there = on_the_way(castle, difficulty, true, iron);
                     (Siege::new(there), castle)
                 }
             };
@@ -680,8 +694,6 @@ impl Campaign {
                 let mut others: Vec<_> = other.take(PAIRS).collect();
                 let suiting = drawn(100).filter(suits).map(scouted(true));
                 let mut suiting: Vec<_> = suiting.take(PAIRS).collect();
-                // On every other march it is the harder of the two that suits.
-                let harder = unit(u64::from(self.seed) ^ 0x7a4d_0000, 0) < 0.5;
                 let pairs = (0..suiting.len()).flat_map(|a| (0..others.len()).map(move |b| (a, b)));
                 let worth = |&(a, b): &(usize, usize)| {
                     let pair = (suiting[a].0.scout(), others[b].0.scout());
@@ -714,7 +726,7 @@ impl Campaign {
         }
         // What teaches less for the seat gives more, or what looks harder where it asks for no crew, and
         // never the same as the other.
-        let harder = match (&halts[..], suited) {
+        let gives_more = match (&halts[..], suited) {
             ([_, _], Some(suited)) => 1 - suited,
             ([a, b], None) => usize::from(hardness(b.1.scout()) > hardness(a.1.scout())),
             _ => usize::MAX,
@@ -730,7 +742,7 @@ impl Campaign {
             .iter()
             .enumerate()
             .map(|(index, (castle, siege))| {
-                let much = usize::from(index == harder);
+                let much = usize::from(index == gives_more);
                 let gives = match kinds[index] {
                     0 => Gives::People(PEOPLE[much]),
                     1 => Gives::Stones(STONES[much]),
@@ -743,6 +755,7 @@ impl Campaign {
                     scout,
                     gives: Some(gives),
                     suits: self.asked.map(|_| suited == Some(index)),
+                    ironbound: ironbound(suited == Some(index)),
                     then: Some(self.prospect(&scout, gives)),
                 }
             })
@@ -912,8 +925,8 @@ impl Campaign {
         let mut scenario = if is_seat {
             self.scenario_at_the_seat()
         } else {
-            let asked = self.asked.zip(halt.suits);
-            on_the_way(halt.seed, self.difficulty, asked)
+            let asks = self.asked.is_some();
+            on_the_way(halt.seed, self.difficulty, asks, halt.ironbound)
         };
         scenario.company = self.company.fit;
         scenario.stones = self.company.stones;
