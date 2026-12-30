@@ -374,7 +374,7 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
                 Some(easiest) => format!(", though {} looks easier", what(easiest)),
                 None => String::new(),
             };
-            let said = format!("Work for the {crew} crew the seat asks for{though}");
+            let said = format!("Work for the seat's {crew} crew{though}");
             (said, GOLD)
         }
         (false, Skill::Veteran) => {
@@ -382,7 +382,7 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
             (said, FADED)
         }
         (false, _) => {
-            let said = format!("No work for the {crew} crew the seat asks for");
+            let said = format!("No work for the seat's {crew} crew");
             (said, EMBER_LIT)
         }
     })
@@ -617,6 +617,37 @@ fn verdict(march: &March) -> (String, String) {
 mod tests {
     use super::*;
     use siege_sim::campaign::Campaign;
+
+    #[test]
+    fn a_card_says_what_makes_a_castle_the_right_one() {
+        let first = siege_sim::campaign::Report {
+            taken: true,
+            stones: 3,
+            early: true,
+            learned: 8,
+            ..Default::default()
+        };
+        let mut astray = 0;
+        for seed in 6107..6119 {
+            let mut campaign = Campaign::new(seed, Difficulty::Normal);
+            let through = campaign.ahead()[0].scout.easiest();
+            campaign.choose(0).unwrap();
+            campaign.conclude(siege_sim::campaign::Report { through, ..first });
+            let march = March {
+                campaign,
+                mapped: true,
+                raising: false,
+                note: None,
+            };
+            let said = march.campaign.ahead().iter().map(|halt| {
+                let (said, _) = reason(&march, halt).expect("the seat asks for a crew");
+                assert_eq!(said.starts_with("Work"), halt.suits == Some(true), "{said}");
+                said
+            });
+            astray += said.filter(|said| said.contains("looks easier")).count();
+        }
+        assert!(astray > 6, "{astray}");
+    }
 
     #[test]
     fn the_first_day_tells_what_the_seat_lacks() {

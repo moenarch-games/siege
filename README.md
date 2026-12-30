@@ -37,7 +37,7 @@ after: five castles, one company, and nothing is done over.
   castle, where there is no choice, has none either.
 - **Looks do not tell which is the right one.** On some marches the castle with work for that crew looks the easier of
   the two, on others the harder, and mostly another way into it looks easier than the one that trains the crew. The map
-  says so, too: *Work for the ram crew the seat asks for, though a wall looks easier*. Once that crew knows its engine,
+  says so, too: *Work for the seat's ram crew, though a wall looks easier*. Once that crew knows its engine,
   what the other castle gives may be worth more.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
