@@ -84,6 +84,9 @@ const CALLED: (u16, u16) = (2, 1);
 const FROM_BEHIND: u16 = 2;
 /// How much of its own a strong gate bears with lighter doors: as much as a weak one.
 const LIGHT: f32 = 0.42;
+/// How many archers more its lord has called away, by difficulty. With all of them a ram that no stone helps, with
+/// a green crew, took 7 of 14 such gates on Hard and lost most of its people there, and 12 of 15 with five fewer.
+const FEWER_BOWS: [u16; 3] = [0, 0, 5];
 /// What a gate bears that is bound with iron: more blows than a day holds.
 const IRON: f32 = 8.0;
 /// How much harder a blow has to be to crack a seat's masonry, whose blocks are cramped with iron, by the way in
@@ -503,7 +506,10 @@ fn on_the_way(seed: u32, difficulty: Difficulty, asks: bool, doors: Doors) -> Sc
     }
     match doors {
         Doors::Own => {}
-        Doors::Light => scenario.gate_toughness *= LIGHT,
+        Doors::Light => {
+            scenario.gate_toughness *= LIGHT;
+            scenario.garrison.archers -= FEWER_BOWS[difficulty as usize];
+        }
         Doors::Ironbound => scenario.gate_toughness = IRON,
     }
     scenario
