@@ -744,7 +744,7 @@ mod tests {
 
     /// Needs `scripts/fetch-kits.sh`, which CI runs first.
     #[test]
-    fn the_pinned_field_has_all_that_grows_and_lies_about() {
+    fn the_field_has_all_that_grows_and_lies_about() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/siege-field/kit.tar"
