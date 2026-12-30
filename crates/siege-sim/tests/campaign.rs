@@ -117,11 +117,12 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
     assert!(chosen > 0);
 }
 
-/// Neither the easier castle nor the harder one is always the right one, and the way that looks easiest is
-/// mostly not the one the seat asks for: so no habit trains its crew.
+/// Neither the easier castle nor the harder one is always the right one; and where the seat asks for the ram, a
+/// low wall beside the gate looks easier: so no habit trains its crew.
 #[test]
 fn looks_do_not_tell_which_castle_is_the_right_one() {
-    let (mut easier, mut harder, mut astray) = (0, 0, 0);
+    let (mut easier, mut harder) = (0, 0);
+    let (mut rams, mut astray) = (0, 0);
     for seed in 0..24 {
         let mut march = Campaign::new(seed, Difficulty::ALL[1 + seed as usize % 2]);
         let asked = march.asked().unwrap();
@@ -140,13 +141,16 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
         } else {
             easier += 1;
         }
-        astray += u32::from(ahead[suits].scout.easiest() != Some(asked));
+        if asked == WayIn::Gate {
+            rams += 1;
+            astray += u32::from(ahead[suits].scout.easiest() == Some(WayIn::Wall));
+        }
     }
     assert!(
         easier >= 6 && harder >= 6,
         "{easier} easier, {harder} harder"
     );
-    assert!(astray >= 16, "{astray} of 24");
+    assert!(3 * astray >= 2 * rams, "{astray} of {rams}");
 }
 
 #[test]

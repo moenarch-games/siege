@@ -37,8 +37,10 @@ after: five castles, one company, and nothing is done over.
   castle, where there is no choice, has none either.
 - **Looks do not tell which is the right one.** On half of the marches the castle with work for that crew is the harder
   of the two, on the others the easier, so neither taking what is easy nor taking what is hard leads there. The map says
-  in a line what each castle is to that crew: *Work for the seat's ram crew*, or none. Once the crew knows its engine, what
-  the other castle gives may be worth more.
+  in a line what each castle is to that crew. Once the crew knows its engine, what the other castle gives may be worth
+  more.
+- **Who is in first has learned it.** A castle with work for the ram's crew has a low wall beside its gate, which looks
+  easier. But stones that open the wall teach the trebuchet's crew: whoever wants to train the ram keeps them off it.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
   fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.

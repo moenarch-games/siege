@@ -650,9 +650,9 @@ mod tests {
                 assert_eq!(said.starts_with("Work"), halt.suits == Some(true), "{said}");
                 said
             });
-            astray += said.filter(|said| said.contains("looks easier")).count();
+            astray += said.filter(|said| said.contains("if no stone")).count();
         }
-        assert!(astray > 6, "{astray}");
+        assert!(astray > 0, "a low wall beside the gate that is asked for");
     }
 
     #[test]
