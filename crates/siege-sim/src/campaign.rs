@@ -37,7 +37,7 @@ const STONES: [u16; 2] = [3, 6];
 /// The first castle is the best of so many for what it is there for, and two between which there is a choice
 /// are the best pair of so many of each kind.
 const FIRST_OF: usize = 9;
-const PAIRS: usize = 6;
+const PAIRS: usize = 9;
 /// The people and stones that a march mostly has between its castles.
 const USUAL: (u16, u16) = (20, 10);
 /// What the seat has beside its own on Easy, where its lord has prepared for nothing.
