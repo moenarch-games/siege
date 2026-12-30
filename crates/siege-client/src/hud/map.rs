@@ -10,7 +10,7 @@ use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
 const WAYS: f32 = 72.0;
-const CARD: f32 = WAYS + 140.0;
+const CARD: f32 = WAYS + 150.0;
 const SEAT: f32 = WAYS + 88.0;
 const HEAD: f32 = 176.0;
 /// As wide as a card has to be for what the scout says.
@@ -164,6 +164,14 @@ impl Hud {
         };
         let line = at.y + (32.0 + WAYS + 18.0) * s;
         self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
+        let line = match reason(march, halt) {
+            Some((said, color)) => {
+                let line = line + 16.0 * s;
+                self.text(&said, Vec2::new(left, line), 13.0, color, Side::Left);
+                line
+            }
+            None => line + 6.0 * s,
+        };
         // What it comes to at the end of the road.
         let (first, (second, color)) = match &halt.then {
             Some(then) => {
@@ -190,9 +198,9 @@ impl Hud {
                 (asked(&halt.scout, false), chance(&halt.scout, have))
             }
         };
-        let line = Vec2::new(left, line + 19.0 * s);
+        let line = Vec2::new(left, line + 16.0 * s);
         self.text(&first, line, 13.0, FADED, Side::Left);
-        self.text(&second, line + Vec2::Y * 17.0 * s, 13.0, color, Side::Left);
+        self.text(&second, line + Vec2::Y * 16.0 * s, 13.0, color, Side::Left);
         let button = Vec2::new(size.x - 28.0 * s, 34.0 * s);
         let place = Vec2::new(left, at.y + size.y - button.y - 10.0 * s);
         let label = if march.campaign.ahead().len() > 1 {
@@ -331,6 +339,15 @@ fn through(way: WayIn) -> &'static str {
     }
 }
 
+/// What a way in leads through or over.
+fn what(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "a wall",
+        WayIn::Gate => "the gate",
+        WayIn::Over => "a tower's way",
+    }
+}
+
 /// The engine of a way in, as its crew is called by.
 fn engine(way: WayIn) -> &'static str {
     match way {
@@ -346,6 +363,35 @@ fn learns(scout: &Scout, way: WayIn) -> String {
         Skill::Veteran => String::new(),
         skill => format!("; {} crew {}", engine(way), skill.next().name()),
     }
+}
+
+/// What a castle on the way is to the crew the seat asks for: why it may be the right one now, or not.
+fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
+    let way = march.campaign.asked()?;
+    let skill = march.campaign.company().skills()[way as usize];
+    let crew = engine(way);
+    Some(match (halt.suits?, skill) {
+        (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) => {
+            let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
+            let though = match easier {
+                // Who opens a castle first is who learns.
+                Some(WayIn::Wall) => ", if no stone opens the wall first".to_owned(),
+                Some(easiest) => format!(", though {} looks easier", what(easiest)),
+                None => String::new(),
+            };
+            let said = format!("Work for the seat's {crew} crew{though}");
+            (said, GOLD)
+        }
+        (false, Skill::Veteran) => {
+            let said = format!("No work for the {crew} crew, which is ready for the seat");
+            (said, FADED)
+        }
+        (false, _) => {
+            let said = format!("No work for the seat's {crew} crew");
+            (said, EMBER_LIT)
+        }
+    })
 }
 
 /// The crews that have learned something, and what they can do for it.
@@ -577,6 +623,37 @@ fn verdict(march: &March) -> (String, String) {
 mod tests {
     use super::*;
     use siege_sim::campaign::Campaign;
+
+    #[test]
+    fn a_card_says_what_makes_a_castle_the_right_one() {
+        let first = siege_sim::campaign::Report {
+            taken: true,
+            stones: 3,
+            early: true,
+            learned: 8,
+            ..Default::default()
+        };
+        let mut astray = 0;
+        for seed in 6107..6119 {
+            let mut campaign = Campaign::new(seed, Difficulty::Normal);
+            let through = campaign.ahead()[0].scout.easiest();
+            campaign.choose(0).unwrap();
+            campaign.conclude(siege_sim::campaign::Report { through, ..first });
+            let march = March {
+                campaign,
+                mapped: true,
+                raising: false,
+                note: None,
+            };
+            let said = march.campaign.ahead().iter().map(|halt| {
+                let (said, _) = reason(&march, halt).expect("the seat asks for a crew");
+                assert_eq!(said.starts_with("Work"), halt.suits == Some(true), "{said}");
+                said
+            });
+            astray += said.filter(|said| said.contains("if no stone")).count();
+        }
+        assert!(astray > 0, "a low wall beside the gate that is asked for");
+    }
 
     #[test]
     fn the_first_day_tells_what_the_seat_lacks() {

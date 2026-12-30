@@ -192,6 +192,25 @@ try {
   await press("Campaign");
   await until("a castle of its own again", (s) => !s.march);
 
+  // On a march to a seat that asks for a crew the map says of each castle whether it has work for that crew.
+  const asks = new URL(url);
+  asks.searchParams.delete("seed");
+  asks.searchParams.set("campaign", "6107");
+  asks.searchParams.set("difficulty", "normal");
+  await navigate(asks.href);
+  await until("a march to a seat that asks for a crew", (s) => s.march?.map && s.buttons["March(0)"]);
+  await picture("march-normal");
+  await press("March(0)");
+  await until("its first castle", (s) => !s.march.map && s.ticks > 5);
+  await press("Raise");
+  await until("being asked back", (s) => s.buttons.Raise);
+  await page.waitForTimeout(500);
+  await press("Raise");
+  await until("the choice on it", (s) => s.march.map && s.march.ahead.length === 2);
+  await picture("choice-normal");
+  await press("Campaign");
+  await until("a castle of its own once more", (s) => !s.march);
+
   // Two real clients on the same display. Pairing is covered against the real service upstream.
   await navigate(new URL("./split.html?renderer=webgl2&seed=3&difficulty=easy", page.url()).href);
   const startBoth = page.getByRole("button", { name: "Start together" });

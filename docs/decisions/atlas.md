@@ -406,3 +406,48 @@ What works today is described in the [README](../../README.md).
   easiest castle won 84 of 128 on Hard, training the asked crew 88; always the hardest won 88 on Normal, training it 100. On
   Normal the castle that teaches the asked crew mostly looks the harder one of the two, on Hard the easier. Recommended as the
   next step, not tried: draw for every pair which of the two looks harder, so that neither habit leads to the right crew.
+- **Q65.i33** By which rules does no habit keep up with a plan (D11.i30, answers Q64.i28)? Interim: a habit won as often as
+  it trained the crew the seat asks for by accident, and that hung on which castle it went to: on Normal the castle that
+  suits the ram's crew mostly looked the harder of the two, on Hard the easier. Now it looks harder on half of the marches
+  and easier on the others, to whoever comes there without that crew. That alone was not enough (thrown for with dice, not
+  played: planning won 40 of 64 marches, the habits 19 to 34, because on every other march a habit is right). So where the
+  seat asks for the ram, the castle that suits its crew has a low wall beside the gate, which looks easier, and who comes in
+  by that has taught the trebuchet's crew. Played on marches 6165 to 6228, which nothing was tuned on, 64 for each
+  difficulty, under the old rules and the new: on Normal who trains that crew won 52 and then 50, who follows the map 36 and
+  54, the habits: the scout 29 and 25, always the easiest 32 and 24, always the hardest 39 and 21, another crew 27 and 19, 20
+  and 19. On Hard: 46 and 37, 37 and 46, and the habits 35 and 13, 37 and 14, 17 and 15, 19 and 10, 19 and 12. Recommended to
+  keep.
+- **Q66.i33** What makes a castle no work for the crew the seat asks for (D12.i30, Q59.i28)? Interim: high walls against the
+  trebuchet's, and against the ram's a gate bound with iron. Before, the ram opened nearly every plain gate on the way, so
+  the castle that gives six taught its crew as well. Where the seat asks for the trebuchet, the harder castle of the two has
+  such a gate on the later legs, because a ram's crew that has learned finds every plain one alike. Recommended to keep.
+- **Q67.i33** What makes a castle one for the ram's crew to learn on? Interim: doors as light as a weak gate's, and on Hard
+  five archers fewer. With all of them a ram that no stone helps, with a green crew, took 7 of 14 such gates on Hard, and
+  planners won 2 of 20 marches there; with five fewer it took 12 of 15. The odds on the map did not change by it, so on Hard
+  the scout's word was too good for a ram without help and may still be. At the seat its word held as often as before: what
+  it called fair or inviting fell to 268 of 321 companies, under the old rules to 354 of 424 on the same marches. Recommended
+  to keep, and to have the scout tell a ram with help from one without.
+- **Q68.i33** Which crew does the first castle teach (Q58.i28)? Interim: of the trebuchet's and the ram's always the one the
+  seat does not ask for; before it was sometimes the tower's. It is the gentlest of nine drawn instead of three, or on Hard
+  more marches would end there than before. Recommended to keep.
+- **Q69.i33** What does the map advise (Q52.i26)? Interim: it judges the seat only by the crew it asks for, and counts that
+  others from the camp take the places of the ram's people who fall and learn it, too. Before, it had good hopes for a tower
+  at the seat that looked just hard, and held a green ram's crew for too few to learn: it sent companies there with the wrong
+  crew. Recommended to keep.
+- **Q70.i33** How does one see which castle is the right one now? Interim: a line on its card. It says whether there is work
+  for the seat's crew, that a stone through a low wall would teach the wrong one, and once the crew knows all, that it has no
+  more to learn. Recommended to keep, and to watch whether a person reads it: nobody has yet.
+- **Q71.i33** Has this changed how hard Normal and Hard are for who plans (D14.i30, Q60.i28)? Interim: about as hard as
+  before. On the same 64 marches a difficulty, both planners together won 88 of 128 before and 104 now on Normal, 83 and 83
+  on Hard. On Normal who follows the map wins more often, because the map no longer sends companies to the seat with the
+  wrong crew; on Hard who only trains the crew won 37 instead of 46, which may be chance. Who has no plan now loses most
+  marches on both. Recommended to leave the numbers until the owner has played.
+- **Q72.i33** Is there a choice left for who has understood the seat? Interim: little until its crew has learned: who always
+  goes where that crew has work won about as many as who follows the map. After that the other castle's gift can be worth
+  more, and so can leaving a castle. Recommended to look at this next, after a person has played: a castle should sometimes
+  be worth a detour before the crew is ready.
+- **Q73.i33** Does it hold for both crews? Interim: less clearly where the seat asks for the trebuchet's crew. On marches
+  6165 to 6228 with the ram asked for, planners won 97 of 140 and the three habits 18 of 210; with the trebuchet, planners 90
+  of 116 and the habits 94 of 174, and on Hard always the hardest won 14 of 29 against 18 and 20. A low wall is at once what
+  looks easy and what teaches that crew, and one lesson out of three is mostly enough. Recommended to look for a bait there
+  as well, such as a gate that looks easier than the low wall, after a person has played.

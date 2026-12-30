@@ -56,11 +56,11 @@ fn a_seed_is_the_same_march_with_a_choice_at_every_castle_between() {
             assert_eq!(ahead.len(), if leg == 0 || last { 1 } else { 2 }, "{seed}");
             if let [one, other] = ahead {
                 let weak = |seed| Castle::generate(seed, difficulty).strong;
-                assert_ne!(
-                    weak(one.seed),
-                    weak(other.seed),
-                    "{seed}: no choice of plans"
-                );
+                let differ = match campaign.asked() {
+                    None => weak(one.seed) != weak(other.seed),
+                    Some(_) => one.suits != other.suits,
+                };
+                assert!(differ, "{seed}: no choice of plans");
                 assert_ne!(one.gives, other.gives, "{seed}: no choice of gains");
             }
             if last {
@@ -95,16 +95,16 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
         let [one, other] = march.ahead() else {
             panic!("a choice")
         };
-        let is_weak = |halt: &Halt| {
-            let castle = Castle::generate(halt.seed, Difficulty::Normal);
-            !castle.strong.against(asked)
-        };
-        assert_ne!(is_weak(one), is_weak(other), "{seed}: one is for that crew");
-        let (suits, not) = if is_weak(one) {
+        let (suits, not) = if one.suits == Some(true) {
             (one, other)
         } else {
             (other, one)
         };
+        assert_eq!((suits.suits, not.suits), (Some(true), Some(false)));
+        let takes = |halt: &Halt| halt.scout.takes(asked).unwrap();
+        assert!(takes(suits) < 1.1, "{seed}: {suits:?}");
+        assert!(takes(not) > 1.1, "{seed}: the crew has work here: {not:?}");
+        assert_ne!(not.scout.easiest(), Some(asked), "{seed}: {not:?}");
         let (Some(Gives::People(less) | Gives::Stones(less)), more) = (suits.gives, not.gives)
         else {
             continue;
@@ -116,6 +116,42 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
         }
     }
     assert!(chosen > 0);
+}
+
+/// Neither the easier castle nor the harder one is always the right one; and where the seat asks for the ram, a
+/// low wall beside the gate looks easier: so no habit trains its crew.
+#[test]
+fn looks_do_not_tell_which_castle_is_the_right_one() {
+    let (mut easier, mut harder) = (0, 0);
+    let (mut rams, mut astray) = (0, 0);
+    for seed in 0..24 {
+        let mut march = Campaign::new(seed, Difficulty::ALL[1 + seed as usize % 2]);
+        let asked = march.asked().unwrap();
+        let first = march.ahead()[0].scout.easiest().unwrap();
+        let taught = Report {
+            through: Some(first),
+            learned: 8,
+            ..CLEAN
+        };
+        on(&mut march, taught);
+        let ahead = march.ahead();
+        let suits = usize::from(ahead[1].suits == Some(true));
+        let looks = |halt: usize| ahead[halt].scout.least().unwrap();
+        if looks(suits) > looks(1 - suits) {
+            harder += 1;
+        } else {
+            easier += 1;
+        }
+        if asked == WayIn::Gate {
+            rams += 1;
+            astray += u32::from(ahead[suits].scout.easiest() == Some(WayIn::Wall));
+        }
+    }
+    assert!(
+        easier >= 6 && harder >= 6,
+        "{easier} easier, {harder} harder"
+    );
+    assert!(3 * astray >= 2 * rams, "{astray} of {rams}");
 }
 
 #[test]
@@ -286,7 +322,7 @@ fn the_map_tells_what_a_castle_means_for_the_seat() {
                 early: !costs.late,
                 broken: then.way == WayIn::Wall,
                 through: Some(then.way),
-                learned: band - costs.people.min(band),
+                learned: band.min(fit - costs.people),
                 fell_of,
                 ..CLEAN
             };

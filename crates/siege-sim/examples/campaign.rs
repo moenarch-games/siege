@@ -29,6 +29,8 @@ enum Pick {
     Cheapest,
     /// Whatever looks hardest.
     Hardest,
+    /// Whatever looks easiest, but there never by the way that does.
+    Askew,
     /// Without looking.
     First,
     /// By which teaches the crew the seat asks for best, or the crew so many ways after it: a player who
@@ -39,9 +41,10 @@ enum Pick {
 /// How it chooses a castle, and the plan it follows there: none is the way the map names for the sake of
 /// the seat, and `Read` the way that looks easiest.
 type Player = (&'static str, Pick, Option<Plan>);
-const PLAYERS: [Player; 12] = [
+const PLAYERS: [Player; 13] = [
     ("easy", Pick::Cheapest, Some(Plan::Read)),
     ("hard", Pick::Hardest, Some(Plan::Read)),
+    ("askew", Pick::Askew, None),
     ("right", Pick::Trains(0), None),
     ("wrong1", Pick::Trains(1), None),
     ("wrong2", Pick::Trains(2), None),
@@ -85,7 +88,7 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
     match how {
         Pick::Plans => by(&|halt| halt.then.map_or(0.0, |then| -then.hopes)),
         Pick::Weighs => by(&|halt| worth(halt, company)),
-        Pick::Cheapest => by(&takes),
+        Pick::Cheapest | Pick::Askew => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
         Pick::First => 0,
         Pick::Trains(off) => {
@@ -139,14 +142,15 @@ fn besiege(
         return (Report::of(castle, &siege), siege.outcome(), 0);
     }
     let key = format!(
-        "{:?} {:?} {} {} {:?} {:?} {:?} {plan:?}",
+        "{:?} {:?} {} {} {:?} {:?} {:?} {} {plan:?}",
         scenario.seed,
         scenario.difficulty,
         scenario.company,
         scenario.stones,
         scenario.garrison,
         scenario.skills,
-        scenario.crews
+        scenario.crews,
+        scenario.gate_toughness
     );
     if let Some(&(report, outcome, ticks)) = known.lock().expect("no panic").get(&key) {
         return (Report { castle, ..report }, outcome, ticks);
@@ -154,7 +158,17 @@ fn besiege(
     let mut siege = Siege::new(scenario);
     let mut lay = |siege: &Siege, mark| shot_at(siege, practice, Heeds::ALL, mark);
     // Whatever the plan, nobody leaves with an engine unused.
-    'siege: for plan in [plan, Plan::Ram, Plan::Tower] {
+    let then = if plan == Plan::Ram {
+        Plan::Stones(1)
+    } else {
+        Plan::Ram
+    };
+    'siege: for plan in [plan, then, Plan::Tower] {
+        // But nobody rams what the scout says no ram breaks.
+        let iron = siege.scout().gate.is_some_and(|gate| gate.outlasts_a_day());
+        if !last && iron && matches!(plan, Plan::Ram) {
+            continue;
+        }
         let mut captain = Captain::new(plan, Crew::GOOD, Heeds::ALL);
         while let Some(commands) = captain.commands(&siege, &mut lay) {
             siege.tick(&commands);
@@ -173,6 +187,7 @@ fn besiege(
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn thrown(
     (castle, scout, way): (usize, &Scout, WayIn),
+    ram_alone: bool,
     company: Company,
     dice: &mut Dice,
 ) -> Report {
@@ -190,7 +205,11 @@ fn thrown(
     // Of the people at an engine about as many fall as of the others.
     let share = f32::from(fell) / fit.max(1.0);
     let of = |some: u16| (f32::from(some) * share).round() as u16;
-    let band = [6, 8, 16][way as usize].min(company.fit);
+    // The stones that go with a ram open a low wall before it opens the gate, and now and then another.
+    let low = scout.takes(WayIn::Wall).is_some_and(|takes| takes < 1.0);
+    let by_stones = way == WayIn::Gate && !ram_alone && dice.unit() < if low { 0.85 } else { 0.25 };
+    let through = if by_stones { WayIn::Wall } else { way };
+    let band = [6, 8, 16][through as usize].min(company.fit);
     Report {
         castle,
         taken: won,
@@ -198,8 +217,8 @@ fn thrown(
         fell,
         stones: company.stones.saturating_sub(thrown),
         early: dice.unit() < early,
-        broken: won && way == WayIn::Wall,
-        through: won.then_some(way),
+        broken: won && through == WayIn::Wall,
+        through: won.then_some(through),
         learned: band - of(band),
         fell_of: company.crews.map(|crew| of(crew.fit)),
     }
@@ -234,6 +253,15 @@ struct March {
     lost: u16,
 }
 
+/// A castle ahead as `LEG` lines tell it: its seed, what each way takes, and what it gives.
+fn leg_of(halt: &Halt) -> String {
+    let ways = WayIn::ALL.map(|way| format!("{:.2}", halt.scout.takes(way).unwrap_or(9.0)));
+    let then = halt.then.map_or("-".to_owned(), |then| {
+        format!("{}:{:.2}", said_of(then.way), then.hopes)
+    });
+    format!("{} {} {:?} {then}", halt.seed, ways.join(" "), halt.gives)
+}
+
 fn march(
     (seed, difficulty): (u32, Difficulty),
     (name, how, plan): Player,
@@ -243,6 +271,7 @@ fn march(
     let mut dice = Dice(u64::from(seed) << 8 ^ name.len() as u64);
     let mut campaign = begun(seed, difficulty);
     let asked = campaign.asked().map_or("none", said_of);
+    let who = name;
     let mut line = format!("MARCH;{};{seed};{name}, {asked}", difficulty.name());
     let mut at_the_seat = None;
     let first = campaign.seat().scout.least().unwrap_or(9.0);
@@ -254,6 +283,9 @@ fn march(
             said[1] = campaign.seat().scout.least().unwrap_or(9.0);
         }
         let castle = pick(&campaign, how);
+        let halts = campaign.ahead().iter().map(leg_of).collect::<Vec<_>>();
+        let halts = halts.join(";");
+        let brought = campaign.company();
         let halt = &campaign.ahead()[castle];
         let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
         let way = match plan {
@@ -266,11 +298,25 @@ fn march(
                     easiest
                 }
             }
+            None if how == Pick::Askew => {
+                let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
+                let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
+                let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
+                next.unwrap_or(easiest)
+            }
             None => halt.then.map_or(easiest, |then| then.way),
             _ => easiest,
         };
         let reads = matches!(plan, None | Some(Plan::Read));
-        let plan = plan.filter(|_| !reads).unwrap_or(way.plan());
+        // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
+        // is in first has learned it.
+        let low = halt
+            .scout
+            .takes(WayIn::Wall)
+            .is_some_and(|takes| takes < 1.0);
+        let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
+        let way_plan = if spares { Plan::Ram } else { way.plan() };
+        let plan = plan.filter(|_| !reads).unwrap_or(way_plan);
         let name = said_of(way);
         line += &format!("; {name} {:.2}", halt.scout.takes(way).unwrap_or(9.0));
         let scenario = campaign.scenario(castle).expect("it is ahead");
@@ -291,10 +337,26 @@ fn march(
                 (Report::of(castle, &siege), siege.outcome(), 0)
             }
             None => {
-                let report = thrown((castle, &halt.scout, way), company, &mut dice);
+                let ram_alone = plan == Plan::Ram;
+                let report = thrown((castle, &halt.scout, way), ram_alone, company, &mut dice);
                 (report, Outcome::Playing, 60)
             }
         };
+        println!(
+            "LEG;{};{seed};{who};{};{asked};{castle};{name};{};{};{};{};{};{}+{}+{}:{};{:?};{halts}",
+            difficulty.name(),
+            campaign.past().len(),
+            report.taken,
+            report.raised,
+            report.through.map_or("-", said_of),
+            report.fell,
+            report.stones,
+            brought.fit,
+            brought.hurt[0],
+            brought.hurt[1],
+            brought.stones,
+            brought.skills().map(|skill| skill as u8),
+        );
         campaign.choose(castle).expect("it is ahead");
         campaign.conclude(report).expect("it was besieged");
         let Company {

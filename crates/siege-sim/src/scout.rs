@@ -156,6 +156,14 @@ pub struct ThroughTheGate {
     pub takes: f32,
 }
 
+impl ThroughTheGate {
+    /// It bears more blows than a day holds.
+    #[must_use]
+    pub fn outlasts_a_day(&self) -> bool {
+        self.blows > IN_A_DAY
+    }
+}
+
 /// Over a wall, with the siege tower: the stretch that looks best for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OverAWall {
