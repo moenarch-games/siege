@@ -104,6 +104,7 @@ fn the_castle_that_suits_the_crew_the_seat_asks_for_gives_less() {
         let takes = |halt: &Halt| halt.scout.takes(asked).unwrap();
         assert!(takes(suits) < 1.1, "{seed}: {suits:?}");
         assert!(takes(not) > 1.1, "{seed}: the crew has work here: {not:?}");
+        assert_ne!(not.scout.easiest(), Some(asked), "{seed}: {not:?}");
         let (Some(Gives::People(less) | Gives::Stones(less)), more) = (suits.gives, not.gives)
         else {
             continue;

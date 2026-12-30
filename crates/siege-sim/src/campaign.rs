@@ -516,9 +516,10 @@ fn on_the_way(seed: u32, difficulty: Difficulty, asks: bool, doors: Doors) -> Sc
 }
 
 /// How good a choice there is between a castle that suits the crew the seat asks for, which goes in this way,
-/// and one that does not. The first has to be likely to fall to that crew, and to look `harder` than the other
-/// or easier, as this march has it, to all `companies` that may come there without it: so whoever always takes
-/// the easier castle, or always the harder, mostly comes to the seat without that crew.
+/// and one that does not. The first has to be likely to fall to that crew, and the other unlikely even to the best
+/// company. The first has to look `harder` than the other or easier, as this march has it, to all `companies` that
+/// may come there without that crew: so whoever always takes the easier castle, or always the harder, mostly comes to
+/// the seat without it.
 fn choice(
     (suits, other): (&Scout, &Scout),
     way: WayIn,
@@ -531,7 +532,8 @@ fn choice(
         (if harder { more } else { -more }).clamp(-0.1, 0.1)
     });
     let too_hard = (looks(other, companies[0]) - 0.95).max(0.0);
-    suits.with(companies[0]).chance(way) + 2.0 * apart.into_iter().sum::<f32>() - too_hard
+    let work = suits.with(companies[0]).chance(way) - other.with(companies[2]).chance(way);
+    work + 2.0 * apart.into_iter().sum::<f32>() - too_hard
 }
 
 /// The castle of `seed` as the seat.
