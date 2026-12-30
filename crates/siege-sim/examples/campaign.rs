@@ -199,7 +199,11 @@ fn thrown(
     // Of the people at an engine about as many fall as of the others.
     let share = f32::from(fell) / fit.max(1.0);
     let of = |some: u16| (f32::from(some) * share).round() as u16;
-    let band = [6, 8, 16][way as usize].min(company.fit);
+    // The stones that go with a ram open a low wall before it opens the gate, and now and then another.
+    let low = scout.takes(WayIn::Wall).is_some_and(|takes| takes < 1.0);
+    let by_stones = way == WayIn::Gate && dice.unit() < if low { 0.85 } else { 0.25 };
+    let through = if by_stones { WayIn::Wall } else { way };
+    let band = [6, 8, 16][through as usize].min(company.fit);
     Report {
         castle,
         taken: won,
@@ -207,8 +211,8 @@ fn thrown(
         fell,
         stones: company.stones.saturating_sub(thrown),
         early: dice.unit() < early,
-        broken: won && way == WayIn::Wall,
-        through: won.then_some(way),
+        broken: won && through == WayIn::Wall,
+        through: won.then_some(through),
         learned: band - of(band),
         fell_of: company.crews.map(|crew| of(crew.fit)),
     }

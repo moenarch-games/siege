@@ -164,10 +164,14 @@ impl Hud {
         };
         let line = at.y + (32.0 + WAYS + 18.0) * s;
         self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
-        let line = line + 16.0 * s;
-        if let Some((said, color)) = reason(march, halt) {
-            self.text(&said, Vec2::new(left, line), 13.0, color, Side::Left);
-        }
+        let line = match reason(march, halt) {
+            Some((said, color)) => {
+                let line = line + 16.0 * s;
+                self.text(&said, Vec2::new(left, line), 13.0, color, Side::Left);
+                line
+            }
+            None => line + 6.0 * s,
+        };
         // What it comes to at the end of the road.
         let (first, (second, color)) = match &halt.then {
             Some(then) => {

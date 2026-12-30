@@ -38,8 +38,8 @@ const STONES: [u16; 2] = [3, 6];
 /// are the best pair of so many of each kind.
 const FIRST_OF: usize = 9;
 const PAIRS: usize = 9;
-/// The people and stones that a march mostly has between its castles.
-const USUAL: (u16, u16) = (20, 10);
+/// The people and stones that marches have between their castles: mostly, after a lost siege, and at best.
+const USUAL: [(u16, u16); 3] = [(20, 10), (14, 6), (24, 12)];
 /// What the seat has beside its own on Easy, where its lord has prepared for nothing.
 const UNPREPARED: More = More {
     archers: 2,
@@ -494,19 +494,22 @@ fn on_the_way(seed: u32, difficulty: Difficulty, asked: Option<(WayIn, bool)>) -
 }
 
 /// How good a choice there is between a castle that suits the crew the seat asks for, which goes in this way,
-/// and one that does not, as both look to who usually comes there: the first has to be likely to fall to that
-/// crew and to look `harder` than the other or easier, as this march has it, and better easier by another way
-/// than by the one that is asked for. So nobody who goes by the looks alone trains that crew.
-fn choice((suits, other): (&Scout, &Scout), way: WayIn, harder: bool) -> f32 {
-    let looks = [suits, other].map(|scout| scout.least().unwrap_or(f32::INFINITY).min(2.0));
-    let apart = if harder {
-        looks[0] - looks[1]
-    } else {
-        looks[1] - looks[0]
-    };
-    let tempts = f32::from(u8::from(suits.easiest() != Some(way)));
-    let too_hard = (looks[1] - 0.95).max(0.0);
-    suits.chance(way) + 3.0 * apart.clamp(-0.2, 0.1) + 0.3 * tempts - too_hard
+/// and one that does not. The first has to be likely to fall to that crew, and to look `harder` than the other
+/// or easier, as this march has it, to all `companies` that may come there without it: so whoever always takes
+/// the easier castle, or always the harder, mostly comes to the seat without that crew.
+fn choice(
+    (suits, other): (&Scout, &Scout),
+    way: WayIn,
+    harder: bool,
+    companies: &[Means; USUAL.len()],
+) -> f32 {
+    let looks = |scout: &Scout, means| scout.with(means).least().unwrap_or(2.0).min(2.0);
+    let apart = companies.map(|means| {
+        let more = looks(suits, means) - looks(other, means);
+        (if harder { more } else { -more }).clamp(-0.1, 0.1)
+    });
+    let too_hard = (looks(other, companies[0]) - 0.95).max(0.0);
+    suits.with(companies[0]).chance(way) + 2.0 * apart.into_iter().sum::<f32>() - too_hard
 }
 
 /// The castle of `seed` as the seat.
@@ -651,11 +654,10 @@ impl Campaign {
                     (Siege::new(there), castle)
                 }
             };
-            // Stones open every low wall and the ram every gate that is not bound with iron. So what suits a
-            // trebuchet's crew is a low wall; and what suits a ram's a plain gate, best beside a low wall, which
-            // looks easier.
-            let suits = |castle: &u32| is_weak(*castle, difficulty, WayIn::Wall);
-            let other = drawn(200).filter(|castle| way == WayIn::Gate || !suits(castle));
+            // The ram opens every gate that is not bound with iron, but beside a low wall the stones that are
+            // to help it are in first.
+            let suits = |castle: &u32| is_weak(*castle, difficulty, way);
+            let other = drawn(200).filter(|castle| !suits(castle));
             let other = other.map(scouted(false));
             if leg == 0 {
                 // One that is for another crew than the seat asks for, the ram's or the trebuchet's: whoever
@@ -666,30 +668,29 @@ impl Campaign {
                 self.first = there.scout().easiest();
                 halts.push((castle, there));
             } else {
-                let (people, stones) = USUAL;
                 let mut skills = Skills::default();
                 if let Some(first) = self.first {
                     skills[first as usize] = Skill::Seasoned;
                 }
-                let usual = Means {
+                let companies = USUAL.map(|(people, stones)| Means {
                     people,
                     stones,
                     skills,
-                };
-                let look =
-                    |(there, castle): (Siege, u32)| (there.scout().with(usual), there, castle);
-                let mut others: Vec<_> = other.take(PAIRS).map(look).collect();
-                let suiting = drawn(100).filter(suits).map(scouted(true)).take(PAIRS);
-                let mut suiting: Vec<_> = suiting.map(look).collect();
+                });
+                let mut others: Vec<_> = other.take(PAIRS).collect();
+                let suiting = drawn(100).filter(suits).map(scouted(true));
+                let mut suiting: Vec<_> = suiting.take(PAIRS).collect();
                 // On every other march it is the harder of the two that suits.
                 let harder = unit(u64::from(self.seed) ^ 0x7a4d_0000, 0) < 0.5;
                 let pairs = (0..suiting.len()).flat_map(|a| (0..others.len()).map(move |b| (a, b)));
-                let worth =
-                    |&(a, b): &(usize, usize)| choice((&suiting[a].0, &others[b].0), way, harder);
+                let worth = |&(a, b): &(usize, usize)| {
+                    let pair = (suiting[a].0.scout(), others[b].0.scout());
+                    choice(pair, way, harder, &companies)
+                };
                 let (a, b) = pairs
                     .max_by(|a, b| worth(a).total_cmp(&worth(b)))
                     .expect("some are drawn");
-                for (_, there, castle) in [others.swap_remove(b), suiting.swap_remove(a)] {
+                for (there, castle) in [others.swap_remove(b), suiting.swap_remove(a)] {
                     halts.push((castle, there));
                 }
                 suited = Some(1);
