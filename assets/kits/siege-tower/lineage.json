@@ -1,0 +1,42 @@
+{
+  "recipe": {
+    "script": {
+      "script": "adapters/blender/siege_tower.py",
+      "sha256": "4da59dfbcd4a208d297de345fd908b269dd3c44ec0dec3d82085063211983d79"
+    },
+    "atlas": {
+      "script": "adapters/blender/siege_tower_atlas.py",
+      "sha256": "cf8974166d8bbcf1aa053533b35a3891197bb06d768b30e94096a721d7c5bf6a"
+    },
+    "people": {
+      "script": "adapters/blender/siege_garrison.py",
+      "sha256": "d70f9564224437f9c88e88879f6e0b1c4f5dc07c8eef43f68211316f929f83b0"
+    },
+    "garrison": {
+      "script": "adapters/blender/siege_garrison_atlas.py",
+      "sha256": "6b764a9facbc64e1fe005723aba7948ac2cdf0c1e4e235b8df7db9338cdd6395"
+    },
+    "figures": {
+      "script": "adapters/blender/wasteland_kit.py",
+      "sha256": "987a1a11924cd33f62e211784380ff002c6400aba6611ac9a31cc07e76c9e7f5"
+    },
+    "painting": {
+      "script": "adapters/blender/wasteland_atlas.py",
+      "sha256": "7b4d29cef244b4d34b5fa5d594a29974e17bc32b812d022ed2757d6c6957949d"
+    },
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "siege-tower",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "siege-tower-descriptor",
+    "mediaType": "application/json",
+    "sha256": "f68c535380288c726c1c10d1d0d5f3bf4121b061f0f08ef0c2fb98587c68391f",
+    "byteLength": 10490,
+    "metadata": {}
+  }
+}

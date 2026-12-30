@@ -1,0 +1,29 @@
+{
+  "release": "siege-field",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "siege-field-descriptor",
+    "mediaType": "application/json",
+    "sha256": "2ccce10e1ca56abd09892a5552fa1ff298c383b148a0b22477f20c5a50c37994",
+    "byteLength": 17896,
+    "metadata": {}
+  },
+  "recipe": {
+    "adapters/blender/siege_field.py": "91fdaf02b97a8913023a2b5350bf6ba0262ab3455cd2edbd498924f1ee1dfa89",
+    "adapters/blender/crypt_halls.py": "bee5a1e6b4004bdf1ec48cee3149e247da34c953f9de1d075b0bdbb9267288f9",
+    "adapters/blender/crypt_undead.py": "d2970b5ece3d96a759e7883e0e62cc52e6c7f996c5b9159ea34d2345624d8579"
+  },
+  "blenderVersion": "5.3.0",
+  "releases": {
+    "siege-garrison": "131efd4ba04ae28f173c594ffb0c9e8aaa61c12a0651df55667d5061b7c9f6ef",
+    "humanoid-animations": "026877f51f0f226adf7a73a40755314af05053181fa5a991a070062907f1b3d6",
+    "greyhaven-trees": "6369b09704dcb657710a9b6a10a7dccde8f3d89be21a2d90b3cd5c65a77d8681",
+    "greyhaven-pines": "658ecda9cdf1d6d6f582be487ff2be27992b815e02db9db1f8ab1045bceb84a8",
+    "woodland-bushes": "e82d2c620f22f269fa87f9e52192887ff1f143b735f9a636c5e5554167d1dc4e",
+    "limestone-rocks": "85a08c46dab2d4265c885cadf218204e1f44c18b8822667d741ea6862db4ff2a",
+    "greyhaven-marsh-plants": "34dc298a161e43c9b80442e482023bf0a076da537cd6dae1a0a4ca58a8d063c0",
+    "settlement-props": "1d7796bca2165bf1945e286b3269045349889628f9584adb7f1a1ef1cd7bf089",
+    "greyhaven-meadow": "9b04944e414024dc85de59c05abaf88408bd169512ab51de1e098d8eb5e98629",
+    "greyhaven-terrain": "4658d673c8994f2595c362e6085172402735e3e4f4222ef866fb0e27015e2898"
+  }
+}

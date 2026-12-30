@@ -1,9 +1,8 @@
-//! The pinned kits of people and what they have (asset-tooling's releases `siege-garrison` and
-//! `siege-tower`), read into the parts and
-//! movements of [`Folk`]. One opaque material for all of it.
+//! The kits of people and what they have (`assets/kits/siege-garrison` and `siege-tower`), read into the
+//! parts and movements of [`Folk`]. One opaque material for all of it.
 
 use super::Layer;
-use super::art::{Files, buffers_of, file, geometry, image, json, pinned, unpack};
+use super::art::{Files, buffers_of, file, geometry, image, json, unpack};
 use super::folk::{Clip, Folk, LIMBS, Node, Pose};
 use render_engine::glam::{Quat, Vec3, Vec4};
 use render_engine::material::{StandardMaterial, TextureData};
@@ -12,10 +11,6 @@ use render_engine::world::World;
 use serde_json::Value;
 use std::collections::HashMap;
 
-const PINS: [&str; 2] = [
-    include_str!("../../../../assets/siege-garrison.pin.json"),
-    include_str!("../../../../assets/siege-tower.pin.json"),
-];
 /// A clip is kept as so many poses a second; one that loops ends as it begins.
 const POSES: f32 = 30.0;
 
@@ -38,32 +33,12 @@ pub struct Figures {
 }
 
 impl Figures {
-    /// Reads the garrison kit's tar.
-    ///
-    /// # Errors
-    ///
-    /// If it is not the pinned one, or not what a kit is.
-    pub fn read(tar: &[u8]) -> Result<Self, String> {
-        pinned(tar, PINS[0])?;
-        Self::unpinned(tar)
-    }
-
-    /// Reads the siege tower kit's tar.
-    ///
-    /// # Errors
-    ///
-    /// If it is not the pinned one, or not what a kit is.
-    pub fn tower(tar: &[u8]) -> Result<Self, String> {
-        pinned(tar, PINS[1])?;
-        Self::unpinned(tar)
-    }
-
-    /// Reads a kit that is no release yet.
+    /// Reads the tar of either kit.
     ///
     /// # Errors
     ///
     /// If it is not what a kit is.
-    pub fn unpinned(tar: &[u8]) -> Result<Self, String> {
+    pub fn read(tar: &[u8]) -> Result<Self, String> {
         let files = unpack(tar)?;
         let manifest: Value = json(file(&files, "manifest.json")?)?;
         let mut pieces: HashMap<String, [Vec<Part>; 2]> = HashMap::new();
@@ -286,11 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_tower_has_every_piece_and_movement() {
+    fn the_tower_has_every_piece_and_movement() {
         let Some(tar) = fetched("siege-tower") else {
             return;
         };
-        let figures = Figures::tower(&tar).unwrap();
+        let figures = Figures::read(&tar).unwrap();
         for name in TOWER_PIECES {
             assert!(figures.pieces.contains_key(name), "no {name}");
         }
@@ -301,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_kit_has_every_figure_and_movement() {
+    fn the_kit_has_every_figure_and_movement() {
         let Some(tar) = fetched("siege-garrison") else {
             return;
         };

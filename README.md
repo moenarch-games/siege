@@ -210,7 +210,7 @@ More pictures are in [docs/pictures](docs/pictures/README.md).
 ## Run it
 
 ```sh
-scripts/fetch-kits.sh                      # the models, about 20 MB
+scripts/fetch-kits.sh                      # the models: packs our own, fetches the castle (10 MB)
 cargo run --release -p siege-client        # Linux needs libasound2-dev
 scripts/build-web.sh                       # the page, into web/dist
 python3 -m http.server -d web/dist
