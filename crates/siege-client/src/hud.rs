@@ -786,22 +786,18 @@ impl Hud {
                 (WayIn::Wall, "Through a wall", said, w.ease())
             }),
             scout.gate.map(|g| {
-                let bars = if g.portcullis { "portcullis" } else { "doors" };
-                let blows = if g.outlasts_a_day() {
-                    format!("ironbound {bars}, no ram breaks them")
+                let way = way(g.water, planks(WayIn::Gate), g.steepest);
+                let said = if g.outlasts_a_day() {
+                    format!("{way}ironbound: no ram breaks it")
                 } else {
-                    format!("{bars}: {:.0} blows", g.blows)
+                    let bars = if g.portcullis { "portcullis" } else { "doors" };
+                    let screened = scout.means.skills[WayIn::Gate as usize] > Skill::Green;
+                    let screened = if screened { " screened" } else { "" };
+                    format!(
+                        "{way}{bars}: {:.0} blows, {} bows{screened}",
+                        g.blows, g.bows
+                    )
                 };
-                let said = format!(
-                    "{}{blows}, {} bows{}",
-                    way(g.water, planks(WayIn::Gate), g.steepest),
-                    g.bows,
-                    if scout.means.skills[WayIn::Gate as usize] > Skill::Green {
-                        " screened"
-                    } else {
-                        ""
-                    }
-                );
                 (WayIn::Gate, "Through the gate", said, g.ease())
             }),
             scout.over.map(|o| {
