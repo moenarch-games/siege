@@ -10,7 +10,7 @@ use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
 const WAYS: f32 = 72.0;
-const CARD: f32 = WAYS + 157.0;
+const CARD: f32 = WAYS + 150.0;
 const SEAT: f32 = WAYS + 88.0;
 const HEAD: f32 = 176.0;
 /// As wide as a card has to be for what the scout says.
@@ -164,7 +164,7 @@ impl Hud {
         };
         let line = at.y + (32.0 + WAYS + 18.0) * s;
         self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
-        let line = line + 18.0 * s;
+        let line = line + 16.0 * s;
         if let Some((said, color)) = reason(march, halt) {
             self.text(&said, Vec2::new(left, line), 13.0, color, Side::Left);
         }
@@ -194,9 +194,9 @@ impl Hud {
                 (asked(&halt.scout, false), chance(&halt.scout, have))
             }
         };
-        let line = Vec2::new(left, line + 19.0 * s);
+        let line = Vec2::new(left, line + 16.0 * s);
         self.text(&first, line, 13.0, FADED, Side::Left);
-        self.text(&second, line + Vec2::Y * 17.0 * s, 13.0, color, Side::Left);
+        self.text(&second, line + Vec2::Y * 16.0 * s, 13.0, color, Side::Left);
         let button = Vec2::new(size.x - 28.0 * s, 34.0 * s);
         let place = Vec2::new(left, at.y + size.y - button.y - 10.0 * s);
         let label = if march.campaign.ahead().len() > 1 {
