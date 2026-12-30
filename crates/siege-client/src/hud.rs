@@ -787,10 +787,14 @@ impl Hud {
             }),
             scout.gate.map(|g| {
                 let bars = if g.portcullis { "portcullis" } else { "doors" };
+                let blows = if g.outlasts_a_day() {
+                    format!("ironbound {bars}, no ram breaks them")
+                } else {
+                    format!("{bars}: {:.0} blows", g.blows)
+                };
                 let said = format!(
-                    "{}{bars}: {:.0} blows, {} bows{}",
+                    "{}{blows}, {} bows{}",
                     way(g.water, planks(WayIn::Gate), g.steepest),
-                    g.blows,
                     g.bows,
                     if scout.means.skills[WayIn::Gate as usize] > Skill::Green {
                         " screened"

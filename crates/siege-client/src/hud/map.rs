@@ -10,7 +10,7 @@ use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
 const WAYS: f32 = 72.0;
-const CARD: f32 = WAYS + 140.0;
+const CARD: f32 = WAYS + 157.0;
 const SEAT: f32 = WAYS + 88.0;
 const HEAD: f32 = 176.0;
 /// As wide as a card has to be for what the scout says.
@@ -164,6 +164,10 @@ impl Hud {
         };
         let line = at.y + (32.0 + WAYS + 18.0) * s;
         self.text(&gives, Vec2::new(left, line), 14.0, GOLD, Side::Left);
+        let line = line + 18.0 * s;
+        if let Some((said, color)) = reason(march, halt) {
+            self.text(&said, Vec2::new(left, line), 13.0, color, Side::Left);
+        }
         // What it comes to at the end of the road.
         let (first, (second, color)) = match &halt.then {
             Some(then) => {
@@ -331,6 +335,15 @@ fn through(way: WayIn) -> &'static str {
     }
 }
 
+/// What a way in leads through or over.
+fn what(way: WayIn) -> &'static str {
+    match way {
+        WayIn::Wall => "a wall",
+        WayIn::Gate => "the gate",
+        WayIn::Over => "a tower's way",
+    }
+}
+
 /// The engine of a way in, as its crew is called by.
 fn engine(way: WayIn) -> &'static str {
     match way {
@@ -346,6 +359,33 @@ fn learns(scout: &Scout, way: WayIn) -> String {
         Skill::Veteran => String::new(),
         skill => format!("; {} crew {}", engine(way), skill.next().name()),
     }
+}
+
+/// What a castle on the way is to the crew the seat asks for: why it may be the right one now, or not.
+fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
+    let way = march.campaign.asked()?;
+    let skill = march.campaign.company().skills()[way as usize];
+    let crew = engine(way);
+    Some(match (halt.suits?, skill) {
+        (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) => {
+            let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
+            let though = match easier {
+                Some(easiest) => format!(", though {} looks easier", what(easiest)),
+                None => String::new(),
+            };
+            let said = format!("Work for the {crew} crew the seat asks for{though}");
+            (said, GOLD)
+        }
+        (false, Skill::Veteran) => {
+            let said = format!("No work for the {crew} crew, which is ready for the seat");
+            (said, FADED)
+        }
+        (false, _) => {
+            let said = format!("No work for the {crew} crew the seat asks for");
+            (said, EMBER_LIT)
+        }
+    })
 }
 
 /// The crews that have learned something, and what they can do for it.

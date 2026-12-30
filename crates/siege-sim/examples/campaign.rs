@@ -29,6 +29,8 @@ enum Pick {
     Cheapest,
     /// Whatever looks hardest.
     Hardest,
+    /// Whatever looks easiest, but there never by the way that does.
+    Askew,
     /// Without looking.
     First,
     /// By which teaches the crew the seat asks for best, or the crew so many ways after it: a player who
@@ -39,9 +41,10 @@ enum Pick {
 /// How it chooses a castle, and the plan it follows there: none is the way the map names for the sake of
 /// the seat, and `Read` the way that looks easiest.
 type Player = (&'static str, Pick, Option<Plan>);
-const PLAYERS: [Player; 12] = [
+const PLAYERS: [Player; 13] = [
     ("easy", Pick::Cheapest, Some(Plan::Read)),
     ("hard", Pick::Hardest, Some(Plan::Read)),
+    ("askew", Pick::Askew, None),
     ("right", Pick::Trains(0), None),
     ("wrong1", Pick::Trains(1), None),
     ("wrong2", Pick::Trains(2), None),
@@ -85,7 +88,7 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
     match how {
         Pick::Plans => by(&|halt| halt.then.map_or(0.0, |then| -then.hopes)),
         Pick::Weighs => by(&|halt| worth(halt, company)),
-        Pick::Cheapest => by(&takes),
+        Pick::Cheapest | Pick::Askew => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
         Pick::First => 0,
         Pick::Trains(off) => {
@@ -278,6 +281,12 @@ fn march(
                 } else {
                     easiest
                 }
+            }
+            None if how == Pick::Askew => {
+                let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
+                let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
+                let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
+                next.unwrap_or(easiest)
             }
             None => halt.then.map_or(easiest, |then| then.way),
             _ => easiest,
