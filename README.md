@@ -32,8 +32,13 @@ after: five castles, one company, and nothing is done over.
 - **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give three.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
-  well. One of the two is always weak against the engine whose crew the seat asks for; it gives less.
-  The other wants another engine and gives more. The first castle, where there is no choice, wants another, too.
+  well. One of the two always has work for the crew the seat asks for, and the map says which; it gives less.
+  The other has none, for its walls are too strong for stones or its gate is bound with iron, and gives more. The first
+  castle, where there is no choice, has none either.
+- **Looks do not tell which is the right one.** On some marches the castle with work for that crew looks the easier of
+  the two, on others the harder, and mostly another way into it looks easier than the one that trains the crew. The map
+  says so, too: *Work for the ram crew the seat asks for, though a wall looks easier*. Once that crew knows its engine,
+  what the other castle gives may be worth more.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
   fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
@@ -55,7 +60,7 @@ is for the castles on the way.
 
 So a march is a plan: that crew has to take a castle on the way, better two, and to come to the seat with its people
 alive. That means turning away from the crew the first castle has just taught, whose way looks easy from then on, and from
-the castle that gives more. Whoever takes what is easy comes to the seat with more people and stones and the wrong crew. Under each
+the castle that gives more. Whoever takes what is easy, or always what is hard, comes to the seat with more people and stones and the wrong crew. Under each
 castle the map names the way in that serves the seat best, what that usually costs, what it teaches, and how the seat would
 look afterwards. When you stand before a castle, *fair* means that a company of that size, led sensibly, takes it more often
 than not; *hard* means that it mostly does not. On Easy the seat asks for no crew.
