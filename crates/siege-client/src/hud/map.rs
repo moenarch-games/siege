@@ -583,6 +583,7 @@ fn garrison(march: &March) -> String {
         archers,
         guards,
         ironbound,
+        marksmen,
         ..
     } = march.campaign.at_the_seat();
     let gate = if ironbound { "An ironbound gate, " } else { "" };
@@ -590,7 +591,8 @@ fn garrison(march: &March) -> String {
         1 => "a man-at-arms".to_owned(),
         some => format!("{some} men-at-arms"),
     };
-    let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
+    let shots = if marksmen { ", all marksmen," } else { "" };
+    let more = format!("{gate}{archers} archers{shots} and {guards} more than elsewhere");
     match march.campaign.left_behind() {
         0 => format!("{more}; each castle left untaken sends {FROM_BEHIND} archers"),
         1 => format!("{more}, with those of the castle you left"),

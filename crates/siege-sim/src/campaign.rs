@@ -48,6 +48,7 @@ const UNPREPARED: More = More {
     guards: 1,
     timber: 0,
     ironbound: false,
+    marksmen: false,
 };
 /// The ways in the seat may be open to. Not over a wall: a storm there is won or lost by how long stones have
 /// worked on the wall before it, and hardly by who pushes the tower.
@@ -62,6 +63,7 @@ const PREPARED: [&[More]; 2] = {
             guards: 3,
             timber: 9,
             ironbound: false,
+            marksmen: false,
         }
     }
     [
@@ -70,6 +72,7 @@ const PREPARED: [&[More]; 2] = {
             guards: 3,
             timber: 0,
             ironbound: true,
+            marksmen: false,
         }],
         &[
             at_the_gate(15),
@@ -79,6 +82,22 @@ const PREPARED: [&[More]; 2] = {
         ],
     ]
 };
+/// Over the gate on Normal, where archers shoot worse than on Hard, stand marksmen: without them 45 of 47 such seats
+/// fell to a seasoned crew of 18 as well as of 25, and it was all one whom a march had cost. How far off and how often
+/// they shoot is this much less.
+const MARKSMEN: [More; 2] = {
+    const fn marksmen(archers: u16) -> More {
+        More {
+            archers,
+            guards: 3,
+            timber: 9,
+            ironbound: false,
+            marksmen: true,
+        }
+    }
+    [marksmen(21), marksmen(25)]
+};
+const BETTER: f32 = 0.75;
 /// The archers and men-at-arms its lord has called from every castle on the way, where he has prepared: so
 /// that a siege there goes by how it is led more than by luck, and it is the seat that asks for something.
 const CALLED: (u16, u16) = (2, 1);
@@ -89,9 +108,9 @@ pub const FROM_BEHIND: u16 = 4;
 const LIGHT: f32 = 0.42;
 /// How many archers more its lord has called away, by difficulty: so that a lesson hangs on who goes there and not on
 /// luck. Of green crews of 20 that took the ram alone to a dry gate, on Normal 53 of 71 got in with all these archers
-/// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer; on marches with these numbers 52 of 54 and 53 of
-/// 57 that it looked fair to. Over water it was 10 of 33, and eleven of the twenty fell.
-const FEWER_BOWS: [u16; 3] = [0, 5, 8];
+/// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer. With five fewer on Normal 52 of 54 did, and
+/// planners won more than nine marches of ten. Over water it was 10 of 33, and eleven of the twenty fell.
+const FEWER_BOWS: [u16; 3] = [0, 3, 8];
 /// The same at the first castle of a march to a seat that asks for the trebuchet's crew. On Normal the ram took 39
 /// of 63 of them with all their archers, and nobody chose to go there.
 const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
@@ -138,6 +157,8 @@ pub struct More {
     pub timber: u16,
     /// Its gate is bound with iron.
     pub ironbound: bool,
+    /// Its archers are better shots than others.
+    pub marksmen: bool,
 }
 
 /// Those who march, and what they carry.
@@ -475,7 +496,10 @@ fn shut(seat: &Scout, asks: WayIn) -> usize {
 
 /// Of so many castles still to come, how many teach a crew what is wanted of them, if there are the stones or the
 /// people for it by the way in that it goes; with fewer it is soon none.
-const TEACHES: f32 = 0.65;
+const TEACHES: f32 = 0.8;
+/// What is left of the scout's odds for a crew that has learned nothing where it is held like the seat: of 58 that the
+/// map sent to such walls on Hard, 15 opened them, and who waited for a weaker one won more often.
+const TOO_SOON: f32 = 0.5;
 const TO_LEARN: [f32; 3] = [8.0, 16.0, 16.0];
 /// What is left of a company's people and stones that is beaten, by the way in it tried: as in 331
 /// sieges of the gunner.
@@ -628,6 +652,10 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
     if more.ironbound {
         scenario.gate_toughness = IRON;
     }
+    if more.marksmen {
+        scenario.garrison.spread *= BETTER;
+        scenario.garrison.rest *= BETTER;
+    }
     if let Some(way) = asked {
         scenario.cramps = CRAMPS[way as usize];
     }
@@ -640,8 +668,12 @@ fn seat(seed: u32, difficulty: Difficulty, asked: Option<WayIn>, more: More) -> 
 fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More) {
     #[allow(clippy::type_complexity)]
     let mut best: Option<((bool, usize, f32), (Siege, u32, More))> = None;
+    let prepares = match (way, difficulty) {
+        (WayIn::Gate, Difficulty::Normal) => &MARKSMEN,
+        _ => PREPARED[way as usize],
+    };
     for castle in (0..2 * SEATS).map(|index| drawn(seed, 100 + index)) {
-        for &more in PREPARED[way as usize] {
+        for &more in prepares {
             let siege = Siege::new(seat(castle, difficulty, Some(way), more));
             let scout = *siege.scout();
             let shut = shut(&scout, way);
@@ -1004,7 +1036,9 @@ impl Campaign {
         };
         let (_, beaten) = at_the_seat(&self.seat_if_left, held, None);
         let (means, seat) = at_the_seat(&self.seat.scout, report, Some(gives));
-        let chance = scout.chance(way);
+        let green = self.company.skills()[engine] == Skill::Green;
+        let too_soon = green && self.asked == Some(way) && self.is_held(self.past.len());
+        let chance = scout.chance(way) * if too_soon { TOO_SOON } else { 1.0 };
         let to_come: Vec<bool> = (self.past.len() + 1..LEGS - 1)
             .map(|leg| self.is_held(leg))
             .collect();
