@@ -98,7 +98,7 @@ const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
 /// walls held so takes of an ordinary company whose crew has taken one castle: by the draw from just fair to what
 /// only a full one has. A crew that has learned nothing is beaten at either.
 const WATCH: u16 = 22;
-const HELD_TAKES: [f32; 2] = [0.95, 1.35];
+const HELD_TAKES: [f32; 2] = [0.72, 1.0];
 const HELD_OF: usize = 15;
 /// How much harder a blow has to be to crack the walls of such a castle, by difficulty. On Normal a green crew
 /// opened 9 of 12 as they are, and with this 1, a seasoned one 6 and a veteran one 7; on Hard they are of granite,

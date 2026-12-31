@@ -164,34 +164,24 @@ fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) 
 fn looks_do_not_tell_which_castle_is_the_right_one() {
     // By the crew asked for: how often the castle with work looks easier and harder, where it is not held.
     let mut looks = [[0; 2]; 2];
-    let (mut once_each, mut rams) = (0, 0);
     let (mut gates, mut astray) = (0, 0);
     for seed in 0..24 {
         let (asked, choices) = choices(seed);
-        let mut here = [0; 2];
         for march in &choices {
             let (work, other) = work_and_other(march);
             if matches!(work.build, Build::Watched(_) | Build::Cramped) {
                 continue;
             }
-            here[usize::from(work.scout.least() > other.scout.least())] += 1;
+            looks[asked as usize][usize::from(work.scout.least() > other.scout.least())] += 1;
             if asked == WayIn::Gate {
                 gates += 1;
                 astray += u32::from(work.scout.easiest() == Some(WayIn::Wall));
             }
         }
-        for (all, here) in looks[asked as usize].iter_mut().zip(here) {
-            *all += here;
-        }
-        if asked == WayIn::Gate && choices[0].difficulty() == Difficulty::Normal {
-            rams += 1;
-            once_each += u32::from(here == [1, 1]);
-        }
     }
-    // On Normal the ram's crew mostly has it once each: a habit gets there once, not twice. On Hard a whole company
-    // mostly finds it the easier one, and only the low wall leads astray.
-    let [[easy, hard], _] = looks;
-    assert!(2 * once_each >= rams, "{once_each} of {rams}");
+    let [[easy, hard], rams] = looks;
+    // A lighter gate is as well the easier castle as the harder one.
+    assert!(rams.into_iter().all(|times| 4 * times >= gates), "{rams:?}");
     // The easier castle hardly ever teaches the trebuchet's, or who only takes what is easy would learn it, too.
     assert!(hard >= 5 * easy, "{easy} easier, {hard} harder");
     assert!(2 * astray >= gates, "{astray} of {gates}");
@@ -238,7 +228,6 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
         }
     }
     assert!(first.into_iter().all(|times| times >= 3), "{first:?}");
-    println!("{fair:?} fair, {hard:?} hard");
     assert!(fair[0] >= 2 && hard[0] >= 2, "{fair:?} fair, {hard:?} hard");
     assert!(fair[1] > hard[1], "{fair:?} fair, {hard:?} hard");
 }
@@ -354,7 +343,11 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             Some(asks) => {
                 asked[asks as usize] += 1;
                 assert_eq!(seat.ease(), Some(Ease::Hard), "{seed}: on the first day");
-                assert!(looks(asks, Skill::Seasoned) <= 0.95, "{seed}: {seat:?}");
+                // At a wall it is a veteran crew that brings it off; a seasoned one is a few stones short.
+                assert!(looks(asks, Skill::Veteran) <= 0.95, "{seed}: {seat:?}");
+                let short = if asks == WayIn::Wall { 1.2 } else { 1.0 };
+                let seasoned = looks(asks, Skill::Seasoned);
+                assert!(seasoned <= 0.95 * short, "{seed}: {seasoned}, {seat:?}");
                 for way in WayIn::ALL.into_iter().filter(|&way| way != asks) {
                     let takes = looks(way, Skill::Veteran);
                     assert!(takes > 1.0, "{seed}, {way:?} beside {asks:?}: {takes}");
