@@ -253,7 +253,7 @@ fn how_a_castle_is_taken_decides_who_lives_and_what_it_leaves() {
         ..whole
     });
     assert_eq!(broken.hurt, [0, 6], "no roof to mend under");
-    assert!(rubble.cut > account.cut, "but more stones");
+    assert_eq!(rubble.cut, account.cut, "nor more stones");
     let left = Report {
         taken: false,
         ..whole

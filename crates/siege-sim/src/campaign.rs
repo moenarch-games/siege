@@ -27,10 +27,11 @@ pub const MOST_STONES: u16 = 12;
 pub const FEWEST: u16 = 3;
 
 /// The stones the company goes on with beside its own: those gathered in the fields around a castle that
-/// was not taken, those cut from one that stands, and from one that lies open.
+/// was not taken, those cut from one that stands, and from one that lies open. With more from the last, a trebuchet's
+/// crew threw what it liked and still came everywhere with a full wagon.
 const FROM_THE_FIELDS: u16 = 3;
 const FROM_WHOLE: u16 = 5;
-const FROM_BROKEN: u16 = 3;
+const FROM_BROKEN: u16 = 5;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
 const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
@@ -453,13 +454,23 @@ fn shut(seat: &Scout, asks: WayIn) -> usize {
 
 /// Of so many castles still to come, how many teach a crew what is wanted of them.
 const TEACHES: f32 = 0.5;
+/// How often a crew of every skill opened a seat's wall that looked fair to it, beside a veteran one: the scout's
+/// word is right for veterans, but seasoned ones took 49 of 80 such walls and veterans 181 of 203.
+const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
 
 /// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
 /// at so many castles before it. Where it asks for a crew only that one counts: another way that looks just hard
 /// has mostly failed there.
 fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: usize) -> f32 {
     if to_come == 0 {
-        return asked.map_or_else(|| seat.best_chance(), |way| seat.chance(way));
+        return match asked {
+            None => seat.best_chance(),
+            Some(WayIn::Wall) => {
+                let knows = seat.means.skills[WayIn::Wall as usize];
+                AT_CRAMPS[knows as usize] * seat.chance(WayIn::Wall)
+            }
+            Some(way) => seat.chance(way),
+        };
     }
     let further = WayIn::ALL.map(|way| {
         let mut means = seat.means;
