@@ -86,8 +86,9 @@ const FROM_BEHIND: u16 = 2;
 /// How much of its own a strong gate bears with lighter doors: as much as a weak one.
 const LIGHT: f32 = 0.42;
 /// How many archers more its lord has called away, by difficulty. With all of them a ram that no stone helps, with
-/// a green crew, took 7 of 14 such gates on Hard and lost most of its people there, and 12 of 15 with five fewer.
-const FEWER_BOWS: [u16; 3] = [0, 0, 5];
+/// a green crew, took 7 of 14 such gates on Hard and lost most of its people there, and 12 of 15 with five fewer; on
+/// Normal it took 39 of 63 at the first castle, where nobody chose to go.
+const FEWER_BOWS: [u16; 3] = [0, 4, 5];
 /// How many archers more, one after the other, a castle has over a gate that is [held](Build::Watched) like the
 /// seat's; and what such a castle takes of an ordinary company whose crew has taken one castle: by the draw from
 /// just fair to what only a full one has. A crew that has learned nothing is beaten there.
@@ -747,7 +748,9 @@ impl Campaign {
         let build = |suits: bool| match self.asked {
             Some(WayIn::Gate) if suits => Build::Light,
             Some(WayIn::Gate) => Build::Ironbound,
-            Some(_) if leg > 0 && !held && suits == harder => Build::Ironbound,
+            // The first castle teaches the ram's crew then.
+            Some(_) if leg == 0 => Build::Light,
+            Some(_) if !held && suits == harder => Build::Ironbound,
             _ => Build::Own,
         };
         if let Some(way) = self.asked {
