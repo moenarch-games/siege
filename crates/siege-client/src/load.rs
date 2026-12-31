@@ -1,5 +1,5 @@
-//! Gets the kits: files that `scripts/fetch-kits.sh` put there, or on a page those beside
-//! it. Without one the game plays with its stand-ins.
+//! Gets the kits: files that `scripts/fetch-kits.sh` and `scripts/pack-kits.sh` put there, or on a
+//! page those beside it. Without one the game plays with its stand-ins.
 
 use crate::kit::{Art, Figures, Kits, Land};
 
@@ -8,7 +8,7 @@ fn said<T>(name: &str, kit: Result<T, String>) -> Option<T> {
         .ok()
 }
 
-/// Reads the kits from `target/siege-NAME/kit.tar`, or from `$SIEGE_CASTLE_KIT`,
+/// Reads the kits from `target/kits/siege-NAME/kit.tar`, or from `$SIEGE_CASTLE_KIT`,
 /// `$SIEGE_GARRISON_KIT`, `$SIEGE_TOWER_KIT` and `$SIEGE_FIELD_KIT`, which may still be being made.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn kits() -> Kits {
@@ -19,7 +19,7 @@ pub fn kits() -> Kits {
     ) -> Option<T> {
         let chosen = std::env::var_os(format!("SIEGE_{}_KIT", name.to_uppercase()));
         let read = if chosen.is_some() { other } else { ready };
-        let path = chosen.unwrap_or_else(|| format!("target/siege-{name}/kit.tar").into());
+        let path = chosen.unwrap_or_else(|| format!("target/kits/siege-{name}/kit.tar").into());
         let tar = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()));
         said(name, tar.and_then(|tar| read(&tar)))
     }

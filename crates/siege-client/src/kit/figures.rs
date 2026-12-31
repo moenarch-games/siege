@@ -249,9 +249,12 @@ mod tests {
     use crate::kit::folk::{PIECES, TOWER_CLIPS, TOWER_PIECES, clip_of};
     use siege_sim::Doing;
 
-    /// Needs `scripts/fetch-kits.sh`, which CI runs first.
+    /// Needs `scripts/pack-kits.sh`, which CI runs first.
     fn fetched(kit: &str) -> Option<Vec<u8>> {
-        let path = format!("{}/../../target/{kit}/kit.tar", env!("CARGO_MANIFEST_DIR"));
+        let path = format!(
+            "{}/../../target/kits/{kit}/kit.tar",
+            env!("CARGO_MANIFEST_DIR")
+        );
         let tar = std::fs::read(&path).ok();
         assert!(
             tar.is_some() || std::env::var_os("CI").is_none(),

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the page into web/dist: the client for wasm32, bound by the wasm-bindgen CLI that matches
 # Cargo.lock (installed into a cache if the global one is another version), the WebGL 2 fallback
-# (scripts/fetch-webgl.sh), the HUD's font and the kits (scripts/fetch-kits.sh).
+# (scripts/fetch-webgl.sh), the HUD's font and the kits (scripts/fetch-kits.sh, scripts/pack-kits.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -47,9 +47,10 @@ node "target/phone-controller-$revision/scripts/stage-split.mts" web web/dist
 mkdir -p web/dist/fonts
 cp crates/siege-client/assets/fonts/* web/dist/fonts/
 scripts/fetch-kits.sh
+scripts/pack-kits.sh
 for kit in siege-castle siege-garrison siege-tower siege-field; do
   mkdir -p "web/dist/$kit"
   # Pages sends a tar as it is, and a third of one is air.
-  gzip -9 -n -c "target/$kit/kit.tar" > "web/dist/$kit/kit.tar.gz"
+  gzip -9 -n -c "target/kits/$kit/kit.tar" > "web/dist/$kit/kit.tar.gz"
 done
 echo "web/dist is ready: python3 -m http.server -d web/dist"
