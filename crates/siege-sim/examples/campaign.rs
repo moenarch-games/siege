@@ -134,7 +134,7 @@ fn is_ready(campaign: &Campaign, halt: &Halt) -> bool {
     let way = trains(campaign, 0);
     let knows = campaign.company().skills()[way as usize];
     match knows {
-        Skill::Veteran => false,
+        _ if campaign.knows_enough() => false,
         Skill::Green if is_last_choice(campaign) => true,
         _ => halt.scout.ease_of(way) != Some(Ease::Hard),
     }
@@ -804,12 +804,20 @@ fn seats((from, to): (u32, u32), (difficulty, seat): (Difficulty, bool), compani
 /// does that is to learn: how often the scout's word for it holds. `FEWER` archers are away.
 fn lessons((from, to): (u32, u32), difficulty: Difficulty, companies: &[(u16, u16)]) {
     let practice = Practice::new();
-    let fewer: u16 = std::env::var("FEWER").map_or(0, |v| v.parse().expect("a number"));
+    let number = |name| std::env::var(name).map_or(0.0, |v| v.parse::<f32>().expect("a number"));
+    let fewer = number("FEWER") as u16;
+    // Held like the seat instead, by so many archers more, against crews of this skill.
+    let held = std::env::var("HELD").is_ok();
+    let (more, aim, skill) = (
+        number("BOWS") as u16,
+        number("AIM"),
+        number("SKILL") as usize,
+    );
     let jobs: Vec<_> = (from..=to)
         .filter(|&seed| {
             !siege_sim::Castle::generate(seed, difficulty)
                 .strong
-                .against(WayIn::Wall)
+                .against(if held { WayIn::Gate } else { WayIn::Wall })
         })
         .flat_map(|seed| companies.iter().map(move |&company| (seed, company)))
         .collect();
@@ -821,17 +829,25 @@ fn lessons((from, to): (u32, u32), difficulty: Difficulty, companies: &[(u16, u1
                     jobs.get(next.fetch_add(1, Ordering::Relaxed))
                 {
                     let mut scenario = Scenario::castle(seed, difficulty);
-                    scenario.garrison.archers -= 2 + fewer;
+                    scenario.garrison.archers = scenario.garrison.archers + more - 2 - fewer;
                     scenario.garrison.guards -= 1;
-                    scenario.gate_toughness *= 0.42;
+                    scenario.garrison.spread *= 1.0 - aim;
+                    scenario.garrison.rest *= 1.0 - aim;
+                    if held {
+                        scenario.cramps = 30.0;
+                    } else {
+                        scenario.gate_toughness *= 0.42;
+                    }
+                    scenario.skills[1] = Skill::ALL[skill];
+                    scenario.crews[1] = if skill > 0 { 8 } else { 0 };
                     (scenario.company, scenario.stones) = (people, stones);
                     let mut siege = Siege::new(scenario);
                     let scout = *siege.scout();
-                    let Some(gate) = scout.gate.filter(|gate| gate.takes < 1.4) else {
+                    let Some(gate) = scout.gate.filter(|gate| held || gate.takes < 1.4) else {
                         continue;
                     };
                     let mut lay = |siege: &Siege, mark| shot_at(siege, &practice, Heeds::ALL, mark);
-                    let mut captain = Captain::new(Plan::Ram, Crew::GOOD, Heeds::ALL);
+                    let mut captain = Captain::new(if held { Plan::Both } else { Plan::Ram }, Crew::GOOD, Heeds::ALL);
                     let mut enough = None;
                     while let Some(commands) = captain.commands(&siege, &mut lay) {
                         siege.tick(&commands);

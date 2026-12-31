@@ -197,11 +197,12 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
     assert!(2 * astray >= gates, "{astray} of {gates}");
 }
 
-/// Always to go where the seat's crew has work is a habit, too: before one of the first two choices that castle is
-/// held like the seat. It beats who comes too soon, and what it takes of who has learned differs.
+/// Always to go where the seat's crew has work is a habit, too, and never to go there: before some of the choices that
+/// castle is held like the seat, which beats who comes too soon. For the trebuchet it is one of the first two; for the
+/// ram, whose crew needs only one lesson, they take turns with those that teach, so that nobody goes long without one.
 #[test]
-fn once_the_work_is_too_much_for_who_comes_too_soon() {
-    let (mut fair, mut hard) = (0, 0);
+fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
+    let (mut fair, mut hard, mut first) = ([0; 2], [0; 2], [0; 2]);
     for seed in 0..24 {
         let (asked, choices) = choices(seed);
         let held: Vec<_> = choices
@@ -213,22 +214,33 @@ fn once_the_work_is_too_much_for_who_comes_too_soon() {
                     && to_crew(work, asked, (24, 12), Skill::Green) == Ease::Hard
             })
             .collect();
-        let [(leg, (work, other))] = held[..] else {
-            panic!("{seed}: {} are held so", held.len())
+        let legs: Vec<_> = held.iter().map(|&(leg, _)| leg).collect();
+        let turns: &[&[usize]] = match asked {
+            WayIn::Gate => &[&[0, 2], &[1]],
+            _ => &[&[0], &[1]],
         };
-        assert!(leg < 2, "{seed}: before the {leg}th choice");
-        // There is no way around, and the other one can be had.
-        for way in WayIn::ALL.into_iter().filter(|&way| way != asked) {
-            assert_eq!(work.scout.ease_of(way), Some(Ease::Hard), "{seed}, {way:?}");
+        assert!(turns.contains(&&legs[..]), "{seed}, {asked:?}: {legs:?}");
+        if asked == WayIn::Gate {
+            first[legs[0]] += 1;
         }
-        assert_ne!(other.scout.ease(), Some(Ease::Hard), "{seed}: {other:?}");
-        if to_crew(work, asked, (24, 12), Skill::Seasoned) == Ease::Hard {
-            hard += 1;
-        } else {
-            fair += 1;
+        for (_, (work, other)) in held {
+            // There is no way around, and the other one can be had.
+            for way in WayIn::ALL.into_iter().filter(|&way| way != asked) {
+                assert_eq!(work.scout.ease_of(way), Some(Ease::Hard), "{seed}, {way:?}");
+            }
+            assert_ne!(other.scout.ease(), Some(Ease::Hard), "{seed}: {other:?}");
+            let learned = to_crew(work, asked, (24, 12), Skill::Seasoned);
+            if learned == Ease::Hard {
+                hard[asked as usize] += 1;
+            } else {
+                fair[asked as usize] += 1;
+            }
         }
     }
-    assert!(fair >= 5 && hard >= 5, "{fair} fair, {hard} hard");
+    assert!(first.into_iter().all(|times| times >= 3), "{first:?}");
+    println!("{fair:?} fair, {hard:?} hard");
+    assert!(fair[0] >= 2 && hard[0] >= 2, "{fair:?} fair, {hard:?} hard");
+    assert!(fair[1] > hard[1], "{fair:?} fair, {hard:?} hard");
 }
 
 #[test]

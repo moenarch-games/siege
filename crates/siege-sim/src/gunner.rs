@@ -531,8 +531,10 @@ fn waits(siege: &Siege, stones_too: bool) -> bool {
     let thick = threats || bows >= TOO_MANY;
     fit < 8 && hurt > 0 || stones_too && siege.stones() > FOR_THE_WALL && thick
 }
-/// What the way to the gate and the blows on it take of a day (seconds).
-const FOR_THE_RAM: f32 = 150.0;
+/// What the way to the gate and the blows on it take of a day (seconds), with a crew relieved on the way. With 150 a
+/// company with twelve stones threw them for so long that the ram came at dusk: 26 people took 31 of 38 seats, and
+/// 37 with 190 or 230.
+const FOR_THE_RAM: f32 = 210.0;
 const HALF_WAY: f32 = 14.0;
 /// So many bows on the last stretch before the gate are worth waiting for.
 const TOO_MANY: usize = 9;

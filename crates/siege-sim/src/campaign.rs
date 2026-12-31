@@ -71,10 +71,10 @@ const PREPARED: [&[More]; 2] = {
             ironbound: true,
         }],
         &[
-            at_the_gate(5),
-            at_the_gate(8),
-            at_the_gate(11),
             at_the_gate(15),
+            at_the_gate(18),
+            at_the_gate(21),
+            at_the_gate(25),
         ],
     ]
 };
@@ -90,14 +90,14 @@ const LIGHT: f32 = 0.42;
 /// luck. Of green crews of 20 that took the ram alone to a dry gate, on Normal 53 of 71 got in with all these archers
 /// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer. Over water it was 10 of 33, and eleven of the
 /// twenty fell.
-const FEWER_BOWS: [u16; 3] = [0, 4, 8];
+const FEWER_BOWS: [u16; 3] = [0, 5, 8];
 /// The same at the first castle of a march to a seat that asks for the trebuchet's crew. On Normal the ram took 39
 /// of 63 of them with all their archers, and nobody chose to go there.
 const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
-/// How many archers more, one after the other, a castle has over a gate that is [held](Build::Watched) like the
-/// seat's; and what such a castle takes of an ordinary company whose crew has taken one castle: by the draw from
-/// just fair to what only a full one has. A crew that has learned nothing is beaten there.
-const WATCH: [u16; 5] = [6, 10, 14, 18, 22];
+/// How many archers more a castle has over a gate that is [held](Build::Watched) like the seat's; and what one with
+/// walls held so takes of an ordinary company whose crew has taken one castle: by the draw from just fair to what
+/// only a full one has. A crew that has learned nothing is beaten at either.
+const WATCH: u16 = 22;
 const HELD_TAKES: [f32; 2] = [0.95, 1.35];
 const HELD_OF: usize = 15;
 /// How much harder a blow has to be to crack the walls of such a castle, by difficulty. On Normal a green crew
@@ -760,6 +760,18 @@ impl Campaign {
         self.asked.is_some() && later.into_iter().any(|leg| !self.is_held(leg))
     }
 
+    /// Whether the crew the seat asks for knows all that helps it there: one step more would not make the seat ask for
+    /// fewer people or stones.
+    #[must_use]
+    pub fn knows_enough(&self) -> bool {
+        let Some(way) = self.asked else {
+            return false;
+        };
+        let skill = self.company.skills()[way as usize];
+        let asks = |skill| self.seat.scout.asks(way, skill);
+        skill == Skill::Veteran || asks(skill).is_some() && asks(skill) == asks(skill.next())
+    }
+
     /// Finds the castles ahead: an easy one to begin with, then two that are not weak in the same,
     /// then the seat.
     fn look_ahead(&mut self) {
@@ -835,10 +847,10 @@ impl Campaign {
                     // With thick walls on a hill or behind water: with its gate bound with iron only a trebuchet
                     // gets in, with many bows over it only a ram.
                     let gates = |castle: &u32| is_weak(*castle, difficulty, WayIn::Gate);
-                    let there = drawn(100).filter(gates).take(HELD_OF).enumerate();
-                    let there = there.map(|(index, castle)| {
+                    let there = drawn(100).filter(gates).take(HELD_OF);
+                    let there = there.map(|castle| {
                         let build = match way {
-                            WayIn::Gate => Build::Watched(WATCH[index % WATCH.len()]),
+                            WayIn::Gate => Build::Watched(WATCH),
                             _ => Build::Cramped,
                         };
                         (scout_at(castle, build), castle, build)

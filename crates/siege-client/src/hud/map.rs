@@ -382,8 +382,12 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         WayIn::Gate => "lighter gate",
         WayIn::Over => "gentler slope",
     };
+    let ready = march.campaign.knows_enough();
     Some(match (halt.suits?, skill) {
-        (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) if ready => {
+            let said = format!("The {crew} crew knows all the seat asks of it already");
+            (said, FADED)
+        }
         (true, Skill::Green) if is_hard(halt) && later => {
             let said = format!("Too much for the green {crew} crew. A {light} comes later");
             (said, EMBER_LIT)
@@ -412,7 +416,7 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
             let said = format!("Work for the seat's {crew} crew{though}");
             (said, GOLD)
         }
-        (false, Skill::Veteran) => {
+        (false, _) if ready => {
             let said = format!("No work for the {crew} crew, which is ready for the seat");
             (said, FADED)
         }

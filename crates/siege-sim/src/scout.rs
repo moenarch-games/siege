@@ -33,6 +33,10 @@ const ORDINARY: f32 = 4.0 * 8.0;
 const FOR_A_BOW: f32 = 1.35;
 const FOR_WATER: f32 = 7.0;
 const FOR_A_RAM: [f32; 3] = [16.0, 9.0, 9.0];
+/// The people a crew behind screens needs, and more for every such bow: with 18 bows over a seat's gate 15 people took
+/// it 35 times of 38 and 12 people 12 times, with 30 it was 21 and 3, and 18 people took it 31 times.
+const BEHIND_SCREENS: f32 = 11.5;
+const FOR_A_BOW_AT_SCREENS: f32 = 0.165;
 /// So many times as many without screens where no stone opens the gate's walls instead: such crews took 2 of 36
 /// gates that would have looked fair without this.
 pub(crate) const UNSCREENED: f32 = 1.5;
@@ -56,7 +60,7 @@ const FOR_A_TREBUCHET: f32 = 8.0;
 const TO_CLEAR: f32 = 3.0;
 const AT_AN_ENGINE: f32 = 1.0;
 /// Of the people a gate asks for, so many fall before it, by the skill of the ram's crew.
-const FALL_AT_THE_GATE: [f32; 3] = [0.3, 0.17, 0.1];
+const FALL_AT_THE_GATE: [f32; 3] = [0.3, 0.25, 0.25];
 /// And so many under a tower that is pushed up a slope steeper than this (radians).
 const ON_A_SLOPE: u16 = 7;
 const STEEP: f32 = 0.2;
@@ -64,7 +68,7 @@ const STEEP: f32 = 0.2;
 const UNTIL_LATE: f32 = 16.0;
 /// With more blows than this the gate outlasts the day.
 const IN_A_DAY: f32 = 28.0;
-/// What is left of the stones a wall takes and of the bows that count, for crews of every skill.
+/// What is left of the stones a wall takes, for crews of every skill.
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
 /// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it. Seasoned crews that
 /// brought what 0.8 asks for opened 74 of 145 seats' walls, veteran ones that brought what is asked of them 44 of 69.
@@ -73,7 +77,6 @@ pub(crate) const SEASONED_AT_CRAMPS: f32 = 0.96;
 /// Every stone a cramped wall takes beyond so many counts twice: seasoned crews opened 2 of 11 high ones that looked
 /// just fair without that.
 const HIGH_AT_CRAMPS: f32 = 10.0;
-const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
 /// Stones for every timber the garrison has to bar a breach with, beside an ordinary one's.
 const AT_A_BARRICADE: f32 = 0.75;
 const ORDINARY_TIMBER: f32 = 4.0;
@@ -468,7 +471,11 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
     let at = gate.frame.origin + turn(gate.frame.yaw).rotate(Vector::Z * BEFORE_THE_GATE);
     let bows = siege.garrison().archers_on(siege.people(), at);
     #[allow(clippy::cast_precision_loss)]
-    let shot_at = FOR_A_BOW * OF_THE_BOWS[skill as usize] * bows as f32 * aim(siege);
+    let bows_there = bows as f32 * aim(siege);
+    let shot_at = match skill {
+        Skill::Green => FOR_A_BOW * bows_there,
+        _ => BEHIND_SCREENS + FOR_A_BOW_AT_SCREENS * bows_there,
+    };
     let held_up = water && skill < Skill::Veteran;
     let people = shot_at + if held_up { FOR_WATER } else { 0.0 };
     let alone = skill == Skill::Green && siege.scenario().cramps > NO_STONE;
