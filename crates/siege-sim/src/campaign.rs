@@ -120,6 +120,10 @@ const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
 const WATCH: u16 = 22;
 const HELD_TAKES: [f32; 2] = [0.72, 1.0];
 const HELD_OF: usize = 15;
+/// On so many marches it is the first choice that has such a castle, by the crew the seat asks for. Who always goes to
+/// the other castle first and then where the work is runs into it only when it comes second, and on Normal that habit
+/// won 82 of 125 marches for the trebuchet's crew against 101 of a plan.
+const HELD_FIRST: [f32; 2] = [0.4, 0.5];
 /// How much harder a blow has to be to crack the walls of such a castle, by difficulty. On Normal a green crew
 /// opened 9 of 12 as they are, and with this 1, a seasoned one 6 and a veteran one 7; on Hard they are of granite,
 /// and it was 4, 6 and 7 without.
@@ -501,9 +505,9 @@ const TEACHES: f32 = 0.8;
 /// map sent to such walls on Hard, 15 opened them, and who waited for a weaker one won more often.
 const TOO_SOON: f32 = 0.5;
 const TO_LEARN: [f32; 3] = [8.0, 16.0, 16.0];
-/// What is left of a company's people and stones that is beaten, by the way in it tried: as in 331
-/// sieges of the gunner.
-const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.7), (0.55, 0.45)];
+/// What is left of a company's people and stones that is beaten, by the way in it tried: as in 2600 sieges of the
+/// gunner. A ram that is beaten back has had stones thrown for it, too.
+const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.4), (0.55, 0.45)];
 /// How often a crew of every skill opened a seat's wall that looked so to it, beside a veteran one: of those that ask a
 /// seasoned crew for a little more than it has, 30 of 57 fell.
 const AT_CRAMPS: [f32; 3] = [0.5, 0.9, 1.0];
@@ -779,11 +783,13 @@ impl Campaign {
     /// and hardly a second: so there the lighter gates and the held ones take turns, and nobody who looks goes to the
     /// seat without that lesson.
     fn is_held(&self, leg: usize) -> bool {
-        let first = self.draw(1) < 0.5;
-        match self.asked {
-            Some(WayIn::Gate) => (1..LEGS - 1).contains(&leg) && (leg % 2 == 1) == first,
-            Some(_) => leg == if first { 1 } else { 2 },
-            None => false,
+        let Some(asked) = self.asked else {
+            return false;
+        };
+        let first = self.draw(1) < HELD_FIRST[asked as usize];
+        match asked {
+            WayIn::Gate => (1..LEGS - 1).contains(&leg) && (leg % 2 == 1) == first,
+            _ => leg == if first { 1 } else { 2 },
         }
     }
 
@@ -983,9 +989,16 @@ impl Campaign {
     /// What the march comes to if a castle is taken that looks so and gives this, by the way in that
     /// leaves the best hopes.
     fn prospect(&self, scout: &Scout, gives: Gives) -> Prospect {
-        let ways = WayIn::ALL.map(|way| self.after_way(scout, way, gives));
-        let best = ways.into_iter().max_by(|a, b| a.hopes.total_cmp(&b.hopes));
-        best.expect("there are three")
+        let best = |a: &Prospect, b: &Prospect| a.hopes.total_cmp(&b.hopes);
+        let open = WayIn::ALL
+            .into_iter()
+            .filter(|&way| scout.chance(way) >= 0.5);
+        let open = open.map(|way| self.after_way(scout, way, gives));
+        // Nobody is sent to be beaten: where no way in is likely, the likeliest is named.
+        open.max_by(best).unwrap_or_else(|| {
+            let easiest = scout.easiest().unwrap_or(WayIn::Gate);
+            self.after_way(scout, easiest, gives)
+        })
     }
 
     /// What it comes to by one way in.
