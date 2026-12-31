@@ -375,8 +375,19 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
     let is_hard = |halt: &Halt| halt.scout.ease_of(way) == Some(Ease::Hard);
     let mut ahead = march.campaign.ahead().iter();
     let work = ahead.find(|halt| halt.suits == Some(true));
+    let later = march.campaign.has_light_work_later();
+    // What a crew that has learned nothing can learn at.
+    let light = match way {
+        WayIn::Wall => "weaker wall",
+        WayIn::Gate => "lighter gate",
+        WayIn::Over => "gentler slope",
+    };
     Some(match (halt.suits?, skill) {
         (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, Skill::Green) if is_hard(halt) && later => {
+            let said = format!("Too much for the green {crew} crew. A {light} comes later");
+            (said, EMBER_LIT)
+        }
         (true, _) if is_hard(halt) => {
             let takes = match halt.scout.asks(way, skill) {
                 Some(asks) => {
@@ -408,6 +419,10 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         (false, _) if halt.scout.ease() != Some(Ease::Hard) && work.is_some_and(is_hard) => {
             let said = format!("No work for the seat's {crew} crew, but one you can take now");
             (said, GOLD)
+        }
+        (false, Skill::Green) if !later && work.is_some_and(|halt| !is_hard(halt)) => {
+            let said = format!("No work for the seat's {crew} crew, and no {light} comes after");
+            (said, EMBER_LIT)
         }
         (false, _) => {
             let said = format!("No work for the seat's {crew} crew");
@@ -654,7 +669,7 @@ mod tests {
             learned: 8,
             ..Default::default()
         };
-        let (mut astray, mut beyond, mut instead) = (0, 0, 0);
+        let (mut astray, mut beyond, mut instead, mut later) = (0, 0, 0, 0);
         for seed in 6107..6119 {
             let mut campaign = Campaign::new(seed, Difficulty::Normal);
             let through = campaign.ahead()[0].scout.easiest();
@@ -680,12 +695,14 @@ mod tests {
             astray += count("if no stone");
             beyond += count("Too much for");
             instead += count("one you can take now");
+            later += count("comes later");
             assert!(
                 count("one you can take now") <= count("Too much for"),
                 "{said:?}"
             );
         }
         assert!(astray > 0, "a low wall beside the gate that is asked for");
+        assert!(later > 0, "that it can wait");
         assert!(
             beyond > 0 && instead > 0,
             "work that is too much, and what to do instead"

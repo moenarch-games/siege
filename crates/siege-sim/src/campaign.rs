@@ -433,6 +433,10 @@ const WHOLE: (u16, u16) = (22, 11);
 /// And those of one that has gained much: without the crew the seat asks for it has to look hard to them too.
 const MANY: (u16, u16) = (27, 12);
 
+/// How much more than what is fair a seat, or a castle held like it, may take of a company whose crew has taken one
+/// castle, by the way in: at a wall it is a veteran crew that brings it off, and a seasoned one with all the stones there are may.
+const BESIDE_FAIR: [f32; 2] = [1.2, 1.0];
+
 /// How much of ordinary means the easiest way into a castle takes.
 fn hardness(scout: &Scout) -> f32 {
     scout.least().unwrap_or(f32::INFINITY)
@@ -476,7 +480,7 @@ const TO_LEARN: [f32; 3] = [8.0, 16.0, 16.0];
 const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.7), (0.55, 0.45)];
 /// How often a crew of every skill opened a seat's wall that looked fair to it, beside a veteran one: the scout's
 /// word is right for veterans, but seasoned ones took 49 of 80 such walls and veterans 181 of 203.
-const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
+const AT_CRAMPS: [f32; 3] = [0.5, 0.8, 1.0];
 
 /// About how many stones more a company has after every castle on the way, by what it throws there and what it gets.
 const GAINED: u16 = 3;
@@ -603,7 +607,8 @@ fn held_choice(
     target: f32,
     companies: &[Means; USUAL.len()],
 ) -> f32 {
-    let off = (asked_of(suits, USUAL[0], Skill::Seasoned, way) - target).abs();
+    let takes = asked_of(suits, USUAL[0], Skill::Seasoned, way) / BESIDE_FAIR[way as usize];
+    let off = (takes - target).abs();
     let aside = WayIn::ALL.into_iter().filter(|&aside| aside != way);
     let aside = aside.map(|way| suits.with(companies[2]).chance(way));
     other.with(companies[0]).best_chance() - 3.0 * off - 2.0 * aside.fold(0.0, f32::max)
@@ -638,7 +643,8 @@ fn prepared(seed: u32, difficulty: Difficulty, way: WayIn) -> (Siege, u32, More)
             let siege = Siege::new(seat(castle, difficulty, Some(way), more));
             let scout = *siege.scout();
             let shut = shut(&scout, way);
-            let is_fair = !is_hard(asked_of(&scout, WHOLE, Skill::Seasoned, way));
+            let is_fair =
+                !is_hard(asked_of(&scout, WHOLE, Skill::Seasoned, way) / BESIDE_FAIR[way as usize]);
             let green = asked_of(&scout, MANY, Skill::Green, way);
             // A gate has to look hard for its bows alone.
             let green = match way {

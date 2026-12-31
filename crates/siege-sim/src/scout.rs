@@ -66,8 +66,10 @@ const UNTIL_LATE: f32 = 16.0;
 const IN_A_DAY: f32 = 28.0;
 /// What is left of the stones a wall takes and of the bows that count, for crews of every skill.
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
-/// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it.
-const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, 0.8, 0.62];
+/// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it. Seasoned crews that
+/// brought what 0.8 asks for opened 74 of 145 seats' walls, veteran ones that brought what is asked of them 44 of 69.
+const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, SEASONED_AT_CRAMPS, 0.62];
+pub(crate) const SEASONED_AT_CRAMPS: f32 = 0.96;
 /// Every stone a cramped wall takes beyond so many counts twice: seasoned crews opened 2 of 11 high ones that looked
 /// just fair without that.
 const HIGH_AT_CRAMPS: f32 = 10.0;
