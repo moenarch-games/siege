@@ -158,6 +158,20 @@ fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) 
     halt.scout.with(means).ease_of(way).unwrap()
 }
 
+/// Of the first ninety castles drawn for one choice of this march none has walls that are too much for a green crew: it is
+/// looked for further on, and is still no work for the crew.
+#[test]
+fn a_castle_without_work_is_found_for_every_choice() {
+    let mut march = Campaign::new(6963, Difficulty::Normal);
+    on(&mut march, CLEAN);
+    while !march.is_at_the_seat() {
+        let (_, other) = work_and_other(&march);
+        let looks = to_crew(other, WayIn::Wall, (MOST_PEOPLE, MOST_STONES), Skill::Green);
+        assert_eq!(looks, Ease::Hard, "{other:?}");
+        on(&mut march, CLEAN);
+    }
+}
+
 /// Neither the easier castle nor the harder one is always the right one; and where the seat asks for the ram, a
 /// low wall beside the gate looks easier: so no habit trains its crew.
 #[test]

@@ -13,7 +13,7 @@ use crate::material::Material;
 use crate::math::{Vector, turn};
 use crate::moat::Moat;
 use crate::mound::Mound;
-use crate::scout::WayIn;
+use crate::scout::{Means, WayIn, through_a_thick_wall};
 use crate::structure::{
     Blueprint, Courses, Frame, GAP, GATE_UNITS, PassageKind, Ring, Top, UNIT, hall_extents, side,
 };
@@ -220,6 +220,16 @@ struct Plan {
 }
 
 impl Plan {
+    /// The plan of `seed` before a difficulty has its way with it, and the castle's name.
+    fn of(seed: u32) -> (String, Self) {
+        let mut draw = Draw {
+            seed: u64::from(seed) ^ 0x51e6_e000_0000_0000,
+            stream: 0,
+        };
+        let name = name(&mut draw);
+        (name, Self::draw(&mut draw))
+    }
+
     fn draw(draw: &mut Draw) -> Self {
         use Material::{Brick, Granite, Limestone, Sandstone, Slate, Tile};
         let (walls, towers) = draw.pick(&[
@@ -569,13 +579,23 @@ impl Castle {
         Self::build(seed, difficulty, Some(but_for))
     }
 
+    /// What the castle of `seed` is strong in at `difficulty`, without building it.
+    #[must_use]
+    pub fn strong_in(seed: u32, difficulty: Difficulty) -> Strong {
+        Plan::of(seed).1.hardened(difficulty).strong
+    }
+
+    /// How likely a green crew that has these means gets through the walls of the castle of `seed`, if they are thick,
+    /// without building it: at least so. Only one that is built lower for its many stones is likelier.
+    pub(crate) fn through_its_walls(seed: u32, difficulty: Difficulty, means: Means) -> f32 {
+        let plan = Plan::of(seed).1.hardened(difficulty);
+        let top = Courses::up_to(plan.wall_courses).top();
+        let timber = GarrisonSpec::of(difficulty, 1).timber;
+        through_a_thick_wall(plan.style.walls, top, timber, means)
+    }
+
     fn build(seed: u32, difficulty: Difficulty, but_for: Option<WayIn>) -> Self {
-        let mut draw = Draw {
-            seed: u64::from(seed) ^ 0x51e6_e000_0000_0000,
-            stream: 0,
-        };
-        let name = name(&mut draw);
-        let mut plan = Plan::draw(&mut draw);
+        let (name, mut plan) = Plan::of(seed);
         if let Some(way) = but_for {
             plan = plan.hardened_but_for(way, difficulty);
         } else {
@@ -754,6 +774,26 @@ fn name(draw: &mut Draw) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn walls_are_as_hard_as_their_plan_says() {
+        let means = Means {
+            people: crate::campaign::MOST_PEOPLE,
+            stones: crate::campaign::MOST_STONES,
+            ..Means::default()
+        };
+        for seed in 0..24 {
+            let difficulty = Difficulty::ALL[seed as usize % 3];
+            let castle = Castle::generate(seed, difficulty);
+            assert_eq!(castle.strong, Castle::strong_in(seed, difficulty));
+            if castle.strong.walls {
+                let siege = crate::Siege::new(crate::Scenario::castle(seed, difficulty));
+                let stands = siege.scout().with(means).chance(WayIn::Wall);
+                let planned = Castle::through_its_walls(seed, difficulty, means);
+                assert!(planned < stands + 1e-3, "{seed}: {planned} for {stands}");
+            }
+        }
+    }
 
     #[test]
     fn a_square_is_widened_on_every_side() {

@@ -391,13 +391,7 @@ impl Scout {
     /// it looks inviting, four times in five where it is just fair, and soon hardly ever beyond.
     #[must_use]
     pub fn chance(&self, way: WayIn) -> f32 {
-        let most = match way {
-            WayIn::Wall => 0.98,
-            WayIn::Gate => 0.96,
-            WayIn::Over => 0.9,
-        };
-        let takes = self.takes(way);
-        takes.map_or(0.0, |takes| most / (1.0 + libm::expf(9.0 * (takes - 1.1))))
+        self.takes(way).map_or(0.0, |takes| likely(way, takes))
     }
 
     /// How likely it is by the easiest way.
@@ -413,6 +407,31 @@ impl Scout {
     }
 }
 
+fn likely(way: WayIn, takes: f32) -> f32 {
+    let most = match way {
+        WayIn::Wall => 0.98,
+        WayIn::Gate => 0.96,
+        WayIn::Over => 0.9,
+    };
+    most / (1.0 + libm::expf(9.0 * (takes - 1.1)))
+}
+
+/// How likely a green crew is to get through a thick wall of a castle that nobody has built yet, whose courses end at
+/// `top`, with so many timbers to bar it: as the scout says of the castle once it stands.
+pub(crate) fn through_a_thick_wall(stone: Material, top: f32, timber: u16, means: Means) -> f32 {
+    let whole = stones_for(stone, top + PARAPET_HEIGHT, 3.0 * UNIT);
+    let needs = Needs {
+        people: FOR_A_TREBUCHET,
+        stones: whole * OF_THE_STONES[Skill::Green as usize] + barring(timber),
+    };
+    likely(WayIn::Wall, needs.of(means))
+}
+
+/// The stones that go into what so many timbers bar.
+fn barring(timber: u16) -> f32 {
+    AT_A_BARRICADE * (f32::from(timber) - ORDINARY_TIMBER).max(0.0)
+}
+
 fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let structure = &siege.scenario().structure;
     let passages = structure.passages.iter().zip(siege.breaches());
@@ -426,8 +445,7 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
     let depth = 2.0 * passage.half_depth;
-    let timber = f32::from(siege.garrison().spec().timber);
-    let barred = AT_A_BARRICADE * (timber - ORDINARY_TIMBER).max(0.0);
+    let barred = barring(siege.garrison().spec().timber);
     let cramped = siege.scenario().cramps > 1.0;
     let whole = stones_for(stone, height, depth);
     let stones = if siege.scenario().cramps > NO_STONE {

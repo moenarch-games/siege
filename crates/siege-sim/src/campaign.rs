@@ -550,7 +550,7 @@ fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: &[bool]) -> f32 {
 
 /// Whether a castle is weak against those who go in this way.
 fn is_weak(castle: u32, difficulty: Difficulty, way: WayIn) -> bool {
-    !Castle::generate(castle, difficulty).strong.against(way)
+    !Castle::strong_in(castle, difficulty).against(way)
 }
 
 /// The castle with the most of something among those drawn at `stream`.
@@ -861,13 +861,14 @@ impl Campaign {
             // What suits either crew has a low wall. For the trebuchet's that is the way in; the ram's has to go
             // through the gate beside it, though the wall looks easier to whoever comes from the first castle.
             let suits = |castle: &u32| is_weak(*castle, difficulty, WayIn::Wall);
-            let other = drawn(200).filter(|castle| way == WayIn::Gate || !suits(castle));
-            let other = other.map(scouted(false));
+            let other =
+                |from: u64| drawn(from).filter(move |castle| way == WayIn::Gate || !suits(castle));
             if leg == 0 {
                 // One that is for another crew than the seat asks for, the ram's or the trebuchet's: whoever
                 // goes on by what it taught has the wrong crew in the end.
                 let teaches = ASKED.into_iter().find(|&other| other != way);
-                let elsewhere = other.filter(|(there, ..)| there.scout().easiest() == teaches);
+                let elsewhere = other(200).map(scouted(false));
+                let elsewhere = elsewhere.filter(|(there, ..)| there.scout().easiest() == teaches);
                 let elsewhere = elsewhere.map(|(there, castle, _)| (there, castle));
                 let (there, castle) = best(elsewhere.take(FIRST_OF), gentleness);
                 self.first = there.scout().easiest();
@@ -888,8 +889,19 @@ impl Campaign {
                     stones: MOST_STONES,
                     ..Means::default()
                 };
+                // Walls are looked at in the plan first, since building a castle takes long.
+                let may_be = |castle: &u32| {
+                    way == WayIn::Gate || Castle::through_its_walls(*castle, difficulty, all) < 0.5
+                };
                 let none = |it: &(Siege, u32, Build)| it.0.scout().with(all).chance(way) < 0.5;
-                let mut others: Vec<_> = other.filter(none).take(PAIRS).collect();
+                // One in ten is such a castle on Normal, so now and then there is none among the first.
+                let mut others = (0..8).map(|turn| {
+                    let there = other(200 + 90 * turn).filter(may_be);
+                    let there = there.map(scouted(false)).filter(none);
+                    there.take(PAIRS).collect::<Vec<_>>()
+                });
+                let others = others.find(|others| !others.is_empty());
+                let mut others = others.expect("some are drawn");
                 let mut suiting: Vec<_> = if held {
                     // With thick walls on a hill or behind water: with its gate bound with iron only a trebuchet
                     // gets in, with many bows over it only a ram.
@@ -941,7 +953,7 @@ impl Campaign {
         } else {
             let first = drawn(self.seed, stream(0));
             halts.push((first, siege(first), Build::Own));
-            let weak = |castle| Castle::generate(castle, self.difficulty).strong;
+            let weak = |castle| Castle::strong_in(castle, self.difficulty);
             let other = (1..60).map(|index| drawn(self.seed, stream(index)));
             let mut other = other;
             let other = other.find(|&castle| weak(castle) != weak(first));
