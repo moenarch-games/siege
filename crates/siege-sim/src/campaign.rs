@@ -94,6 +94,10 @@ const FEWER_BOWS: [u16; 3] = [0, 0, 5];
 const WATCH: [u16; 5] = [6, 10, 14, 18, 22];
 const HELD_TAKES: [f32; 2] = [0.95, 1.35];
 const HELD_OF: usize = 15;
+/// How much harder a blow has to be to crack the walls of such a castle, by difficulty. On Normal a green crew
+/// opened 9 of 12 as they are, and with this 1, a seasoned one 6 and a veteran one 7; on Hard they are of granite,
+/// and it was 4, 6 and 7 without.
+const HELD_CRAMPS: [f32; 3] = [1.0, 5.0, 1.0];
 /// What a gate bears that is bound with iron: more blows than a day holds.
 const IRON: f32 = 8.0;
 /// How much harder a blow has to be to crack a seat's masonry, whose blocks are cramped with iron, by the way in
@@ -243,8 +247,11 @@ pub enum Build {
     Light,
     /// With a gate bound with iron: no ram breaks it.
     Ironbound,
-    /// With so many archers more, who watch the gate.
+    /// Held like a seat that asks for the ram: with so many archers more, who watch the gate, and walls no stone
+    /// cracks.
     Watched(u16),
+    /// Held like one that asks for the trebuchet: its gate bound with iron, its walls cramped.
+    Cramped,
 }
 
 /// A castle ahead.
@@ -458,6 +465,9 @@ const TEACHES: f32 = 0.5;
 /// word is right for veterans, but seasoned ones took 49 of 80 such walls and veterans 181 of 203.
 const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
 
+/// About how many stones more a company has after every castle on the way, by what it throws there and what it gets.
+const GAINED: u16 = 2;
+
 /// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
 /// at so many castles before it. Where it asks for a crew only that one counts: another way that looks just hard
 /// has mostly failed there.
@@ -474,12 +484,16 @@ fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: usize) -> f32 {
     }
     let further = WayIn::ALL.map(|way| {
         let mut means = seat.means;
+        means.stones = (means.stones + GAINED).min(MOST_STONES);
         let skill = &mut means.skills[way as usize];
         *skill = skill.next();
         hopes(&seat.with(means), asked, to_come - 1)
     });
     let further = further.into_iter().fold(0.0, f32::max);
-    TEACHES * further + (1.0 - TEACHES) * hopes(seat, asked, to_come - 1)
+    let mut means = seat.means;
+    means.stones = (means.stones + GAINED).min(MOST_STONES);
+    let waits = hopes(&seat.with(means), asked, to_come - 1);
+    TEACHES * further + (1.0 - TEACHES) * waits
 }
 
 /// Whether a castle is weak against those who go in this way.
@@ -529,6 +543,10 @@ fn on_the_way(seed: u32, difficulty: Difficulty, asks: bool, build: Build) -> Sc
             scenario.garrison.archers -= FEWER_BOWS[difficulty as usize];
         }
         Build::Ironbound => scenario.gate_toughness = IRON,
+        Build::Cramped => {
+            scenario.gate_toughness = IRON;
+            scenario.cramps = HELD_CRAMPS[difficulty as usize];
+        }
         Build::Watched(more) => {
             scenario.garrison.archers += more;
             scenario.cramps = CRAMPS[WayIn::Gate as usize];
@@ -764,7 +782,7 @@ impl Campaign {
                     let there = there.map(|(index, castle)| {
                         let build = match way {
                             WayIn::Gate => Build::Watched(WATCH[index % WATCH.len()]),
-                            _ => Build::Ironbound,
+                            _ => Build::Cramped,
                         };
                         (scout_at(castle, build), castle, build)
                     });

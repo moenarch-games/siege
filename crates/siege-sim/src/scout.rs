@@ -360,7 +360,7 @@ impl Scout {
     pub fn costs(&self, way: WayIn) -> Costs {
         let asked = self.gate.map_or(0.0, |way| way.needs.people);
         let (people, stones, late) = match way {
-            WayIn::Wall => (0, 7, false),
+            WayIn::Wall => (0, 5, false),
             WayIn::Gate => {
                 let people = (FALL_AT_THE_GATE[self.means.skills[way as usize] as usize] * asked)
                     .round() as u16;
