@@ -16,7 +16,7 @@ use crate::skill::{Crew, ENOUGH, Skill, Skills};
 use crate::structure::PassageKind;
 
 /// Raised whenever a kept campaign would come out as another one.
-pub const RULES: u32 = 6;
+pub const RULES: u32 = 7;
 /// Castles on a march, with the seat.
 pub const LEGS: usize = 5;
 /// The largest company: a crew for each of the three engines.
@@ -481,10 +481,10 @@ const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
 const GAINED: u16 = 3;
 
 /// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
-/// at so many castles before it. Where it asks for a crew only that one counts: another way that looks just hard
-/// has mostly failed there.
-fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: usize) -> f32 {
-    if to_come == 0 {
+/// at the castles before it, of which some are held like the seat: there a crew that has learned nothing learns
+/// nothing. Where it asks for a crew only that one counts: another way that looks just hard has mostly failed there.
+fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: &[bool]) -> f32 {
+    let Some((&held, to_come)) = to_come.split_first() else {
         return match asked {
             None => seat.best_chance(),
             Some(WayIn::Wall) => {
@@ -493,21 +493,22 @@ fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: usize) -> f32 {
             }
             Some(way) => seat.chance(way),
         };
-    }
+    };
     let mut later = seat.means;
     later.stones = (later.stones + GAINED).min(MOST_STONES);
-    let waits = hopes(&seat.with(later), asked, to_come - 1);
+    let waits = hopes(&seat.with(later), asked, to_come);
     let ways = WayIn::ALL.map(|way| {
         let have = match way {
             WayIn::Wall => seat.means.stones,
             WayIn::Gate | WayIn::Over => seat.means.people,
         };
         let have = (f32::from(have) / TO_LEARN[way as usize]).min(1.0);
-        let teaches = TEACHES * have * have;
         let mut means = later;
         let skill = &mut means.skills[way as usize];
+        let too_much = held && asked == Some(way) && *skill == Skill::Green;
+        let teaches = if too_much { 0.0 } else { TEACHES * have * have };
         *skill = skill.next();
-        teaches * hopes(&seat.with(means), asked, to_come - 1) + (1.0 - teaches) * waits
+        teaches * hopes(&seat.with(means), asked, to_come) + (1.0 - teaches) * waits
     });
     ways.into_iter().fold(waits, f32::max)
 }
@@ -726,6 +727,32 @@ impl Campaign {
         Some(this)
     }
 
+    /// What this march is like, by the number of what is asked.
+    fn draw(&self, index: u64) -> f32 {
+        unit(u64::from(self.seed) ^ 0x7a4d_0000, index)
+    }
+
+    /// Whether the castle with work for the crew the seat asks for is held like the seat, of the two at the end of
+    /// so many castles: whether it is one for this company hangs on what its crew knows, and on its people and
+    /// stones. For the trebuchet's crew it is one before the first or the second choice. The ram's needs one lesson
+    /// and hardly a second: so there the lighter gates and the held ones take turns, and who goes on where the work is
+    /// after the lesson finds it too much, like who comes too soon.
+    fn is_held(&self, leg: usize) -> bool {
+        let first = self.draw(1) < 0.5;
+        match self.asked {
+            Some(WayIn::Gate) => (1..LEGS - 1).contains(&leg) && (leg % 2 == 1) == first,
+            Some(_) => leg == if first { 1 } else { 2 },
+            None => false,
+        }
+    }
+
+    /// Whether a castle with work for that crew that is not held so comes after the ones ahead.
+    #[must_use]
+    pub fn has_light_work_later(&self) -> bool {
+        let later = self.past.len() + 1..LEGS - 1;
+        self.asked.is_some() && later.into_iter().any(|leg| !self.is_held(leg))
+    }
+
     /// Finds the castles ahead: an easy one to begin with, then two that are not weak in the same,
     /// then the seat.
     fn look_ahead(&mut self) {
@@ -745,10 +772,8 @@ impl Campaign {
         let mut halts = Vec::new();
         // Which of them suits the crew the seat asks for.
         let mut suited = None;
-        let draw = |index| unit(u64::from(self.seed) ^ 0x7a4d_0000, index);
-        // Before one of the first two choices the castle with work is held like the seat: whether it is one for
-        // this company hangs on what its crew knows, and on its people and stones.
-        let held = leg == if draw(1) < 0.5 { 1 } else { 2 };
+        let draw = |index| self.draw(index);
+        let held = self.is_held(leg);
         // Of the other two it looks the harder of the pair once, and once the easier: so neither who always goes
         // where it is easy nor who always goes where it is hard gets there twice. A low wall that looks easy teaches
         // the trebuchet's crew without anybody meaning to, and there it looks the harder both times: who always goes
@@ -947,13 +972,15 @@ impl Campaign {
         let (_, beaten) = at_the_seat(&self.seat_if_left, held, None);
         let (means, seat) = at_the_seat(&self.seat.scout, report, Some(gives));
         let chance = scout.chance(way);
-        let to_come = LEGS - 2 - self.past.len();
+        let to_come: Vec<bool> = (self.past.len() + 1..LEGS - 1)
+            .map(|leg| self.is_held(leg))
+            .collect();
         Prospect {
             way,
             means,
             seat,
-            hopes: chance * hopes(&seat, self.asked, to_come)
-                + (1.0 - chance) * hopes(&beaten, self.asked, to_come),
+            hopes: chance * hopes(&seat, self.asked, &to_come)
+                + (1.0 - chance) * hopes(&beaten, self.asked, &to_come),
         }
     }
 
