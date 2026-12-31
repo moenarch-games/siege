@@ -24,4 +24,4 @@ That builds in `target/kits/siege-garrison`, checks what the kit may cost, and w
 
 `siege-field` takes the people's limbs from `siege-garrison`, and plants, rocks, ground and movements from asset-tooling's published kits. `lineage.json` beside the models names what they were built from. The recipes `wasteland_kit.py`, `wasteland_atlas.py`, `crypt_halls.py` and `crypt_undead.py` are copies from other games' kits, used here for their shapes and paint.
 
-The castle itself, `siege-castle`, is not here: Medieval uses it too, so it is a shared kit.
+The castle itself, `siege-castle`, is not here: Medieval uses it too, so it is a shared kit, in [kit-places](https://github.com/moenarch-games/kit-places).
