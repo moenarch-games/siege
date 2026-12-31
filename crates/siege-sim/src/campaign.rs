@@ -479,9 +479,9 @@ const TO_LEARN: [f32; 3] = [8.0, 16.0, 16.0];
 /// What is left of a company's people and stones that is beaten, by the way in it tried: as in 331
 /// sieges of the gunner.
 const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.7), (0.55, 0.45)];
-/// How often a crew of every skill opened a seat's wall that looked fair to it, beside a veteran one: the scout's
-/// word is right for veterans, but seasoned ones took 49 of 80 such walls and veterans 181 of 203.
-const AT_CRAMPS: [f32; 3] = [0.5, 0.8, 1.0];
+/// How often a crew of every skill opened a seat's wall that looked so to it, beside a veteran one: of those that ask a
+/// seasoned crew for a little more than it has, 30 of 57 fell.
+const AT_CRAMPS: [f32; 3] = [0.5, 0.9, 1.0];
 
 /// About how many stones more a company has after every castle on the way, by what it throws there and what it gets.
 const GAINED: u16 = 3;
@@ -843,7 +843,12 @@ impl Campaign {
                     stones,
                     skills,
                 });
-                let mut others: Vec<_> = other.take(PAIRS).collect();
+                // No work for that crew is more than it opens with all that the wagons carry.
+                let all = (MOST_PEOPLE, MOST_STONES);
+                let none = |it: &(Siege, u32, Build)| {
+                    is_hard(asked_of(it.0.scout(), all, Skill::Green, way))
+                };
+                let mut others: Vec<_> = other.filter(none).take(PAIRS).collect();
                 let mut suiting: Vec<_> = if held {
                     // With thick walls on a hill or behind water: with its gate bound with iron only a trebuchet
                     // gets in, with many bows over it only a ram.

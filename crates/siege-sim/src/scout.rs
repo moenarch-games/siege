@@ -68,8 +68,9 @@ const STEEP: f32 = 0.2;
 const UNTIL_LATE: f32 = 16.0;
 /// With more blows than this the gate outlasts the day.
 const IN_A_DAY: f32 = 28.0;
-/// What is left of the stones a wall takes, for crews of every skill.
-const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
+/// What is left of the stones a wall takes, for crews of every skill. Of green crews that brought about what ordinary ones ask
+/// for (0.87 to 1.05 of it), 84 of 112 opened one, so that less than that is fair.
+const OF_THE_STONES: [f32; 3] = [0.88, 0.8, 0.65];
 /// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it. Seasoned crews that
 /// brought what 0.8 asks for opened 74 of 145 seats' walls, veteran ones that brought what is asked of them 44 of 69.
 const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, SEASONED_AT_CRAMPS, 0.62];
