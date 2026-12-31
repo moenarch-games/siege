@@ -653,7 +653,7 @@ mod tests {
             learned: 8,
             ..Default::default()
         };
-        let mut astray = 0;
+        let (mut astray, mut beyond, mut instead) = (0, 0, 0);
         for seed in 6107..6119 {
             let mut campaign = Campaign::new(seed, Difficulty::Normal);
             let through = campaign.ahead()[0].scout.easiest();
@@ -667,12 +667,28 @@ mod tests {
             };
             let said = march.campaign.ahead().iter().map(|halt| {
                 let (said, _) = reason(&march, halt).expect("the seat asks for a crew");
-                assert_eq!(said.starts_with("Work"), halt.suits == Some(true), "{said}");
+                assert_eq!(
+                    !said.starts_with("No work"),
+                    halt.suits == Some(true),
+                    "{said}"
+                );
                 said
             });
-            astray += said.filter(|said| said.contains("if no stone")).count();
+            let said: Vec<_> = said.collect();
+            let count = |what: &str| said.iter().filter(|said| said.contains(what)).count();
+            astray += count("if no stone");
+            beyond += count("Too much for");
+            instead += count("one you can take now");
+            assert!(
+                count("one you can take now") <= count("Too much for"),
+                "{said:?}"
+            );
         }
         assert!(astray > 0, "a low wall beside the gate that is asked for");
+        assert!(
+            beyond > 0 && instead > 0,
+            "work that is too much, and what to do instead"
+        );
     }
 
     #[test]
