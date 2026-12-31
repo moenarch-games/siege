@@ -32,7 +32,9 @@ enum Pick {
     Hardest,
     /// Wherever the map says there is work for the crew the seat asks for, whatever else it says.
     Works,
-    /// There, too, but only while that crew has something to learn and the way it goes in by does not look hard for
+    /// The same, but at the first choice always the other one.
+    Later,
+    /// Where that work is, too, but only while that crew has something to learn and the way it goes in by does not look hard for
     /// this company, or if it has learned nothing before the last choice; else like [`Pick::Weighs`].
     Ready,
     /// Whatever looks easiest, but there never by the way that does.
@@ -47,12 +49,13 @@ enum Pick {
 /// How it chooses a castle, and the plan it follows there: none is the way the map names for the sake of
 /// the seat, and `Read` the way that looks easiest.
 type Player = (&'static str, Pick, Option<Plan>);
-const PLAYERS: [Player; 14] = [
+const PLAYERS: [Player; 15] = [
     ("easy", Pick::Cheapest, Some(Plan::Read)),
     ("hard", Pick::Hardest, Some(Plan::Read)),
     ("askew", Pick::Askew, None),
     ("right", Pick::Ready, None),
     ("works", Pick::Works, None),
+    ("later", Pick::Later, None),
     ("wrong1", Pick::Trains(1), None),
     ("wrong2", Pick::Trains(2), None),
     ("plans", Pick::Plans, None),
@@ -98,6 +101,10 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
         Pick::Cheapest | Pick::Askew => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
         Pick::Works => works(campaign).unwrap_or(0),
+        Pick::Later => match works(campaign) {
+            Some(castle) if campaign.past().len() == 1 => 1 - castle,
+            castle => castle.unwrap_or(0),
+        },
         Pick::Ready => works(campaign)
             .filter(|&castle| is_ready(campaign, &ahead[castle]))
             .unwrap_or_else(|| pick(campaign, Pick::Weighs)),
@@ -282,7 +289,9 @@ impl Dice {
 fn trained(campaign: &Campaign, halt: &Halt, how: Pick) -> Option<WayIn> {
     match how {
         Pick::Trains(off) => Some(trains(campaign, off)),
-        Pick::Works | Pick::Ready if halt.suits == Some(true) => Some(trains(campaign, 0)),
+        Pick::Works | Pick::Later | Pick::Ready if halt.suits == Some(true) => {
+            Some(trains(campaign, 0))
+        }
         _ => None,
     }
 }
@@ -307,7 +316,7 @@ fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> 
             let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
             next.unwrap_or(easiest)
         }
-        None if matches!(how, Pick::Works | Pick::Ready) => easiest,
+        None if matches!(how, Pick::Works | Pick::Later | Pick::Ready) => easiest,
         None => halt.then.map_or(easiest, |then| then.way),
         _ => easiest,
     };
