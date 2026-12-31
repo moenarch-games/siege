@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts the kits into target/KIT/kit.tar, the archives the game reads. Siege's own are packed from assets/kits. The
-# castle is shared with other games: it is asset-tooling's release `siege-castle`, as assets/siege-castle.pin.json
+# castle is shared with other games: it is kit-places' release `siege-castle`, as assets/siege-castle.pin.json
 # says. That release is rolling: one that was published anew fails here until its pin is moved, and
 # scripts/gen-parts.py run after it.
 #

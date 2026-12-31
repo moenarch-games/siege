@@ -1,4 +1,4 @@
-//! The pinned castle kit (asset-tooling's release `siege-castle`): its tar, checked against
+//! The pinned castle kit (kit-places' release `siege-castle`): its tar, checked against
 //! `assets/siege-castle.pin.json`, read into meshes, materials and textures. Kits are packed as
 //! plain tars of glTF scenes with their buffers and KTX2 (Basis Universal) textures beside them.
 

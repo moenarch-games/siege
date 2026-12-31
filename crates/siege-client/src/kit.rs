@@ -1,4 +1,4 @@
-//! What pieces look like, by the names of the castle kit (asset-tooling's `siege-castle`):
+//! What pieces look like, by the names of the castle kit (moenarch-games/kit-places' `siege-castle`):
 //! `limestone.stretcher`, `timber.door`, `granite.fragment`, `trebuchet.arm`. A piece comes in
 //! variants. People and what they have are [`folk`]'s, from `siege-garrison`. What a kit does not have, or all of it when the kit could not be read, is built here
 //! in code, so the game never waits for art.
