@@ -29,7 +29,7 @@ pub const FEWEST: u16 = 3;
 /// The stones the company goes on with beside its own: those gathered in the fields around a castle that
 /// was not taken, those cut from one that stands, and from one that lies open. With more from the last, a trebuchet's
 /// crew threw what it liked and still came everywhere with a full wagon.
-const FROM_THE_FIELDS: u16 = 3;
+const FROM_THE_FIELDS: u16 = 1;
 const FROM_WHOLE: u16 = 5;
 const FROM_BROKEN: u16 = 5;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
@@ -459,8 +459,13 @@ fn shut(seat: &Scout, asks: WayIn) -> usize {
     shut.count()
 }
 
-/// Of so many castles still to come, how many teach a crew what is wanted of them.
-const TEACHES: f32 = 0.5;
+/// Of so many castles still to come, how many teach a crew what is wanted of them, if there are the stones or the
+/// people for it by the way in that it goes; with fewer it is soon none.
+const TEACHES: f32 = 0.65;
+const TO_LEARN: [f32; 3] = [8.0, 16.0, 16.0];
+/// What is left of a company's people and stones that is beaten, by the way in it tried: as in 331
+/// sieges of the gunner.
+const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.7), (0.55, 0.45)];
 /// How often a crew of every skill opened a seat's wall that looked fair to it, beside a veteran one: the scout's
 /// word is right for veterans, but seasoned ones took 49 of 80 such walls and veterans 181 of 203.
 const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
@@ -482,18 +487,22 @@ fn hopes(seat: &Scout, asked: Option<WayIn>, to_come: usize) -> f32 {
             Some(way) => seat.chance(way),
         };
     }
-    let further = WayIn::ALL.map(|way| {
-        let mut means = seat.means;
-        means.stones = (means.stones + GAINED).min(MOST_STONES);
+    let mut later = seat.means;
+    later.stones = (later.stones + GAINED).min(MOST_STONES);
+    let waits = hopes(&seat.with(later), asked, to_come - 1);
+    let ways = WayIn::ALL.map(|way| {
+        let have = match way {
+            WayIn::Wall => seat.means.stones,
+            WayIn::Gate | WayIn::Over => seat.means.people,
+        };
+        let have = (f32::from(have) / TO_LEARN[way as usize]).min(1.0);
+        let teaches = TEACHES * have * have;
+        let mut means = later;
         let skill = &mut means.skills[way as usize];
         *skill = skill.next();
-        hopes(&seat.with(means), asked, to_come - 1)
+        teaches * hopes(&seat.with(means), asked, to_come - 1) + (1.0 - teaches) * waits
     });
-    let further = further.into_iter().fold(0.0, f32::max);
-    let mut means = seat.means;
-    means.stones = (means.stones + GAINED).min(MOST_STONES);
-    let waits = hopes(&seat.with(means), asked, to_come - 1);
-    TEACHES * further + (1.0 - TEACHES) * waits
+    ways.into_iter().fold(waits, f32::max)
 }
 
 /// Whether a castle is weak against those who go in this way.
@@ -902,15 +911,21 @@ impl Campaign {
             let means = company.means();
             (means, self.seat.scout.with(means))
         };
-        // Whoever raises a siege in time still has lost half of the company to it.
+        let of = |some: u16, left: f32| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let left = (f32::from(some) * left).round() as u16;
+            left
+        };
+        let (up, rest) = LEFT[engine];
         let held = Report {
             taken: false,
             raised: true,
-            fell: fit / 2,
+            fell: fit - of(fit, up),
+            stones: of(stones, rest),
             early: false,
             broken: false,
             through: None,
-            fell_of: self.company.crews.map(|crew| crew.fit / 2),
+            fell_of: self.company.crews.map(|crew| crew.fit - of(crew.fit, up)),
             ..report
         };
         let (_, beaten) = at_the_seat(held, None);
