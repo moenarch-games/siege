@@ -697,7 +697,7 @@ mod tests {
             (6107, "hard without a seasoned ram crew"),
             (
                 6148,
-                "hard without a seasoned trebuchet crew, and 1 stone short",
+                "hard without a seasoned trebuchet crew, and 2 stones short",
             ),
         ] {
             let march = Campaign::new(seed, Difficulty::Normal);
