@@ -1,6 +1,0 @@
-{
-  "release": "siege-castle",
-  "tar": "https://github.com/moenarch-games/kit-places/releases/download/siege-castle/siege-castle.kit.tar",
-  "sha256": "39a0b11606723b9bc81382b22b550baa79d94d44ae51a984474da70177c51fe1",
-  "manifestSha256": "96afed7ccfd01be903e066cc6d37d638870e0d06462cba3ad95224c82532c8b2"
-}

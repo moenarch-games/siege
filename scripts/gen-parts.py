@@ -25,7 +25,7 @@ MATERIALS = "limestone sandstone brick granite timber tile slate".split()
 
 
 def descriptor():
-    with tarfile.open(ROOT / "target/siege-castle/kit.tar") as tar:
+    with tarfile.open(ROOT / "target/kits/siege-castle/kit.tar") as tar:
         manifest = json.load(tar.extractfile("manifest.json"))
         for asset in manifest["assets"]:
             for attachment in asset["attachments"]:
