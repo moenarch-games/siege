@@ -383,7 +383,7 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
                     let have = halt.scout.means;
                     let folk = asks.people.saturating_sub(have.people);
                     let rocks = asks.stones.saturating_sub(have.stones);
-                    format!("{} short", lacking(folk, rocks))
+                    format!("{} short", counted(folk, rocks))
                 }
                 None => "it has to learn more first".to_owned(),
             };
@@ -495,7 +495,7 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
         return (said, EMBER_LIT);
     }
     if let Some((_, folk, rocks, way)) = lacks(|skill| skill) {
-        let said = format!("hard, {} short {}", lacking(folk, rocks), through(way));
+        let said = format!("hard, {} short {}", counted(folk, rocks), through(way));
         return (said, EMBER_LIT);
     }
     let Some((_, folk, rocks, way)) = lacks(Skill::next) else {
@@ -503,12 +503,12 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
     };
     let skill = means.skills[way as usize].next();
     let crew = format!("without a {} {} crew", skill.name(), engine(way));
-    let said = format!("hard {crew}, and {} short", lacking(folk, rocks));
+    let said = format!("hard {crew}, and {} short", counted(folk, rocks));
     (said, EMBER_LIT)
 }
 
-/// So many people and stones too few.
-fn lacking(folk: u16, rocks: u16) -> String {
+/// So many people and stones, those there are.
+fn counted(folk: u16, rocks: u16) -> String {
     let folk = (folk > 0).then(|| match folk {
         1 => "1 person".to_owned(),
         some => format!("{some} people"),
@@ -615,9 +615,8 @@ pub(super) fn told(account: &Account) -> (String, String) {
             _ => {}
         }
     } else {
-        parts.push(format!(
-            "Its people go to the seat; {cut} stones from its fields"
-        ));
+        let cut = counted(0, *cut);
+        parts.push(format!("Its people go to the seat; {cut} from its fields"));
     }
     if *back > 0 {
         parts.push(format!("{back} who were hurt are back"));
