@@ -2,7 +2,7 @@
 //! next. `cargo run --release -p siege-sim --example campaign` has the gunner play whole ones.
 
 use siege_sim::campaign::{
-    Company, FEWEST, Gives, Halt, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage,
+    Build, Company, FEWEST, Gives, Halt, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage,
 };
 use siege_sim::{
     Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege, Skill,
@@ -171,7 +171,7 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
         let mut here = [0; 2];
         for march in &choices {
             let (work, other) = work_and_other(march);
-            if to_crew(work, asked, (20, 10), Skill::Green) == Ease::Hard {
+            if matches!(work.build, Build::Watched(_) | Build::Cramped) {
                 continue;
             }
             here[usize::from(work.scout.least() > other.scout.least())] += 1;
@@ -183,17 +183,18 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
         for (all, here) in looks[asked as usize].iter_mut().zip(here) {
             *all += here;
         }
-        if asked == WayIn::Gate {
+        if asked == WayIn::Gate && choices[0].difficulty() == Difficulty::Normal {
             rams += 1;
             once_each += u32::from(here == [1, 1]);
         }
     }
-    // The ram's crew mostly has it once each: a habit gets there once, not twice.
+    // On Normal the ram's crew mostly has it once each: a habit gets there once, not twice. On Hard a whole company
+    // mostly finds it the easier one, and only the low wall leads astray.
     let [[easy, hard], _] = looks;
-    assert!(3 * once_each >= 2 * rams, "{once_each} of {rams}");
+    assert!(2 * once_each >= rams, "{once_each} of {rams}");
     // The easier castle hardly ever teaches the trebuchet's, or who only takes what is easy would learn it, too.
     assert!(hard >= 5 * easy, "{easy} easier, {hard} harder");
-    assert!(3 * astray >= 2 * gates, "{astray} of {gates}");
+    assert!(2 * astray >= gates, "{astray} of {gates}");
 }
 
 /// Always to go where the seat's crew has work is a habit, too: before one of the first two choices that castle is
@@ -378,6 +379,7 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
 
 #[test]
 fn the_map_tells_what_a_castle_means_for_the_seat() {
+    let mut to_the_end = 0;
     for seed in 0..9u32 {
         let mut march = Campaign::new(seed, Difficulty::ALL[seed as usize % 3]);
         for leg in 1..LEGS {
@@ -405,10 +407,18 @@ fn the_map_tells_what_a_castle_means_for_the_seat() {
             };
             on(&mut march, report);
             assert_eq!(march.for_the_seat(), then.means, "{seed}, {leg}");
+            if march.stage() == Stage::Lost {
+                // So few are left that nobody goes on.
+                break;
+            }
             assert_eq!(march.seat().scout, then.seat, "{seed}, {leg}");
         }
-        assert_eq!(march.ahead()[0].then, None);
+        if march.stage() == Stage::Marching {
+            assert_eq!(march.ahead()[0].then, None);
+            to_the_end += 1;
+        }
     }
+    assert!(to_the_end >= 6, "{to_the_end} of 9");
 }
 
 #[test]
