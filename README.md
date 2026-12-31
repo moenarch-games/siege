@@ -27,8 +27,8 @@ after: five castles, one company, and nothing is done over.
 - **People** who are lost stay lost. Of those who fall, two in three live if you take the castle, or leave it, with at
   least half of the day left, and one in three later. The hurt miss the next castle.
 - **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
-  Where a wall is breached or the banner's tower down, they lie in tents and miss two. Either way six stones worth
-  throwing are left. So the ram's work costs people, and the trebuchet's costs stones.
+  Where a wall is breached or the banner's tower down, they lie in tents and miss two. Whole walls also leave
+  eight stones worth throwing, broken ones six. So the ram's work costs people, and the trebuchet's costs stones.
 - **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give one.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get

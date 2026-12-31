@@ -28,9 +28,10 @@ pub const FEWEST: u16 = 3;
 
 /// The stones the company goes on with beside its own: those gathered in the fields around a castle that
 /// was not taken, those cut from one that stands, and from one that lies open. With more from the last, a trebuchet's
-/// crew threw what it liked and still came everywhere with a full wagon.
+/// crew threw what it liked and still came everywhere with a full wagon; with six from one that stands, companies that
+/// had taken a gate came with six to walls that ask for eight.
 const FROM_THE_FIELDS: u16 = 1;
-const FROM_WHOLE: u16 = 6;
+const FROM_WHOLE: u16 = 8;
 const FROM_BROKEN: u16 = 6;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
 const PEOPLE: [u16; 2] = [3, 6];

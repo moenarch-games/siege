@@ -249,7 +249,7 @@ fn how_a_castle_is_taken_decides_who_lives_and_what_it_leaves() {
     };
     let (company, account) = after(whole);
     assert_eq!((company.fit, company.hurt), (had.fit - 9, [6, 0]));
-    assert_eq!(account.found, 6);
+    assert_eq!((account.found, account.cut), (6, 8));
     let (late, _) = after(Report {
         early: false,
         ..whole
@@ -260,7 +260,7 @@ fn how_a_castle_is_taken_decides_who_lives_and_what_it_leaves() {
         ..whole
     });
     assert_eq!(broken.hurt, [0, 6], "no roof to mend under");
-    assert_eq!(rubble.cut, account.cut, "nor more stones");
+    assert_eq!(rubble.cut, 6, "and fewer whole stones");
     let left = Report {
         taken: false,
         ..whole
