@@ -87,8 +87,11 @@ const FROM_BEHIND: u16 = 2;
 const LIGHT: f32 = 0.42;
 /// How many archers more its lord has called away, by difficulty. With all of them a ram that no stone helps, with
 /// a green crew, took 7 of 14 such gates on Hard and lost most of its people there, and 12 of 15 with five fewer; on
-/// Normal it took 39 of 63 at the first castle, where nobody chose to go.
-const FEWER_BOWS: [u16; 3] = [0, 4, 5];
+/// Normal, too, the lesson is not for whoever comes with few people.
+const FEWER_BOWS: [u16; 3] = [0, 0, 5];
+/// The same at the first castle of a march to a seat that asks for the trebuchet's crew. On Normal the ram took 39
+/// of 63 of them with all their archers, and nobody chose to go there.
+const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
 /// How many archers more, one after the other, a castle has over a gate that is [held](Build::Watched) like the
 /// seat's; and what such a castle takes of an ordinary company whose crew has taken one castle: by the draw from
 /// just fair to what only a full one has. A crew that has learned nothing is beaten there.
@@ -244,8 +247,8 @@ impl Company {
 pub enum Build {
     #[default]
     Own,
-    /// With lighter doors, for the ram's crew to learn on.
-    Light,
+    /// With lighter doors, for the ram's crew to learn on, and so many archers fewer.
+    Light(u16),
     /// With a gate bound with iron: no ram breaks it.
     Ironbound,
     /// Held like a seat that asks for the ram: with so many archers more, who watch the gate, and walls no stone
@@ -548,9 +551,9 @@ fn on_the_way(seed: u32, difficulty: Difficulty, asks: bool, build: Build) -> Sc
     }
     match build {
         Build::Own => {}
-        Build::Light => {
+        Build::Light(fewer) => {
             scenario.gate_toughness *= LIGHT;
-            scenario.garrison.archers -= FEWER_BOWS[difficulty as usize];
+            scenario.garrison.archers -= fewer;
         }
         Build::Ironbound => scenario.gate_toughness = IRON,
         Build::Cramped => {
@@ -740,16 +743,19 @@ impl Campaign {
         // this company hangs on what its crew knows, and on its people and stones.
         let held = leg == if draw(1) < 0.5 { 1 } else { 2 };
         // Of the other two it looks the harder of the pair once, and once the easier: so neither who always goes
-        // where it is easy nor who always goes where it is hard gets there twice.
-        let harder = (draw(0) < 0.5) == (leg < 3);
+        // where it is easy nor who always goes where it is hard gets there twice. A low wall that looks easy teaches
+        // the trebuchet's crew without anybody meaning to, and there it looks the harder both times: who always goes
+        // where it is hard is beaten where it is held.
+        let harder = self.asked == Some(WayIn::Wall) || (draw(0) < 0.5) == (leg < 3);
         // No ram gets into a castle that does not suit its crew. Where the seat asks for the trebuchet's, the
         // ram's has mostly learned at the first castle and finds every plain gate easy: there an ironbound one
         // makes the harder castle of the two.
+        let level = self.difficulty as usize;
         let build = |suits: bool| match self.asked {
-            Some(WayIn::Gate) if suits => Build::Light,
+            Some(WayIn::Gate) if suits => Build::Light(FEWER_BOWS[level]),
             Some(WayIn::Gate) => Build::Ironbound,
             // The first castle teaches the ram's crew then.
-            Some(_) if leg == 0 => Build::Light,
+            Some(_) if leg == 0 => Build::Light(FEWER_AT_FIRST[level]),
             Some(_) if !held && suits == harder => Build::Ironbound,
             _ => Build::Own,
         };

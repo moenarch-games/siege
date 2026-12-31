@@ -162,32 +162,37 @@ fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) 
 /// low wall beside the gate looks easier: so no habit trains its crew.
 #[test]
 fn looks_do_not_tell_which_castle_is_the_right_one() {
-    let (mut easier, mut harder, mut both) = (0, 0, 0);
+    // By the crew asked for: how often the castle with work looks easier and harder, where it is not held.
+    let mut looks = [[0; 2]; 2];
+    let (mut once_each, mut rams) = (0, 0);
     let (mut gates, mut astray) = (0, 0);
     for seed in 0..24 {
         let (asked, choices) = choices(seed);
-        let mut looks = [0; 2];
+        let mut here = [0; 2];
         for march in &choices {
             let (work, other) = work_and_other(march);
             if to_crew(work, asked, (20, 10), Skill::Green) == Ease::Hard {
                 continue;
             }
-            looks[usize::from(work.scout.least() > other.scout.least())] += 1;
+            here[usize::from(work.scout.least() > other.scout.least())] += 1;
             if asked == WayIn::Gate {
                 gates += 1;
                 astray += u32::from(work.scout.easiest() == Some(WayIn::Wall));
             }
         }
-        easier += looks[0];
-        harder += looks[1];
-        both += u32::from(looks == [1, 1]);
+        for (all, here) in looks[asked as usize].iter_mut().zip(here) {
+            *all += here;
+        }
+        if asked == WayIn::Gate {
+            rams += 1;
+            once_each += u32::from(here == [1, 1]);
+        }
     }
-    assert!(
-        easier >= 16 && harder >= 16,
-        "{easier} easier, {harder} harder"
-    );
-    // On most marches once each: a habit gets there once, not twice.
-    assert!(both >= 16, "{both} of 24");
+    // The ram's crew mostly has it once each: a habit gets there once, not twice.
+    let [[easy, hard], _] = looks;
+    assert!(3 * once_each >= 2 * rams, "{once_each} of {rams}");
+    // The easier castle hardly ever teaches the trebuchet's, or who only takes what is easy would learn it, too.
+    assert!(hard >= 5 * easy, "{easy} easier, {hard} harder");
     assert!(3 * astray >= 2 * gates, "{astray} of {gates}");
 }
 
@@ -384,16 +389,17 @@ fn the_map_tells_what_a_castle_means_for_the_seat() {
             // Taken for just what it usually costs, and those who fall are of the band that did it.
             let engine = then.way as usize;
             let band = [6, 8, 16][engine].min(fit);
+            let fell = costs.people.min(fit);
             let mut fell_of = [0; 3];
-            fell_of[engine] = (costs.people * crews[engine].fit).div_ceil(band);
+            fell_of[engine] = (fell * crews[engine].fit).div_ceil(band.max(1));
             let report = Report {
                 castle,
-                fell: costs.people,
+                fell,
                 stones: march.company().stones.saturating_sub(costs.stones),
                 early: !costs.late,
                 broken: then.way == WayIn::Wall,
                 through: Some(then.way),
-                learned: band.min(fit - costs.people),
+                learned: band.min(fit - fell),
                 fell_of,
                 ..CLEAN
             };
@@ -511,7 +517,7 @@ fn a_siege_of_the_march_is_played_with_what_the_company_has() {
         Report {
             taken: false,
             fell: 10,
-            stones: 0,
+            stones: 2,
             ..CLEAN
         },
     );

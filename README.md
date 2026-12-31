@@ -29,7 +29,7 @@ after: five castles, one company, and nothing is done over.
 - **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
   Where a wall is breached or the banner's tower down, they lie in tents and miss two. Either way five stones worth
   throwing are left. So the ram's work costs people, and the trebuchet's costs stones.
-- **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give three.
+- **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give one.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
   well. One of the two always has work for the crew the seat asks for, and the map says which; it gives less.
@@ -42,11 +42,11 @@ after: five castles, one company, and nothing is done over.
   crew that has learned nothing is beaten there, and what it costs in people or stones is missing afterwards; one that has
   taken a castle may do it, if the company has the people or the stones. The map says what you are short of, and when the
   other castle is the one to take now.
-- **Who is in first has learned it.** A castle with work for the ram's crew has light doors, on Hard with few bows
+- **Who is in first has learned it.** A castle with work for the ram's crew has light doors with fewer bows
   over them, and beside its gate a low wall, which looks easier. But stones that open the wall teach the trebuchet's
   crew: whoever wants to train the ram keeps them off it.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
-  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
+  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but one stone from its
   fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
 - **Your crews learn.** The crew by whose engine you came in is seasoned from the next castle on, and after a second one
   veteran. See below.

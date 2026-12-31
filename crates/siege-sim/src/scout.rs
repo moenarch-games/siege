@@ -68,6 +68,9 @@ const IN_A_DAY: f32 = 28.0;
 const OF_THE_STONES: [f32; 3] = [1.0, 0.8, 0.65];
 /// The same of a wall that is cramped with iron, and of what bars it: light stones hardly crack it.
 const OF_THE_STONES_AT_CRAMPS: [f32; 3] = [1.3, 0.8, 0.62];
+/// Every stone a cramped wall takes beyond so many counts twice: seasoned crews opened 2 of 11 high ones that looked
+/// just fair without that.
+const HIGH_AT_CRAMPS: f32 = 10.0;
 const OF_THE_BOWS: [f32; 3] = [1.0, 0.7, 0.7];
 /// Stones for every timber the garrison has to bar a breach with, beside an ordinary one's.
 const AT_A_BARRICADE: f32 = 0.75;
@@ -424,7 +427,8 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let stones = if siege.scenario().cramps > NO_STONE {
         NO_WAY
     } else if cramped {
-        (whole + barred) * OF_THE_STONES_AT_CRAMPS[skill as usize]
+        (whole + (whole - HIGH_AT_CRAMPS).max(0.0) + barred)
+            * OF_THE_STONES_AT_CRAMPS[skill as usize]
     } else {
         whole * OF_THE_STONES[skill as usize] + barred
     };
