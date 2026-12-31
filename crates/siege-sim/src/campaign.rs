@@ -843,11 +843,13 @@ impl Campaign {
                     stones,
                     skills,
                 });
-                // No work for that crew is more than it opens with all that the wagons carry.
-                let all = (MOST_PEOPLE, MOST_STONES);
-                let none = |it: &(Siege, u32, Build)| {
-                    is_hard(asked_of(it.0.scout(), all, Skill::Green, way))
+                // No work for that crew is what it mostly does not open with all that the wagons carry.
+                let all = Means {
+                    people: MOST_PEOPLE,
+                    stones: MOST_STONES,
+                    ..Means::default()
                 };
+                let none = |it: &(Siege, u32, Build)| it.0.scout().with(all).chance(way) < 0.5;
                 let mut others: Vec<_> = other.filter(none).take(PAIRS).collect();
                 let mut suiting: Vec<_> = if held {
                     // With thick walls on a hill or behind water: with its gate bound with iron only a trebuchet
