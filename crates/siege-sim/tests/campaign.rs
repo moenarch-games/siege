@@ -484,7 +484,7 @@ fn castles_left_behind_stand_at_the_seat() {
     let way = clean.asked().unwrap();
     let own = Castle::seat(clean.seat().seed, Difficulty::Normal, way).garrison;
     assert!(garrison(&clean).archers > own.archers);
-    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 8);
+    assert!(garrison(&skipped).archers >= garrison(&clean).archers + 16);
     assert_eq!(skipped.left_behind(), 4);
     let siege = Siege::new(skipped.scenario(0).unwrap());
     assert_eq!(

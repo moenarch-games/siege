@@ -5,7 +5,9 @@
 use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side, judged};
 use crate::march::March;
 use render_engine::glam::{Vec2, Vec4};
-use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, More, Stage};
+use siege_sim::campaign::{
+    Account, Company, FROM_BEHIND, Gives, Halt, LEGS, MOST_STONES, More, Stage,
+};
 use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
@@ -571,7 +573,7 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; each castle left untaken sends 2 archers"),
+        0 => format!("{more}; each castle left untaken sends {FROM_BEHIND} archers"),
         1 => format!("{more}, with those of the castle you left"),
         some => format!("{more}, with those of the {some} castles you left"),
     }

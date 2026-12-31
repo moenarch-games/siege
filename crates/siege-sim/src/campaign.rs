@@ -30,8 +30,8 @@ pub const FEWEST: u16 = 3;
 /// was not taken, those cut from one that stands, and from one that lies open. With more from the last, a trebuchet's
 /// crew threw what it liked and still came everywhere with a full wagon.
 const FROM_THE_FIELDS: u16 = 1;
-const FROM_WHOLE: u16 = 5;
-const FROM_BROKEN: u16 = 5;
+const FROM_WHOLE: u16 = 6;
+const FROM_BROKEN: u16 = 6;
 /// What a village or a quarry gives: at the castle that looks easier, and at the other.
 const PEOPLE: [u16; 2] = [3, 6];
 const STONES: [u16; 2] = [3, 6];
@@ -81,8 +81,9 @@ const PREPARED: [&[More]; 2] = {
 /// The archers and men-at-arms its lord has called from every castle on the way, where he has prepared: so
 /// that a siege there goes by how it is led more than by luck, and it is the seat that asks for something.
 const CALLED: (u16, u16) = (2, 1);
-/// The archers that get to it from every castle left untaken.
-const FROM_BEHIND: u16 = 2;
+/// The archers that get to it from every castle left untaken. With two of them, who already knew the ram could go to
+/// the castle that is too much, leave it at once, and win as often as who had taken the other one.
+pub const FROM_BEHIND: u16 = 4;
 /// How much of its own a strong gate bears with lighter doors: as much as a weak one.
 const LIGHT: f32 = 0.42;
 /// How many archers more its lord has called away, by difficulty. With all of them a ram that no stone helps, with
@@ -407,6 +408,8 @@ pub struct Campaign {
     past: Vec<Account>,
     ahead: Vec<Halt>,
     seat: Halt,
+    /// How that would look with the archers of one more castle left untaken.
+    seat_if_left: Scout,
     /// What it has beside its own, and the crew it asks for by that.
     more: More,
     asked: Option<WayIn>,
@@ -475,7 +478,7 @@ const LEFT: [(f32, f32); 3] = [(0.7, 0.4), (0.7, 0.7), (0.55, 0.45)];
 const AT_CRAMPS: [f32; 3] = [0.5, 0.7, 1.0];
 
 /// About how many stones more a company has after every castle on the way, by what it throws there and what it gets.
-const GAINED: u16 = 2;
+const GAINED: u16 = 3;
 
 /// How likely the seat is to fall in the end to a company it looks so to, with what its crews may still learn
 /// at so many castles before it. Where it asks for a crew only that one counts: another way that looks just hard
@@ -698,6 +701,7 @@ impl Campaign {
                 build: Build::Own,
                 then: None,
             },
+            seat_if_left: *siege.scout(),
             more,
             asked,
             first: None,
@@ -732,6 +736,9 @@ impl Campaign {
             self.ahead = vec![self.seat.clone()];
             return;
         }
+        let mut if_left = self.at_the_gates(&self.seat, true);
+        if_left.garrison.archers += FROM_BEHIND;
+        self.seat_if_left = *Siege::new(if_left).scout();
         let stream = move |index: u64| 1000 * (leg as u64 + 1) + index;
         let plain = |castle| on_the_way(castle, self.difficulty, false, Build::Own);
         let siege = |castle| Siege::new(plain(castle));
@@ -914,11 +921,11 @@ impl Campaign {
             learned: band.min(fit - fell),
             fell_of,
         };
-        let at_the_seat = |report, gives| {
+        let at_the_seat = |seat: &Scout, report, gives| {
             let (company, _) = self.company.after(report, gives);
             let company = company.after_castles(LEGS - 2 - self.past.len());
             let means = company.means();
-            (means, self.seat.scout.with(means))
+            (means, seat.with(means))
         };
         let of = |some: u16, left: f32| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -937,8 +944,8 @@ impl Campaign {
             fell_of: self.company.crews.map(|crew| crew.fit - of(crew.fit, up)),
             ..report
         };
-        let (_, beaten) = at_the_seat(held, None);
-        let (means, seat) = at_the_seat(report, Some(gives));
+        let (_, beaten) = at_the_seat(&self.seat_if_left, held, None);
+        let (means, seat) = at_the_seat(&self.seat.scout, report, Some(gives));
         let chance = scout.chance(way);
         let to_come = LEGS - 2 - self.past.len();
         Prospect {

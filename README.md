@@ -27,7 +27,7 @@ after: five castles, one company, and nothing is done over.
 - **People** who are lost stay lost. Of those who fall, two in three live if you take the castle, or leave it, with at
   least half of the day left, and one in three later. The hurt miss the next castle.
 - **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
-  Where a wall is breached or the banner's tower down, they lie in tents and miss two. Either way five stones worth
+  Where a wall is breached or the banner's tower down, they lie in tents and miss two. Either way six stones worth
   throwing are left. So the ram's work costs people, and the trebuchet's costs stones.
 - **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give one.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
@@ -48,7 +48,7 @@ after: five castles, one company, and nothing is done over.
   crew: whoever wants to train the ram keeps them off it.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
   dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but one stone from its
-  fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
+  fields, and four archers of it go to the last one. That can be the price of letting the hurt come back first.
 - **Your crews learn.** The crew by whose engine you came in is seasoned from the next castle on, and after a second one
   veteran. See below.
 - **The last castle is the seat**, strong in everything but one: only the crew of one engine, the trebuchet

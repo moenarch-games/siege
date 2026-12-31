@@ -12,9 +12,9 @@
 //! or `Asked`: the one the seat asks for, or `Others`), with a crew of the skill `SKILL` (0 to 2) for it,
 //! and adds up how the scout's word held; `castle` does so with the castles of those seeds.
 
-use siege_sim::campaign::{Company, FEWEST, Gives, Halt, Report, Stage};
+use siege_sim::campaign::{Company, FEWEST, Gives, Halt, LEGS, Report, Stage};
 use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, shot_at};
-use siege_sim::{Campaign, Difficulty, Ease, Outcome, Scenario, Scout, Siege, WayIn};
+use siege_sim::{Campaign, Difficulty, Ease, Outcome, Scenario, Scout, Siege, Skill, WayIn};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ enum Pick {
     /// Wherever the map says there is work for the crew the seat asks for, whatever else it says.
     Works,
     /// There, too, but only while that crew has something to learn and the way it goes in by does not look hard for
-    /// this company; else like [`Pick::Weighs`].
+    /// this company, or if it has learned nothing before the last choice; else like [`Pick::Weighs`].
     Ready,
     /// Whatever looks easiest, but there never by the way that does.
     Askew,
@@ -117,11 +117,20 @@ fn works(campaign: &Campaign) -> Option<usize> {
         .position(|suits| suits == Some(true))
 }
 
+/// Whether only the seat comes after the castles ahead.
+fn is_last_choice(campaign: &Campaign) -> bool {
+    campaign.past().len() == LEGS - 2
+}
+
 /// Whether the crew the seat asks for has something to learn there and does not look too weak for it.
 fn is_ready(campaign: &Campaign, halt: &Halt) -> bool {
     let way = trains(campaign, 0);
     let knows = campaign.company().skills()[way as usize];
-    knows < siege_sim::Skill::Veteran && halt.scout.ease_of(way) != Some(Ease::Hard)
+    match knows {
+        Skill::Veteran => false,
+        Skill::Green if is_last_choice(campaign) => true,
+        _ => halt.scout.ease_of(way) != Some(Ease::Hard),
+    }
 }
 
 fn said_of(way: WayIn) -> &'static str {
@@ -285,7 +294,8 @@ fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> 
     let way = match plan {
         _ if last => easiest,
         None if let Some(way) = trained(campaign, halt, how) => {
-            if halt.scout.chance(way) > 0.5 {
+            let must = how == Pick::Ready && is_last_choice(campaign);
+            if must || halt.scout.chance(way) > 0.5 {
                 way
             } else {
                 easiest
@@ -520,7 +530,7 @@ fn begun(seed: u32, difficulty: Difficulty) -> Campaign {
 fn asks(seed: u32, difficulty: Difficulty) {
     let campaign = Campaign::new(seed, difficulty);
     let ways = WayIn::ALL.map(|way| {
-        let by = siege_sim::Skill::ALL.map(|skill| {
+        let by = Skill::ALL.map(|skill| {
             let mut skills = siege_sim::Skills::default();
             skills[way as usize] = skill;
             let means = siege_sim::Means {
@@ -551,7 +561,7 @@ fn ahead(seed: u32, difficulty: Difficulty) {
         let way = |takes: Option<f32>| takes.map_or("-".to_owned(), |t| format!("{t:.2}"));
         // What the crew the seat asks for finds there once it has taken one castle and once it has taken two.
         let taught = |asked: WayIn| {
-            let known = siege_sim::Skill::ALL.map(|skill| {
+            let known = Skill::ALL.map(|skill| {
                 let mut means = halt.scout.means;
                 (means.people, means.stones) = (20, 10);
                 means.skills[asked as usize] = skill;
@@ -620,7 +630,7 @@ fn try_the_seat(
     (scenario.company, scenario.stones) = (people, stones);
     let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
     scenario.skills = Default::default();
-    scenario.skills[way as usize] = siege_sim::Skill::ALL[skill];
+    scenario.skills[way as usize] = Skill::ALL[skill];
     scenario.crews[way as usize] = if skill > 0 {
         [6, 8, 16][way as usize]
     } else {
