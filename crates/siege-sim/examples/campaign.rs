@@ -642,13 +642,6 @@ fn try_the_seat(
     {
         return None;
     }
-    // To try a stronger seat out.
-    let more = |name| std::env::var(name).map_or(0.0, |v| v.parse::<f32>().expect("a number"));
-    scenario.garrison.archers += more("BOWS") as u16;
-    scenario.gate_toughness *= 1.0 + more("DOORS");
-    scenario.garrison.rocks += more("ROCKS") as u16;
-    scenario.garrison.spread *= 1.0 - more("AIM");
-    scenario.garrison.rest *= 1.0 - more("AIM");
     let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
     scenario.skills = Default::default();
     scenario.skills[way as usize] = Skill::ALL[skill];
@@ -698,20 +691,6 @@ fn try_the_seat(
     let mut thrown = 0;
     while let Some(commands) = captain.commands(&siege, &mut lay) {
         siege.tick(&commands);
-        if siege.ticks().is_multiple_of(300) && std::env::var("TRACE").is_ok() {
-            let muster = siege.besiegers().muster(siege.people(), 1);
-            let ram = siege
-                .ram()
-                .map(|(_, ram)| (ram.state(), ram.way(), ram.is_going_back()));
-            println!(
-                "{}s {ram:?} {muster:?} rest {:?} t{:?} archers {:?} stones {}",
-                siege.ticks() / 60,
-                siege.besiegers().resting(siege.people()),
-                siege.besiegers().muster(siege.people(), 0),
-                siege.garrison().strength(siege.people()),
-                siege.stones()
-            );
-        }
         if siege.shots().len() != thrown {
             thrown = siege.shots().len();
             let low = siege.breach().map_or(0.0, |breach| breach.height);
@@ -800,85 +779,6 @@ fn seats((from, to): (u32, u32), (difficulty, seat): (Difficulty, bool), compani
     }
 }
 
-/// Has crews that have learned nothing take the ram alone to castles with a low wall and light doors, as the ram's crew
-/// does that is to learn: how often the scout's word for it holds. `FEWER` archers are away.
-fn lessons((from, to): (u32, u32), difficulty: Difficulty, companies: &[(u16, u16)]) {
-    let practice = Practice::new();
-    let number = |name| std::env::var(name).map_or(0.0, |v| v.parse::<f32>().expect("a number"));
-    let fewer = number("FEWER") as u16;
-    // Held like the seat instead, by so many archers more, against crews of this skill.
-    let held = std::env::var("HELD").is_ok();
-    let (more, aim, skill) = (
-        number("BOWS") as u16,
-        number("AIM"),
-        number("SKILL") as usize,
-    );
-    let jobs: Vec<_> = (from..=to)
-        .filter(|&seed| {
-            !siege_sim::Castle::generate(seed, difficulty)
-                .strong
-                .against(if held { WayIn::Gate } else { WayIn::Wall })
-        })
-        .flat_map(|seed| companies.iter().map(move |&company| (seed, company)))
-        .collect();
-    let next = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..threads() {
-            scope.spawn(|| {
-                while let Some(&(seed, (people, stones))) =
-                    jobs.get(next.fetch_add(1, Ordering::Relaxed))
-                {
-                    let mut scenario = Scenario::castle(seed, difficulty);
-                    scenario.garrison.archers = scenario.garrison.archers + more - 2 - fewer;
-                    scenario.garrison.guards -= 1;
-                    scenario.garrison.spread *= 1.0 - aim;
-                    scenario.garrison.rest *= 1.0 - aim;
-                    if held {
-                        scenario.cramps = 30.0;
-                    } else {
-                        scenario.gate_toughness *= 0.42;
-                    }
-                    scenario.skills[1] = Skill::ALL[skill];
-                    scenario.crews[1] = if skill > 0 { 8 } else { 0 };
-                    (scenario.company, scenario.stones) = (people, stones);
-                    let mut siege = Siege::new(scenario);
-                    let scout = *siege.scout();
-                    let Some(gate) = scout.gate.filter(|gate| held || gate.takes < 1.4) else {
-                        continue;
-                    };
-                    let mut lay = |siege: &Siege, mark| shot_at(siege, &practice, Heeds::ALL, mark);
-                    let mut captain = Captain::new(if held { Plan::Both } else { Plan::Ram }, Crew::GOOD, Heeds::ALL);
-                    let mut enough = None;
-                    while let Some(commands) = captain.commands(&siege, &mut lay) {
-                        siege.tick(&commands);
-                        if enough.is_none() && siege.ticks().is_multiple_of(60) && has_had_enough(&siege) {
-                            let (up, _) = siege.besiegers().strength(siege.people());
-                            let holds = siege.gate().map_or(1.0, |gate| gate.holds());
-                            enough = Some((siege.ticks() / 60, up, holds));
-                        }
-                    }
-                    let (up, _) = siege.besiegers().strength(siege.people());
-                    let through = siege.won_through().map_or("-", said_of);
-                    let holds = siege.gate().map_or(1.0, |gate| gate.holds());
-                    let (when, then, held) = enough.unwrap_or((0, 0, 0.0));
-                    println!(
-                        "LESSON;{};{seed};{people};{stones};{:.3};{};{};{};{};{:.3};{};{through};{up};{holds:.2};{};{when};{then};{held:.2}",
-                        difficulty.name(),
-                        gate.takes,
-                        gate.bows,
-                        gate.blows,
-                        gate.water,
-                        gate.portcullis,
-                        gate.steepest,
-                        siege.garrison().spec().archers,
-                        siege.ticks() / 60,
-                    );
-                }
-            });
-        }
-    });
-}
-
 /// How many are played at once: `THREADS`, or two.
 fn threads() -> usize {
     let threads = std::env::var("THREADS").ok().and_then(|n| n.parse().ok());
@@ -895,8 +795,7 @@ fn main() {
     let dice = args.first().is_some_and(|arg| arg == "dice");
     let asks_only = args.first().is_some_and(|arg| arg == "asks");
     let all_ways = args.first().is_some_and(|arg| arg == "tree");
-    let learns = args.first().is_some_and(|arg| arg == "lesson");
-    let args = &args[usize::from(only_lists || tries || dice || asks_only || all_ways || learns)..];
+    let args = &args[usize::from(only_lists || tries || dice || asks_only || all_ways)..];
     let number = |i: usize| args[i].parse::<u32>().expect("a seed");
     let (from, to) = (number(0), number(1));
     let difficulty = Difficulty::named(&args[2]).expect("easy, normal or hard");
@@ -909,16 +808,13 @@ fn main() {
     if only_lists {
         return (from..=to).for_each(|seed| ahead(seed, difficulty));
     }
-    if tries || learns {
+    if tries {
         let company = |arg: &String| {
             let (people, stones) = arg.split_once(':').expect("PEOPLE:STONES");
             let number = |text: &str| text.parse().expect("a number");
             (number(people), number(stones))
         };
         let companies: Vec<_> = args[3..].iter().map(company).collect();
-        if learns {
-            return lessons((from, to), difficulty, &companies);
-        }
         return seats((from, to), (difficulty, seat), &companies);
     }
     let named = &args[3..];

@@ -88,15 +88,15 @@ pub const FROM_BEHIND: u16 = 4;
 const LIGHT: f32 = 0.42;
 /// How many archers more its lord has called away, by difficulty: so that a lesson hangs on who goes there and not on
 /// luck. Of green crews of 20 that took the ram alone to a dry gate, on Normal 53 of 71 got in with all these archers
-/// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer. Over water it was 10 of 33, and eleven of the
-/// twenty fell.
+/// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer; on marches with these numbers 52 of 54 and 53 of
+/// 57 that it looked fair to. Over water it was 10 of 33, and eleven of the twenty fell.
 const FEWER_BOWS: [u16; 3] = [0, 5, 8];
 /// The same at the first castle of a march to a seat that asks for the trebuchet's crew. On Normal the ram took 39
 /// of 63 of them with all their archers, and nobody chose to go there.
 const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
 /// How many archers more a castle has over a gate that is [held](Build::Watched) like the seat's; and what one with
-/// walls held so takes of an ordinary company whose crew has taken one castle: by the draw from just fair to what
-/// only a full one has. A crew that has learned nothing is beaten at either.
+/// walls held so takes of an ordinary company whose crew has taken one castle, in what is [beside](BESIDE_FAIR) fair for
+/// it: by the draw from fair to a little more. A crew that has learned nothing is beaten at either.
 const WATCH: u16 = 22;
 const HELD_TAKES: [f32; 2] = [0.72, 1.0];
 const HELD_OF: usize = 15;
@@ -434,7 +434,8 @@ const WHOLE: (u16, u16) = (22, 11);
 const MANY: (u16, u16) = (27, 12);
 
 /// How much more than what is fair a seat, or a castle held like it, may take of a company whose crew has taken one
-/// castle, by the way in: at a wall it is a veteran crew that brings it off, and a seasoned one with all the stones there are may.
+/// castle, by the way in: a wall is for a veteran crew, and a seasoned one opens it only with nearly all the stones that
+/// the wagons carry.
 const BESIDE_FAIR: [f32; 2] = [1.2, 1.0];
 
 /// How much of ordinary means the easiest way into a castle takes.
@@ -742,8 +743,8 @@ impl Campaign {
     /// Whether the castle with work for the crew the seat asks for is held like the seat, of the two at the end of
     /// so many castles: whether it is one for this company hangs on what its crew knows, and on its people and
     /// stones. For the trebuchet's crew it is one before the first or the second choice. The ram's needs one lesson
-    /// and hardly a second: so there the lighter gates and the held ones take turns, and who goes on where the work is
-    /// after the lesson finds it too much, like who comes too soon.
+    /// and hardly a second: so there the lighter gates and the held ones take turns, and nobody who looks goes to the
+    /// seat without that lesson.
     fn is_held(&self, leg: usize) -> bool {
         let first = self.draw(1) < 0.5;
         match self.asked {
@@ -793,8 +794,8 @@ impl Campaign {
         let mut suited = None;
         let draw = |index| self.draw(index);
         let held = self.is_held(leg);
-        // Of the other two it looks the harder of the pair once, and once the easier: so neither who always goes
-        // where it is easy nor who always goes where it is hard gets there twice. A low wall that looks easy teaches
+        // Else it looks the harder of the pair or the easier, by turns: so neither who always goes where it is easy nor
+        // who always goes where it is hard gets there every time. A low wall that looks easy teaches
         // the trebuchet's crew without anybody meaning to, and there it looks the harder both times: who always goes
         // where it is hard is beaten where it is held.
         let harder = self.asked == Some(WayIn::Wall) || (draw(0) < 0.5) == (leg < 3);
