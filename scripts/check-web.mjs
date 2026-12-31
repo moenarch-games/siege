@@ -193,9 +193,10 @@ try {
   await until("a castle of its own again", (s) => !s.march);
 
   // On a march to a seat that asks for a crew the map says of each castle whether it has work for that crew.
+  // Before the first choice of this one that work is too much for whoever has not learned it.
   const asks = new URL(url);
   asks.searchParams.delete("seed");
-  asks.searchParams.set("campaign", "6107");
+  asks.searchParams.set("campaign", "6178");
   asks.searchParams.set("difficulty", "normal");
   await navigate(asks.href);
   await until("a march to a seat that asks for a crew", (s) => s.march?.map && s.buttons["March(0)"]);

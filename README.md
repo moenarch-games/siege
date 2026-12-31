@@ -35,14 +35,15 @@ after: five castles, one company, and nothing is done over.
   well. One of the two always has work for the crew the seat asks for, and the map says which; it gives less.
   The other has none, for its walls are too strong for stones or its gate is bound with iron, and gives more. The first
   castle, where there is no choice, has none either.
-- **Looks do not tell which is the right one.** Of the castles with work for that crew one looks harder than the other
-  castle and one easier, so neither taking what is easy nor taking what is hard leads there twice. The map says in a line
-  what each castle is to that crew. Once the crew knows its engine, what the other castle gives may be worth more.
+- **Looks do not tell which is the right one.** Where the seat asks for the ram, the castle with work for its
+  crew is the harder of the two once and the easier once; where it asks for the trebuchet, it is the harder one, but once
+  too hard. So neither taking what is easy nor taking what is hard is enough. The map says in a line what each castle is
+  to that crew. Once the crew knows its engine, what the other castle gives may be worth more.
 - **Sometimes the work is too much.** Before the second or the third castle, the one with work is held like the seat. A
   crew that has learned nothing is beaten there, and what it costs in people or stones is missing afterwards; one that has
   taken a castle may do it, if the company has the people or the stones. The map says what you are short of, and when the
   other castle is the one to take now.
-- **Who is in first has learned it.** A castle with work for the ram's crew has light doors with fewer bows
+- **Who is in first has learned it.** A castle with work for the ram's crew has light doors, on Hard with few bows
   over them, and beside its gate a low wall, which looks easier. But stones that open the wall teach the trebuchet's
   crew: whoever wants to train the ram keeps them off it.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
