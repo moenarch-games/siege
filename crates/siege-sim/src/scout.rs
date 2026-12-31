@@ -303,6 +303,12 @@ impl Scout {
         }
     }
 
+    /// How a way in looks; none if there is no such way.
+    #[must_use]
+    pub fn ease_of(&self, way: WayIn) -> Option<Ease> {
+        self.takes(way).map(Ease::of)
+    }
+
     /// The fewest people and stones with which a way in looks fair; none if there is no such way, or if
     /// no company could bring them, with a crew of `skill` at its engine.
     #[must_use]

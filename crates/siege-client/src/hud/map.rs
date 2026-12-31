@@ -370,8 +370,24 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
     let way = march.campaign.asked()?;
     let skill = march.campaign.company().skills()[way as usize];
     let crew = engine(way);
+    let is_hard = |halt: &Halt| halt.scout.ease_of(way) == Some(Ease::Hard);
+    let mut ahead = march.campaign.ahead().iter();
+    let work = ahead.find(|halt| halt.suits == Some(true));
     Some(match (halt.suits?, skill) {
         (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) if is_hard(halt) => {
+            let takes = match halt.scout.asks(way, skill) {
+                Some(asks) => {
+                    let have = halt.scout.means;
+                    let folk = asks.people.saturating_sub(have.people);
+                    let rocks = asks.stones.saturating_sub(have.stones);
+                    format!("{} short", lacking(folk, rocks))
+                }
+                None => "it has to learn more first".to_owned(),
+            };
+            let said = format!("Too much for the seat's {crew} crew: {takes}");
+            (said, EMBER_LIT)
+        }
         (true, _) => {
             let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
             let though = match easier {
@@ -386,6 +402,10 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         (false, Skill::Veteran) => {
             let said = format!("No work for the {crew} crew, which is ready for the seat");
             (said, FADED)
+        }
+        (false, _) if halt.scout.ease() != Some(Ease::Hard) && work.is_some_and(is_hard) => {
+            let said = format!("No work for the seat's {crew} crew, but one you can take now");
+            (said, GOLD)
         }
         (false, _) => {
             let said = format!("No work for the seat's {crew} crew");

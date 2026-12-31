@@ -3,7 +3,8 @@
 //! marches of those seeds with every player, or with those named. Prints a line for each march (what
 //! became of each castle, and people and stones after it) and adds them up. `dice` before the seeds throws
 //! for the sieges by the scout's word instead of playing them, which takes no time and is only as good as
-//! that word. `THREADS` is how many are played at once.
+//! that word. `THREADS` is how many are played at once; `ASKED` (`wall` or `gate`) leaves out the marches whose seat
+//! asks for another crew.
 //!
 //! `ahead FROM TO DIFFICULTY` only lists the castles, `asks FROM TO DIFFICULTY` how much each seat takes by
 //! each way with a crew of each skill. `seat FROM TO DIFFICULTY PEOPLE:STONES..` has companies of those
@@ -13,7 +14,7 @@
 
 use siege_sim::campaign::{Company, FEWEST, Gives, Halt, Report, Stage};
 use siege_sim::gunner::{Captain, Crew, Heeds, Plan, Practice, shot_at};
-use siege_sim::{Campaign, Difficulty, Outcome, Scenario, Scout, Siege, WayIn};
+use siege_sim::{Campaign, Difficulty, Ease, Outcome, Scenario, Scout, Siege, WayIn};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,12 +32,15 @@ enum Pick {
     Hardest,
     /// Wherever the map says there is work for the crew the seat asks for, whatever else it says.
     Works,
+    /// There, too, but only while that crew has something to learn and the way it goes in by does not look hard for
+    /// this company; else like [`Pick::Weighs`].
+    Ready,
     /// Whatever looks easiest, but there never by the way that does.
     Askew,
     /// Without looking.
     First,
-    /// By which teaches the crew the seat asks for best, or the crew so many ways after it: a player who
-    /// has read the seat and looks at nothing else, or who has read it wrong.
+    /// By which teaches the crew best that is so many ways after the one the seat asks for: a player who has read
+    /// the seat wrong.
     Trains(usize),
 }
 
@@ -47,7 +51,7 @@ const PLAYERS: [Player; 14] = [
     ("easy", Pick::Cheapest, Some(Plan::Read)),
     ("hard", Pick::Hardest, Some(Plan::Read)),
     ("askew", Pick::Askew, None),
-    ("right", Pick::Trains(0), None),
+    ("right", Pick::Ready, None),
     ("works", Pick::Works, None),
     ("wrong1", Pick::Trains(1), None),
     ("wrong2", Pick::Trains(2), None),
@@ -93,13 +97,31 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
         Pick::Weighs => by(&|halt| worth(halt, company)),
         Pick::Cheapest | Pick::Askew => by(&takes),
         Pick::Hardest => by(&|halt| -takes(halt)),
-        Pick::Works => by(&|halt| f32::from(u8::from(halt.suits != Some(true)))),
+        Pick::Works => works(campaign).unwrap_or(0),
+        Pick::Ready => works(campaign)
+            .filter(|&castle| is_ready(campaign, &ahead[castle]))
+            .unwrap_or_else(|| pick(campaign, Pick::Weighs)),
         Pick::First => 0,
         Pick::Trains(off) => {
             let way = trains(campaign, off);
             by(&|halt| -halt.scout.chance(way))
         }
     }
+}
+
+/// The castle ahead with work for the crew the seat asks for.
+fn works(campaign: &Campaign) -> Option<usize> {
+    let ahead = campaign.ahead().iter();
+    ahead
+        .map(|halt| halt.suits)
+        .position(|suits| suits == Some(true))
+}
+
+/// Whether the crew the seat asks for has something to learn there and does not look too weak for it.
+fn is_ready(campaign: &Campaign, halt: &Halt) -> bool {
+    let way = trains(campaign, 0);
+    let knows = campaign.company().skills()[way as usize];
+    knows < siege_sim::Skill::Veteran && halt.scout.ease_of(way) != Some(Ease::Hard)
 }
 
 fn said_of(way: WayIn) -> &'static str {
@@ -247,27 +269,35 @@ impl Dice {
     }
 }
 
+/// The way in there of a player who wants a crew to learn; none if it is for something else.
+fn trained(campaign: &Campaign, halt: &Halt, how: Pick) -> Option<WayIn> {
+    match how {
+        Pick::Trains(off) => Some(trains(campaign, off)),
+        Pick::Works | Pick::Ready if halt.suits == Some(true) => Some(trains(campaign, 0)),
+        _ => None,
+    }
+}
+
 /// The way a player goes in there, and the plan the gunner follows for it.
 fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> (WayIn, Plan) {
     let last = campaign.is_at_the_seat();
     let easiest = halt.scout.easiest().unwrap_or(WayIn::Gate);
     let way = match plan {
         _ if last => easiest,
-        None if let Pick::Trains(off) = how => {
-            let way = trains(campaign, off);
+        None if let Some(way) = trained(campaign, halt, how) => {
             if halt.scout.chance(way) > 0.5 {
                 way
             } else {
                 easiest
             }
         }
-        None if how == Pick::Works && halt.suits == Some(true) => trains(campaign, 0),
         None if how == Pick::Askew => {
             let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
             let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
             let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
             next.unwrap_or(easiest)
         }
+        None if matches!(how, Pick::Works | Pick::Ready) => easiest,
         None => halt.then.map_or(easiest, |then| then.way),
         _ => easiest,
     };
@@ -415,7 +445,7 @@ fn tree(campaign: &Campaign, path: &str, told: &str, practice: &Practice, known:
     let last = campaign.is_at_the_seat();
     for (index, halt) in campaign.ahead().iter().enumerate() {
         let (how, plan) = match halt.suits {
-            Some(true) => (Pick::Trains(0), None),
+            Some(true) => (Pick::Works, None),
             _ => (Pick::Cheapest, Some(Plan::Read)),
         };
         let (way, plan) = approach(campaign, halt, how, plan);
@@ -513,10 +543,32 @@ fn asks(seed: u32, difficulty: Difficulty) {
 
 /// The castles of a march for one who takes the first of them all.
 fn ahead(seed: u32, difficulty: Difficulty) {
+    let clock = std::time::Instant::now();
+    let mut campaign = Campaign::new(seed, difficulty);
+    let drawn = clock.elapsed();
+    let asked = campaign.asked();
     let tell = |halt: &Halt| {
         let way = |takes: Option<f32>| takes.map_or("-".to_owned(), |t| format!("{t:.2}"));
+        // What the crew the seat asks for finds there once it has taken one castle and once it has taken two.
+        let taught = |asked: WayIn| {
+            let known = siege_sim::Skill::ALL.map(|skill| {
+                let mut means = halt.scout.means;
+                (means.people, means.stones) = (20, 10);
+                means.skills[asked as usize] = skill;
+                way(halt.scout.with(means).takes(asked))
+            });
+            known.join(" ")
+        };
+        let work = halt.suits.map_or(String::new(), |suits| {
+            let mark = if suits { "WORK" } else { "other" };
+            format!(
+                " {mark} {:?} {}",
+                halt.build,
+                asked.map_or(String::new(), taught)
+            )
+        });
         format!(
-            "{} {} wall {} gate {} over {} {:?}",
+            "{} {} wall {} gate {} over {} {:?}{work}",
             halt.seed,
             halt.name,
             way(halt.scout.wall.map(|way| way.takes)),
@@ -525,12 +577,9 @@ fn ahead(seed: u32, difficulty: Difficulty) {
             halt.gives
         )
     };
-    let clock = std::time::Instant::now();
-    let mut campaign = Campaign::new(seed, difficulty);
     println!(
-        "{seed}: seat {} ({:?})",
-        tell(campaign.seat()),
-        clock.elapsed()
+        "{seed}: seat {} {asked:?} ({drawn:?})",
+        tell(campaign.seat())
     );
     while campaign.stage() == Stage::Marching {
         let halts: Vec<_> = campaign.ahead().iter().map(tell).collect();
@@ -744,12 +793,18 @@ fn main() {
         let companies: Vec<_> = args[3..].iter().map(company).collect();
         return seats((from, to), (difficulty, seat), &companies);
     }
-    let asked = &args[3..];
+    let named = &args[3..];
     let players: Vec<Player> = PLAYERS
         .into_iter()
-        .filter(|player| asked.is_empty() || asked.iter().any(|name| name == player.0))
+        .filter(|player| named.is_empty() || named.iter().any(|name| name == player.0))
         .collect();
+    let asked = std::env::var("ASKED").ok();
+    let is_asked = |seed: &u32| {
+        let asks = |asked: &String| begun(*seed, difficulty).asked().map(said_of) == Some(asked);
+        asked.as_ref().is_none_or(asks)
+    };
     let jobs: Vec<_> = (from..=to)
+        .filter(is_asked)
         .flat_map(|seed| (0..players.len()).map(move |player| (seed, player)))
         .collect();
     let practice = (!dice).then(Practice::new);
