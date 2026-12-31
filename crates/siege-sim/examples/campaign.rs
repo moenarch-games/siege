@@ -646,6 +646,9 @@ fn try_the_seat(
     let more = |name| std::env::var(name).map_or(0.0, |v| v.parse::<f32>().expect("a number"));
     scenario.garrison.archers += more("BOWS") as u16;
     scenario.gate_toughness *= 1.0 + more("DOORS");
+    scenario.garrison.rocks += more("ROCKS") as u16;
+    scenario.garrison.spread *= 1.0 - more("AIM");
+    scenario.garrison.rest *= 1.0 - more("AIM");
     let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
     scenario.skills = Default::default();
     scenario.skills[way as usize] = Skill::ALL[skill];
@@ -695,6 +698,20 @@ fn try_the_seat(
     let mut thrown = 0;
     while let Some(commands) = captain.commands(&siege, &mut lay) {
         siege.tick(&commands);
+        if siege.ticks().is_multiple_of(300) && std::env::var("TRACE").is_ok() {
+            let muster = siege.besiegers().muster(siege.people(), 1);
+            let ram = siege
+                .ram()
+                .map(|(_, ram)| (ram.state(), ram.way(), ram.is_going_back()));
+            println!(
+                "{}s {ram:?} {muster:?} rest {:?} t{:?} archers {:?} stones {}",
+                siege.ticks() / 60,
+                siege.besiegers().resting(siege.people()),
+                siege.besiegers().muster(siege.people(), 0),
+                siege.garrison().strength(siege.people()),
+                siege.stones()
+            );
+        }
         if siege.shots().len() != thrown {
             thrown = siege.shots().len();
             let low = siege.breach().map_or(0.0, |breach| breach.height);

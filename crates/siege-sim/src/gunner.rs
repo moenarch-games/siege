@@ -507,6 +507,13 @@ fn spares(siege: &Siege, engine: usize) -> bool {
     far > HALF_WAY && muster.wounded > muster.fit
 }
 
+/// Whether those who brought the ram back have left it for the camp. Sent out again at once, the same wounded would go, while
+/// others who are fit sit in camp.
+fn is_relieved(siege: &Siege, engine: usize) -> bool {
+    let muster = siege.besiegers().muster(siege.people(), engine);
+    muster.fit + muster.wounded == 0
+}
+
 /// Whether the ram had better wait in its camp: for wounds to be bound up, and as long as there are
 /// stones to thin those on the walls with. Not when the day is getting short.
 fn waits(siege: &Siege, stones_too: bool) -> bool {
@@ -666,7 +673,9 @@ impl Captain {
                 if !ram.is_going_back() {
                     commands.push(Command::Withdraw { engine });
                 }
-            } else if storms || !(heeds.archers && camped && waits()) {
+            } else if storms
+                || !(heeds.archers && camped && (!is_relieved(siege, engine) || waits()))
+            {
                 // The stones have done what they can for the tower: their people go to the ram.
                 if storms && camped && !siege.can_be_worked(engine) {
                     commands.push(Command::Withdraw { engine: 0 });
@@ -707,7 +716,7 @@ impl Captain {
             }
             let hurt = siege.besiegers().resting(siege.people()).1 > 0;
             let camped = siege.engines()[engine].state() == EngineState::Camped;
-            if camped && hurt {
+            if camped && (hurt || !is_relieved(siege, engine)) {
                 return Some(Vec::new());
             }
             return Some(self.crew.work(siege));

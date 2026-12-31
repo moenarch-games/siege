@@ -86,10 +86,11 @@ const CALLED: (u16, u16) = (2, 1);
 pub const FROM_BEHIND: u16 = 4;
 /// How much of its own a strong gate bears with lighter doors: as much as a weak one.
 const LIGHT: f32 = 0.42;
-/// How many archers more its lord has called away, by difficulty. With all of them a ram that no stone helps, with
-/// a green crew, took 7 of 14 such gates on Hard and lost most of its people there, and 12 of 15 with five fewer; on
-/// Normal, too, the lesson is not for whoever comes with few people.
-const FEWER_BOWS: [u16; 3] = [0, 0, 5];
+/// How many archers more its lord has called away, by difficulty: so that a lesson hangs on who goes there and not on
+/// luck. Of green crews of 20 that took the ram alone to a dry gate, on Normal 53 of 71 got in with all these archers
+/// and 36 of 42 with three fewer, on Hard 39 of 42 with eight fewer. Over water it was 10 of 33, and eleven of the
+/// twenty fell.
+const FEWER_BOWS: [u16; 3] = [0, 4, 8];
 /// The same at the first castle of a march to a seat that asks for the trebuchet's crew. On Normal the ram took 39
 /// of 63 of them with all their archers, and nobody chose to go there.
 const FEWER_AT_FIRST: [u16; 3] = [0, 3, 5];
@@ -839,6 +840,11 @@ impl Campaign {
                     there.collect()
                 } else {
                     let there = drawn(100).filter(suits).map(scouted(true));
+                    // A green crew that has to fill a ditch first loses half of its people there.
+                    let dry = |it: &(Siege, u32, Build)| {
+                        way != WayIn::Gate || it.0.scout().gate.is_some_and(|gate| !gate.water)
+                    };
+                    let there = there.filter(dry);
                     there.take(PAIRS).collect()
                 };
                 let [least, most] = HELD_TAKES;
