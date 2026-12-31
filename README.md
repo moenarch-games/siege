@@ -27,24 +27,28 @@ after: five castles, one company, and nothing is done over.
 - **People** who are lost stay lost. Of those who fall, two in three live if you take the castle, or leave it, with at
   least half of the day left, and one in three later. The hurt miss the next castle.
 - **How you take it matters afterwards.** Whole walls are a roof: the hurt are back after one castle.
-  A breach, or the banner's tower down, leaves rubble: more stones for you (8 instead of 5), but the hurt lie in
-  tents and miss two.
-- **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give three.
+  Where a wall is breached or the banner's tower down, they lie in tents and miss two. Either way six stones worth
+  throwing are left. So the ram's work costs people, and the trebuchet's costs stones.
+- **Stones** that are thrown are gone. The wagons carry up to twelve, and the fields around a castle you leave give one.
 - **You choose the way.** Between castles the map shows two ahead, each as the scout sees it and with what
   taking it gives: people who join, stones from a quarry, or an abbey, where nobody who falls is lost and all the hurt get
   well. One of the two always has work for the crew the seat asks for, and the map says which; it gives less.
   The other has none, for its walls are too strong for stones or its gate is bound with iron, and gives more. The first
   castle, where there is no choice, has none either.
-- **Looks do not tell which is the right one.** On half of the marches the castle with work for that crew is the harder
-  of the two, on the others the easier, so neither taking what is easy nor taking what is hard leads there. The map says
-  in a line what each castle is to that crew. Once the crew knows its engine, what the other castle gives may be worth
-  more.
+- **Looks do not tell which is the right one.** Where the seat asks for the ram, the castle with work for its
+  crew is the harder of the two once and the easier once; where it asks for the trebuchet, it is the harder one, but once
+  too hard. So neither taking what is easy nor taking what is hard is enough. The map says in a line what each castle is
+  to that crew. Once the crew knows its engine, what the other castle gives may be worth more.
+- **Sometimes the work is too much.** Before the second or the third castle, the one with work is held like the seat. A
+  crew that has learned nothing is beaten there, and what it costs in people or stones is missing afterwards; one that has
+  taken a castle may do it, if the company has the people or the stones. The map says what you are short of, and when the
+  other castle is the one to take now.
 - **Who is in first has learned it.** A castle with work for the ram's crew has light doors, on Hard with few bows
   over them, and beside its gate a low wall, which looks easier. But stones that open the wall teach the trebuchet's
   crew: whoever wants to train the ram keeps them off it.
 - **You may leave a castle.** *Raise siege* takes everybody away before it gets worse; a siege that is lost at
-  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but three stones from its
-  fields, and two archers of it go to the last one. That can be the price of letting the hurt come back first.
+  dusk or with the last engine leaves all who fell behind. A castle left untaken gives nothing but one stone from its
+  fields, and four archers of it go to the last one. That can be the price of letting the hurt come back first.
 - **Your crews learn.** The crew by whose engine you came in is seasoned from the next castle on, and after a second one
   veteran. See below.
 - **The last castle is the seat**, strong in everything but one: only the crew of one engine, the trebuchet

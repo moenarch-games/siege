@@ -5,7 +5,9 @@
 use super::{Button, EMBER, EMBER_LIT, FADED, GOLD, Hud, INK, PANEL, RAISED, Shown, Side, judged};
 use crate::march::March;
 use render_engine::glam::{Vec2, Vec4};
-use siege_sim::campaign::{Account, Company, Gives, Halt, LEGS, MOST_STONES, More, Stage};
+use siege_sim::campaign::{
+    Account, Company, FROM_BEHIND, Gives, Halt, LEGS, MOST_STONES, More, Stage,
+};
 use siege_sim::{Difficulty, Ease, Means, Scout, Skill, WayIn};
 
 /// The room the scout's three ways take.
@@ -370,8 +372,24 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
     let way = march.campaign.asked()?;
     let skill = march.campaign.company().skills()[way as usize];
     let crew = engine(way);
+    let is_hard = |halt: &Halt| halt.scout.ease_of(way) == Some(Ease::Hard);
+    let mut ahead = march.campaign.ahead().iter();
+    let work = ahead.find(|halt| halt.suits == Some(true));
     Some(match (halt.suits?, skill) {
         (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) if is_hard(halt) => {
+            let takes = match halt.scout.asks(way, skill) {
+                Some(asks) => {
+                    let have = halt.scout.means;
+                    let folk = asks.people.saturating_sub(have.people);
+                    let rocks = asks.stones.saturating_sub(have.stones);
+                    format!("{} short", counted(folk, rocks))
+                }
+                None => "it has to learn more first".to_owned(),
+            };
+            let said = format!("Too much for the seat's {crew} crew: {takes}");
+            (said, EMBER_LIT)
+        }
         (true, _) => {
             let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
             let though = match easier {
@@ -386,6 +404,10 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         (false, Skill::Veteran) => {
             let said = format!("No work for the {crew} crew, which is ready for the seat");
             (said, FADED)
+        }
+        (false, _) if halt.scout.ease() != Some(Ease::Hard) && work.is_some_and(is_hard) => {
+            let said = format!("No work for the seat's {crew} crew, but one you can take now");
+            (said, GOLD)
         }
         (false, _) => {
             let said = format!("No work for the seat's {crew} crew");
@@ -473,7 +495,7 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
         return (said, EMBER_LIT);
     }
     if let Some((_, folk, rocks, way)) = lacks(|skill| skill) {
-        let said = format!("hard, {} short {}", lacking(folk, rocks), through(way));
+        let said = format!("hard, {} short {}", counted(folk, rocks), through(way));
         return (said, EMBER_LIT);
     }
     let Some((_, folk, rocks, way)) = lacks(Skill::next) else {
@@ -481,12 +503,12 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
     };
     let skill = means.skills[way as usize].next();
     let crew = format!("without a {} {} crew", skill.name(), engine(way));
-    let said = format!("hard {crew}, and {} short", lacking(folk, rocks));
+    let said = format!("hard {crew}, and {} short", counted(folk, rocks));
     (said, EMBER_LIT)
 }
 
-/// So many people and stones too few.
-fn lacking(folk: u16, rocks: u16) -> String {
+/// So many people and stones, those there are.
+fn counted(folk: u16, rocks: u16) -> String {
     let folk = (folk > 0).then(|| match folk {
         1 => "1 person".to_owned(),
         some => format!("{some} people"),
@@ -551,7 +573,7 @@ fn garrison(march: &March) -> String {
     };
     let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
     match march.campaign.left_behind() {
-        0 => format!("{more}; each castle left untaken sends 2 archers"),
+        0 => format!("{more}; each castle left untaken sends {FROM_BEHIND} archers"),
         1 => format!("{more}, with those of the castle you left"),
         some => format!("{more}, with those of the {some} castles you left"),
     }
@@ -593,9 +615,8 @@ pub(super) fn told(account: &Account) -> (String, String) {
             _ => {}
         }
     } else {
-        parts.push(format!(
-            "Its people go to the seat; {cut} stones from its fields"
-        ));
+        let cut = counted(0, *cut);
+        parts.push(format!("Its people go to the seat; {cut} from its fields"));
     }
     if *back > 0 {
         parts.push(format!("{back} who were hurt are back"));
@@ -633,7 +654,7 @@ mod tests {
             learned: 8,
             ..Default::default()
         };
-        let mut astray = 0;
+        let (mut astray, mut beyond, mut instead) = (0, 0, 0);
         for seed in 6107..6119 {
             let mut campaign = Campaign::new(seed, Difficulty::Normal);
             let through = campaign.ahead()[0].scout.easiest();
@@ -647,12 +668,28 @@ mod tests {
             };
             let said = march.campaign.ahead().iter().map(|halt| {
                 let (said, _) = reason(&march, halt).expect("the seat asks for a crew");
-                assert_eq!(said.starts_with("Work"), halt.suits == Some(true), "{said}");
+                assert_eq!(
+                    !said.starts_with("No work"),
+                    halt.suits == Some(true),
+                    "{said}"
+                );
                 said
             });
-            astray += said.filter(|said| said.contains("if no stone")).count();
+            let said: Vec<_> = said.collect();
+            let count = |what: &str| said.iter().filter(|said| said.contains(what)).count();
+            astray += count("if no stone");
+            beyond += count("Too much for");
+            instead += count("one you can take now");
+            assert!(
+                count("one you can take now") <= count("Too much for"),
+                "{said:?}"
+            );
         }
         assert!(astray > 0, "a low wall beside the gate that is asked for");
+        assert!(
+            beyond > 0 && instead > 0,
+            "work that is too much, and what to do instead"
+        );
     }
 
     #[test]
@@ -661,7 +698,7 @@ mod tests {
             (6107, "hard without a seasoned ram crew"),
             (
                 6148,
-                "hard without a seasoned trebuchet crew, and 1 stone short",
+                "hard without a seasoned trebuchet crew, and 2 stones short",
             ),
         ] {
             let march = Campaign::new(seed, Difficulty::Normal);

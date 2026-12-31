@@ -451,3 +451,46 @@ What works today is described in the [README](../../README.md).
   of 116 and the habits 94 of 174, and on Hard always the hardest won 14 of 29 against 18 and 20. A low wall is at once what
   looks easy and what teaches that crew, and one lesson out of three is mostly enough. Recommended to look for a bait there
   as well, such as a gate that looks easier than the low wall, after a person has played.
+- **Q74.i36** What makes "always the castle with work for the seat's crew" lose (D11.i30, answers Q72.i33)? Interim: before
+  the second or the third castle, which by the draw, that castle is held like the seat: for the ram many archers over the
+  gate, for the trebuchet high walls cramped with iron and a gate no ram breaks. A crew that has learned nothing is beaten
+  there; one that has taken a castle may do it with enough people or stones. The card says what is short, and which castle
+  can be had now. On marches 6229 to 6484, which nothing was tuned on, that habit won 117 of 256 on Normal and 70 of 256 on
+  Hard, the two planners 172 and 179, 153 and 158. Under the old rules it had won as many as they (6229 to 6356: 188 of 256
+  on both difficulties together against 183 and 187). Recommended to keep.
+- **Q75.i36** What does it cost to leave a castle behind (Q47.i24)? Interim: four archers of it go to the seat instead of
+  two, the fields around it give one stone instead of three, and the map counts that in its advice. With two archers,
+  whoever knew the ram walked away from the castle that is too much and won as often as who had taken the other one (Hard,
+  marches 6165 to 6228, held before the third castle: 11 of 18 against 8). Recommended to keep.
+- **Q76.i36** How many stones does a taken castle leave (Q45.i24)? Interim: six, broken or whole; before, eight and five.
+  With eight and three from the fields the wagons were always full, and no stone that was thrown mattered. With five and
+  five on Hard planners came to walls that ask for seven with five to eight. Recommended to keep.
+- **Q77.i36** Does the castle with work look easier or harder than the other (D11.i30, Q65.i33)? Interim: where the seat
+  asks for the ram once each on Normal, and mostly easier on Hard, where the low wall beside the gate leads astray. Where it
+  asks for the trebuchet always harder: a low wall that looks easy teaches that crew without anybody meaning to, and always
+  the easiest castle won as often as a plan that way. Going always to the harder one does not help either, because once it
+  is too much. The bait of Q73.i33, a gate that looks easier than the low wall, would not work: the stones that cover a ram
+  open such a wall first (29 of 41 on Hard). Recommended to keep.
+- **Q78.i36** How gentle is the first castle where the seat asks for the trebuchet? Interim: light doors, and on Normal
+  three archers fewer, on Hard five. The ram took 39 of 63 of them on Normal, and nobody chose to go there. Recommended to
+  keep.
+- **Q79.i36** What does the map advise (Q69.i33)? Interim: as before the way with the best hopes for the seat, but what a
+  castle teaches now hangs on whether there are the people or the stones for it, a defeat costs what 331 beaten sieges cost,
+  and a seat's wall is judged by how often crews of each skill opened one. Recommended to keep.
+- **Q80.i36** Is the scout's word right (Q62.i28)? Interim: yes, as often as before. On marches 6229 to 6356 the seat fell
+  to 358 of 399 companies it had looked fair or inviting to, under the old rules to 491 of 570 (the same three players). To
+  a crew that has taken one castle it promises too much: with all ten players counted, a seat's wall that looked fair or
+  inviting fell to 83 of 118 of them, to veterans 219 of 240. High walls cramped with iron looked too easy (seasoned crews
+  on Normal opened 2 of 11 that looked just fair), so every stone beyond ten counts twice there. Recommended to keep.
+- **Q81.i36** Has this changed how hard Normal and Hard are for who plans (D14.i30, Q71.i33)? Interim: a little harder. On
+  the same marches 6229 to 6356, 128 a difficulty, who trains the asked crew won 95 on Normal before and 90 now, 88 and 77
+  on Hard; who follows the map 103 and 95, 84 and 80. That "follows the map" rose from 36 to 54 of 64 on Normal with #33 was
+  the map's better advice, and it has stayed there: about three marches in four. Nothing was tuned to take that back, since
+  the numbers wait for the owner. To decide after playing: whether three in four is right for Normal and three in five for
+  Hard. Recommended to leave both until then.
+- **Q82.i36** Is there a habit left that keeps up? Interim: none, but one is close. On marches 6229 to 6484 both planners
+  won more than every habit, on Normal and Hard, for both crews. The smallest lead is on Normal where the seat asks for the
+  ram: always the castle with work won 66 of 139 there, the planners 80 and 85. When the castle that is too much comes
+  before the third castle, that habit has had its first lesson and loses little by it (41 of 64 against 43 and 44). The
+  strongest habit elsewhere is first the other castle and then always the work, 110 of 256 on Normal and 98 on Hard.
+  Recommended to keep, and to look next at what a second lesson should cost.
