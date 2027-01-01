@@ -742,12 +742,12 @@ mod tests {
     use super::*;
     use siege_sim::Difficulty;
 
-    /// Needs `scripts/fetch-kits.sh`, which CI runs first.
+    /// Needs `scripts/pack-kits.sh`, which CI runs first.
     #[test]
     fn the_field_has_all_that_grows_and_lies_about() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/siege-field/kit.tar"
+            "/../../target/kits/siege-field/kit.tar"
         );
         let Ok(tar) = std::fs::read(path) else {
             assert!(std::env::var_os("CI").is_none(), "no {path}");

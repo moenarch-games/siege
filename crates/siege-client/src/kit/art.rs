@@ -1,5 +1,5 @@
 //! The pinned castle kit (kit-places' release `siege-castle`): its tar, checked against
-//! `assets/siege-castle.pin.json`, read into meshes, materials and textures. Kits are packed as
+//! `assets/kits/siege-castle.pin.json`, read into meshes, materials and textures. Kits are packed as
 //! plain tars of glTF scenes with their buffers and KTX2 (Basis Universal) textures beside them.
 
 use basisu::{DecodeFlags, TargetFormat, Transcoder};
@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 const KEYS: &str = "siege-castle.kit.";
 /// The banner's cloth.
 const CLOTH: &str = "standard.cloth";
-const PIN: &str = include_str!("../../../../assets/siege-castle.pin.json");
+const PIN: &str = include_str!("../../../../assets/kits/siege-castle.pin.json");
 
 /// A piece's mesh, and which of [`Art::materials`] it wears.
 struct Model {
@@ -142,7 +142,7 @@ pub(super) fn pinned(tar: &[u8], pin: &str) -> Result<(), String> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    if pin["sha256"].as_str() == Some(&sha) {
+    if pin["tarSha256"].as_str() == Some(&sha) {
         Ok(())
     } else {
         Err(format!("{} is not the pinned one: {sha}", pin["release"]))
@@ -395,7 +395,7 @@ mod tests {
     fn the_pinned_kit_has_every_piece_the_game_draws() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/siege-castle/kit.tar"
+            "/../../target/kits/siege-castle/kit.tar"
         );
         let Ok(tar) = std::fs::read(path) else {
             assert!(std::env::var_os("CI").is_none(), "no {path}");

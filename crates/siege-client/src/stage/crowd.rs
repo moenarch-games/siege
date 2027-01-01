@@ -614,10 +614,10 @@ mod tests {
     fn garrison(world: &mut World) -> Kit {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/siege-garrison/kit.tar"
+            "/../../target/kits/siege-garrison/kit.tar"
         );
         let garrison =
-            Figures::read(&std::fs::read(path).expect("run scripts/fetch-kits.sh")).unwrap();
+            Figures::read(&std::fs::read(path).expect("run scripts/pack-kits.sh")).unwrap();
         Kit::new(
             world,
             &Kits {
@@ -655,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires scripts/fetch-kits.sh"]
+    #[ignore = "requires scripts/pack-kits.sh"]
     fn late_reactions_stay_on_each_archers_own_clock() {
         let kit = garrison(&mut World::mirrored());
         let mut person = Siege::new(Scenario::practice()).people().all()[0].clone();
@@ -684,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires scripts/fetch-kits.sh"]
+    #[ignore = "requires scripts/pack-kits.sh"]
     fn sharing_a_stroke_keeps_individual_blends_and_a_cut_keeps_clocks() {
         let mut world = World::mirrored();
         let kit = garrison(&mut world);

@@ -7,6 +7,7 @@ What Siege shows from Blender is made here, and only Siege uses it.
 | [`siege-garrison`](siege-garrison.md) | the defenders, the besiegers' crews, and what they have around them | `siege-garrison.ts` |
 | [`siege-tower`](siege-tower.md) | the siege tower, its party, and what a garrison burns it with | `siege-tower.ts` |
 | [`siege-field`](siege-field.md) | woods, undergrowth, rocks, water plants, the ground, the camp, and how people move | `siege-field.ts` |
+| [`siege-sounds`](siege-sounds.md) | what the siege sounds like: recordings, not from Blender | `siege-sounds.ts` |
 
 The recipes are in `recipes/`, the finished models in `../assets/kits/<name>`. Nobody needs Blender to build or play the game.
 
