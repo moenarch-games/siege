@@ -776,7 +776,8 @@ impl Hud {
                     (false, true) => "thick ",
                     (false, false) => "",
                 };
-                let (stone, high, stones) = (w.stone.name(), w.height, w.needs.stones.ceil());
+                // So many as make it fair, like the word beside it.
+                let (stone, high, stones) = (w.stone.name(), w.height, w.fair().stones.ceil());
                 let takes = if stones < 50.0 {
                     format!("about {stones:.0} stones")
                 } else {
@@ -1055,11 +1056,14 @@ fn is_untouched(siege: &Siege) -> bool {
 /// What an engine meets on its way up, to go before something else; nothing if the way is good.
 /// How a way in looks, as a word and its colour.
 fn judged(ease: Ease) -> (&'static str, Vec4) {
-    match ease {
-        Ease::Inviting => ("inviting", GOLD),
-        Ease::Fair => ("fair", INK),
-        Ease::Hard => ("hard", EMBER_LIT),
-    }
+    let color = match ease {
+        Ease::Inviting => GOLD,
+        Ease::Fair => INK,
+        Ease::Doubtful => EMBER_LIT,
+        Ease::Hard => EMBER,
+        Ease::Hopeless => FADED,
+    };
+    (ease.name(), color)
 }
 
 fn way(water: bool, planks: bool, steepest: f32) -> String {

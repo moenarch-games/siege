@@ -179,8 +179,10 @@ impl Hud {
             Some(then) => {
                 let costs = halt.scout.costs(then.way);
                 let way = through(then.way);
-                let best = if halt.scout.ease() == Some(Ease::Hard) {
-                    format!("Hard to take, best {way}{}", learns(&halt.scout, then.way))
+                let looks = halt.scout.ease_of(then.way).unwrap_or(Ease::Hopeless);
+                let best = if !looks.is_good() {
+                    let learns = learns(&halt.scout, then.way);
+                    format!("Best {way}, though {}{learns}", looks.name())
                 } else {
                     let (folk, rocks) = (costs.people, costs.stones);
                     let learns = learns(&halt.scout, then.way);
@@ -235,7 +237,7 @@ impl Hud {
         let (said, color) = chance(&seat.scout, means);
         let said = format!("Now ({people} people, {stones} stones): {said}");
         // What the crews there are lack is said below: then this tells what others would need.
-        let further = seat.scout.ease().is_none_or(|ease| ease == Ease::Hard);
+        let further = !seat.scout.ease().is_some_and(Ease::is_good);
         self.text(&asked(&seat.scout, further), line, 13.0, INK, Side::Left);
         self.text(&said, line + Vec2::Y * 18.0 * s, 13.0, color, Side::Left);
         let line = line + Vec2::Y * 35.0 * s;
@@ -372,7 +374,8 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
     let way = march.campaign.asked()?;
     let skill = march.campaign.company().skills()[way as usize];
     let crew = engine(way);
-    let is_hard = |halt: &Halt| halt.scout.ease_of(way) == Some(Ease::Hard);
+    let looks = |halt: &Halt| halt.scout.ease_of(way).unwrap_or(Ease::Hopeless);
+    let is_hard = |halt: &Halt| looks(halt) >= Ease::Hard;
     let mut ahead = march.campaign.ahead().iter();
     let work = ahead.find(|halt| halt.suits == Some(true));
     let later = march.campaign.has_light_work_later();
@@ -392,8 +395,8 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
             let said = format!("Too much for the green {crew} crew. A {light} comes later");
             (said, EMBER_LIT)
         }
-        (true, _) if is_hard(halt) => {
-            let takes = match halt.scout.asks(way, skill) {
+        (true, _) if !looks(halt).is_good() => {
+            let short = match halt.scout.asks(way, skill) {
                 Some(asks) => {
                     let have = halt.scout.means;
                     let folk = asks.people.saturating_sub(have.people);
@@ -402,7 +405,11 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
                 }
                 None => "it has to learn more first".to_owned(),
             };
-            let said = format!("Too much for the seat's {crew} crew: {takes}");
+            let said = if is_hard(halt) {
+                format!("Too much for the seat's {crew} crew: {short}")
+            } else {
+                format!("Doubtful work for the seat's {crew} crew: {short}")
+            };
             (said, EMBER_LIT)
         }
         (true, _) => {
@@ -420,7 +427,7 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
             let said = format!("No work for the {crew} crew, which is ready for the seat");
             (said, FADED)
         }
-        (false, _) if halt.scout.ease() != Some(Ease::Hard) && work.is_some_and(is_hard) => {
+        (false, _) if halt.scout.ease().is_some_and(Ease::is_good) && work.is_some_and(is_hard) => {
             let said = format!("No work for the seat's {crew} crew, but one you can take now");
             (said, GOLD)
         }
@@ -468,18 +475,15 @@ fn asked(seat: &Scout, further: bool) -> String {
         if further && seat.asks(way, skill) == Some(asks) {
             continue;
         }
-        let (people, stones) = (asks.people, asks.stones);
+        let needs = counted(asks.people, asks.stones);
         let with = match (further, way) {
             (true, _) => format!("{} {}", better.name(), engine(way)),
             (_, WayIn::Wall) => "wall".to_owned(),
             (_, WayIn::Gate) => "gate".to_owned(),
             (_, WayIn::Over) => "tower".to_owned(),
         };
-        said += &if said.is_empty() {
-            format!("{people} people, {stones} stones ({with})")
-        } else {
-            format!("; {people}, {stones} ({with})")
-        };
+        let and = if said.is_empty() { "" } else { "; " };
+        said += &format!("{and}{needs} ({with})");
     }
     match (said.is_empty(), further) {
         (true, true) => "No crew can learn anything more for it.".to_owned(),
@@ -493,7 +497,7 @@ fn asked(seat: &Scout, further: bool) -> String {
 fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
     if let Some(way) = seat.easiest()
         && let Some(ease) = seat.ease()
-        && ease != Ease::Hard
+        && ease.is_good()
     {
         let (word, _) = judged(ease);
         return (format!("{word} {}", through(way)), GOLD);
@@ -507,22 +511,29 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
         });
         lacks.min_by_key(|lack| lack.0)
     };
+    let word = |way| seat.ease_of(way).unwrap_or(Ease::Hopeless).name();
     // A crew that knows more may be all it takes.
     if let Some((0, _, _, way)) = lacks(Skill::next) {
         let skill = means.skills[way as usize].next();
-        let said = format!("hard without a {} {} crew", skill.name(), engine(way));
+        let (word, crew) = (word(way), engine(way));
+        let said = format!("{word} without a {} {crew} crew", skill.name());
         return (said, EMBER_LIT);
     }
     if let Some((_, folk, rocks, way)) = lacks(|skill| skill) {
-        let said = format!("hard, {} short {}", counted(folk, rocks), through(way));
+        let said = format!(
+            "{}, {} short {}",
+            word(way),
+            counted(folk, rocks),
+            through(way)
+        );
         return (said, EMBER_LIT);
     }
     let Some((_, folk, rocks, way)) = lacks(Skill::next) else {
-        return ("hard, whatever you bring".to_owned(), EMBER_LIT);
+        return ("hopeless, whatever you bring".to_owned(), EMBER_LIT);
     };
     let skill = means.skills[way as usize].next();
     let crew = format!("without a {} {} crew", skill.name(), engine(way));
-    let said = format!("hard {crew}, and {} short", counted(folk, rocks));
+    let said = format!("{} {crew}, and {} short", word(way), counted(folk, rocks));
     (said, EMBER_LIT)
 }
 

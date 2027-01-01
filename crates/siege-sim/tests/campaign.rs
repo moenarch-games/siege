@@ -5,8 +5,8 @@ use siege_sim::campaign::{
     Build, Company, FEWEST, Gives, Halt, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage,
 };
 use siege_sim::{
-    Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege, Skill,
-    Skills, WayIn,
+    Asks, Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege,
+    Skill, Skills, WayIn,
 };
 
 /// Taken in the morning with whole walls, nobody lost.
@@ -167,7 +167,7 @@ fn a_castle_without_work_is_found_for_every_choice() {
     while !march.is_at_the_seat() {
         let (_, other) = work_and_other(&march);
         let looks = to_crew(other, WayIn::Wall, (MOST_PEOPLE, MOST_STONES), Skill::Green);
-        assert_eq!(looks, Ease::Hard, "{other:?}");
+        assert!(!looks.is_good(), "{looks:?}: {other:?}");
         on(&mut march, CLEAN);
     }
 }
@@ -214,8 +214,8 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
             .map(work_and_other)
             .enumerate()
             .filter(|(_, (work, _))| {
-                to_crew(work, asked, (20, 10), Skill::Green) == Ease::Hard
-                    && to_crew(work, asked, (24, 12), Skill::Green) == Ease::Hard
+                !to_crew(work, asked, (20, 10), Skill::Green).is_good()
+                    && !to_crew(work, asked, (24, 12), Skill::Green).is_good()
             })
             .collect();
         let legs: Vec<_> = held.iter().map(|&(leg, _)| leg).collect();
@@ -230,11 +230,12 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
         for (_, (work, other)) in held {
             // There is no way around, and the other one can be had.
             for way in WayIn::ALL.into_iter().filter(|&way| way != asked) {
-                assert_eq!(work.scout.ease_of(way), Some(Ease::Hard), "{seed}, {way:?}");
+                let looks = work.scout.ease_of(way).unwrap();
+                assert!(looks >= Ease::Hard, "{seed}, {way:?}: {looks:?}");
             }
-            assert_ne!(other.scout.ease(), Some(Ease::Hard), "{seed}: {other:?}");
+            assert!(other.scout.ease().unwrap().is_good(), "{seed}: {other:?}");
             let learned = to_crew(work, asked, (24, 12), Skill::Seasoned);
-            if learned == Ease::Hard {
+            if !learned.is_good() {
                 hard[asked as usize] += 1;
             } else {
                 fair[asked as usize] += 1;
@@ -356,7 +357,7 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             None => assert_eq!(march.difficulty(), Difficulty::Easy),
             Some(asks) => {
                 asked[asks as usize] += 1;
-                assert_eq!(seat.ease(), Some(Ease::Hard), "{seed}: on the first day");
+                assert!(seat.ease() >= Some(Ease::Hard), "{seed}: on the first day");
                 // At a wall it is a veteran crew that brings it off; a seasoned one is a few stones short.
                 assert!(looks(asks, Skill::Veteran) <= 0.95, "{seed}: {seat:?}");
                 let short = if asks == WayIn::Wall { 1.2 } else { 1.0 };
@@ -373,23 +374,22 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             let Some(asks) = seat.asks(way, Skill::Green) else {
                 continue;
             };
-            let takes = |people, stones| {
+            let is_fair = |people, stones| {
                 let means = Means {
                     people,
                     stones,
                     ..Means::default()
                 };
-                seat.with(means).takes(way).unwrap()
+                seat.with(means).ease_of(way).unwrap().is_good()
             };
-            let fair = takes(asks.people, asks.stones);
-            assert!(fair <= 0.95, "{seed}, {way:?}: {asks:?} make it {fair}");
+            let Asks { people, stones } = asks;
+            assert!(is_fair(people, stones), "{seed}, {way:?}: {asks:?}");
+            assert!(!is_fair(people - 1, stones), "{seed}, {way:?}: {asks:?}");
+            // A gate and a tower's way ask for people alone.
+            assert_eq!(stones > 0, way == WayIn::Wall, "{seed}: {asks:?}");
             assert!(
-                takes(asks.people - 1, asks.stones) > 0.95,
-                "{seed}, {way:?}"
-            );
-            assert!(
-                takes(asks.people, asks.stones - 1) > 0.95,
-                "{seed}, {way:?}"
+                stones == 0 || !is_fair(people, stones - 1),
+                "{seed}, {way:?}: {asks:?}"
             );
         }
     }

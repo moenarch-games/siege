@@ -70,11 +70,15 @@ const PLAYERS: [Player; 15] = [
     ("wall", Pick::First, Some(Plan::Stones(1))),
 ];
 
-/// What looks hard to a scout.
-const HARD: f32 = 0.95;
+/// How little a castle looks like falling, by the scout's word for its easiest way in: from about 0.4 for an inviting one to
+/// 1.2 for a hopeless one.
+fn looks(halt: &Halt) -> f32 {
+    1.2 - 0.8 * halt.scout.best_chance()
+}
 
-fn takes(halt: &Halt) -> f32 {
-    halt.scout.least().unwrap_or(9.0)
+/// Whether no way in looks fair.
+fn is_bad(scout: &Scout) -> bool {
+    !scout.ease().is_some_and(Ease::is_good)
 }
 
 /// What a castle costs less what it gives, in the scout's measure.
@@ -87,7 +91,7 @@ fn worth(halt: &Halt, company: Company) -> f32 {
         Some(Gives::Abbey) => 0.03 * (3.0 + hurt),
         None => 0.0,
     };
-    takes(halt) - gives
+    looks(halt) - gives
 }
 
 fn pick(campaign: &Campaign, how: Pick) -> usize {
@@ -101,8 +105,8 @@ fn pick(campaign: &Campaign, how: Pick) -> usize {
     match how {
         Pick::Plans => by(&|halt| halt.then.map_or(0.0, |then| -then.hopes)),
         Pick::Weighs => by(&|halt| worth(halt, company)),
-        Pick::Cheapest | Pick::Askew => by(&takes),
-        Pick::Hardest => by(&|halt| -takes(halt)),
+        Pick::Cheapest | Pick::Askew => by(&looks),
+        Pick::Hardest => by(&|halt| -looks(halt)),
         Pick::Works => works(campaign).unwrap_or(0),
         Pick::Later => match works(campaign) {
             Some(castle) if campaign.past().len() == 1 => 1 - castle,
@@ -139,7 +143,7 @@ fn is_ready(campaign: &Campaign, halt: &Halt) -> bool {
     match knows {
         _ if campaign.knows_enough() => false,
         Skill::Green if is_last_choice(campaign) => true,
-        _ => halt.scout.ease_of(way) != Some(Ease::Hard),
+        _ => halt.scout.ease_of(way).is_some_and(Ease::is_good),
     }
 }
 
@@ -182,6 +186,8 @@ struct Played {
     outcome: Outcome,
     ticks: u64,
     plans: usize,
+    /// Nothing closes the gate any more.
+    gate_open: bool,
 }
 
 fn besiege(
@@ -198,6 +204,7 @@ fn besiege(
             outcome: siege.outcome(),
             ticks: 0,
             plans: 0,
+            gate_open: false,
         };
     }
     let key = format!(
@@ -247,6 +254,7 @@ fn besiege(
         outcome: siege.outcome(),
         ticks: siege.ticks(),
         plans,
+        gate_open: siege.gate().is_some_and(|gate| gate.barrier().is_none()),
     };
     known.lock().expect("no panic").insert(key, played);
     played
@@ -276,7 +284,7 @@ fn thrown(
     let share = f32::from(fell) / fit.max(1.0);
     let of = |some: u16| (f32::from(some) * share).round() as u16;
     // The stones that go with a ram open a low wall before it opens the gate, and now and then another.
-    let low = scout.takes(WayIn::Wall).is_some_and(|takes| takes < 1.0);
+    let low = scout.chance(WayIn::Wall) >= Ease::Doubtful.from();
     let by_stones = way == WayIn::Gate && !ram_alone && dice.unit() < if low { 0.85 } else { 0.25 };
     let through = if by_stones { WayIn::Wall } else { way };
     let band = [6, 8, 16][through as usize].min(company.fit);
@@ -340,8 +348,8 @@ fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> 
         }
         None if how == Pick::Askew => {
             let others = WayIn::ALL.into_iter().filter(|&way| way != easiest);
-            let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(9.0);
-            let next = others.min_by(|a, b| takes(a).total_cmp(&takes(b)));
+            let chance = |way: &WayIn| halt.scout.chance(*way);
+            let next = others.max_by(|a, b| chance(a).total_cmp(&chance(b)));
             next.unwrap_or(easiest)
         }
         None if matches!(how, Pick::Works | Pick::Later | Pick::Ready) => easiest,
@@ -350,8 +358,7 @@ fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> 
     };
     // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
     // is in first has learned it.
-    let low = halt.scout.takes(WayIn::Wall);
-    let low = low.is_some_and(|takes| takes < 1.0);
+    let low = halt.scout.chance(WayIn::Wall) >= Ease::Doubtful.from();
     let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
     let way_plan = if spares { Plan::Ram } else { way.plan() };
     let reads = matches!(plan, None | Some(Plan::Read));
@@ -363,8 +370,8 @@ struct March {
     taken: usize,
     /// The company at the seat, or none if it never came there.
     at_the_seat: Option<Company>,
-    /// How much of its means the seat was said to take, on the first day and when it came there.
-    said: [f32; 2],
+    /// What was said of the seat, on the first day and when it came there.
+    said: [Option<Ease>; 2],
     lost: u16,
 }
 
@@ -389,7 +396,7 @@ fn march(
     let who = name;
     let mut line = format!("MARCH;{};{seed};{name}, {asked}", difficulty.name());
     let mut at_the_seat = None;
-    let first = campaign.seat().scout.least().unwrap_or(9.0);
+    let first = campaign.seat().scout.ease();
     let mut said = [first; 2];
     while campaign.stage() == Stage::Marching {
         if let Some(practice) = practice.filter(|_| words) {
@@ -398,7 +405,7 @@ fn march(
         let last = campaign.is_at_the_seat();
         if last {
             at_the_seat = Some(campaign.company());
-            said[1] = campaign.seat().scout.least().unwrap_or(9.0);
+            said[1] = campaign.seat().scout.ease();
         }
         let castle = pick(&campaign, how);
         let halts = campaign.ahead().iter().map(leg_of).collect::<Vec<_>>();
@@ -414,7 +421,7 @@ fn march(
         // when both look hard.
         let company = campaign.company();
         let few = if reads {
-            takes(halt) > HARD
+            is_bad(&halt.scout)
         } else {
             company.fit < 13
         };
@@ -503,7 +510,7 @@ fn every_way((campaign, who): (&Campaign, &str), practice: &Practice, known: &Kn
             let (wall, gate) = (halt.scout.wall, halt.scout.gate);
             let over = halt.scout.over;
             println!(
-                "WORD;{};{};{who};{};{};{index};{};{:?};{};{takes:.3};{:.3};{};{people};{stones};{};{};{};{};{};{};{:?}",
+                "WORD;{};{};{who};{};{};{index};{};{:?};{};{takes:.3};{:.3};{};{people};{stones};{};{};{};{};{};{};{:?};{}",
                 campaign.difficulty().name(),
                 campaign.seed(),
                 campaign.past().len(),
@@ -532,6 +539,7 @@ fn every_way((campaign, who): (&Campaign, &str), practice: &Practice, known: &Kn
                     garrison.archers, garrison.guards, garrison.timber
                 ),
                 it.outcome,
+                it.gate_open,
             );
         }
     }
@@ -556,7 +564,7 @@ fn tree(campaign: &Campaign, path: &str, told: &str, practice: &Practice, known:
         };
         let (way, plan) = approach(campaign, halt, how, plan);
         let company = campaign.company();
-        let passes = !last && takes(halt) > HARD && company.hurt[0] >= 4;
+        let passes = !last && is_bad(&halt.scout) && company.hurt[0] >= 4;
         let scenario = campaign.scenario(index).expect("it is ahead");
         let Played { report, .. } =
             besiege((index, scenario), plan, (last, passes), practice, known);
@@ -706,7 +714,7 @@ fn ahead(seed: u32, difficulty: Difficulty) {
 struct Tried {
     way: WayIn,
     people: u16,
-    takes: f32,
+    word: Ease,
     won: bool,
     line: String,
 }
@@ -806,7 +814,7 @@ fn try_the_seat(
     Some(Tried {
         way,
         people,
-        takes,
+        word: scout.ease_of(way)?,
         won,
         line,
     })
@@ -842,27 +850,21 @@ fn seats((from, to): (u32, u32), (difficulty, seat): (Difficulty, bool), compani
     });
     let tried = tried.into_inner().expect("no panic");
     println!(
-        "| {} {from}-{to} | people | inviting | fair | hard |",
-        difficulty.name()
+        "| {} {from}-{to} | people | {} |",
+        difficulty.name(),
+        Ease::ALL.map(Ease::name).join(" | ")
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|");
     for way in [WayIn::Wall, WayIn::Gate, WayIn::Over] {
         for &(people, _) in companies {
-            let of = |least: f32, most: f32| {
+            let of = |word: Ease| {
                 let some = tried
                     .iter()
                     .filter(|it| it.way == way && it.people == people);
-                let some: Vec<_> = some
-                    .filter(|it| (least..most).contains(&it.takes))
-                    .collect();
+                let some: Vec<_> = some.filter(|it| it.word == word).collect();
                 format!("{}/{}", some.iter().filter(|it| it.won).count(), some.len())
             };
-            println!(
-                "| {way:?} | {people} | {} | {} | {} |",
-                of(0.0, 0.62),
-                of(0.62, 0.95),
-                of(0.95, f32::INFINITY)
-            );
+            println!("| {way:?} | {people} | {} |", Ease::ALL.map(of).join(" | "));
         }
     }
 }
@@ -949,14 +951,12 @@ fn main() {
     for ((name, ..), marches) in players.iter().zip(marches) {
         let marches = marches.into_inner().expect("no panic");
         for (when, day) in ["on the first day", "at its gates"].into_iter().enumerate() {
-            let of = |least: f32, most: f32| {
+            let of = |word: Ease| {
                 let some = marches.iter().filter(|m| m.at_the_seat.is_some());
-                let some = some.filter(|m| (least..most).contains(&m.said[when]));
-                let some: Vec<_> = some.collect();
+                let some: Vec<_> = some.filter(|m| m.said[when] == Some(word)).collect();
                 format!("{}/{}", some.iter().filter(|m| m.won).count(), some.len())
             };
-            let (good, fair, bad) = (of(0.0, 0.62), of(0.62, HARD), of(HARD, f32::INFINITY));
-            words += &format!("| {name} | {day} | {good} | {fair} | {bad} |\n");
+            words += &format!("| {name} | {day} | {} |\n", Ease::ALL.map(of).join(" | "));
         }
         let count = marches.len() as f32;
         let mean = |of: &dyn Fn(&March) -> f32| marches.iter().map(of).sum::<f32>() / count;
@@ -974,6 +974,9 @@ fn main() {
             mean(&|m| f32::from(m.lost)),
         );
     }
-    println!("\n| marches won where the seat looked | | inviting | fair | hard |");
-    println!("|---|---|---|---|---|\n{words}");
+    println!(
+        "\n| marches won where the seat looked | | {} |",
+        Ease::ALL.map(Ease::name).join(" | ")
+    );
+    println!("|---|---|---|---|---|---|---|\n{words}");
 }
