@@ -915,9 +915,10 @@ fn main() {
         let asks = |asked: &String| begun(*seed, difficulty).asked().map(said_of) == Some(asked);
         asked.as_ref().is_none_or(asks)
     };
-    let jobs: Vec<_> = (from..=to)
-        .filter(is_asked)
-        .flat_map(|seed| (0..players.len()).map(move |player| (seed, player)))
+    // One player after the other, so that the next finds the sieges known that go as before.
+    let seeds: Vec<_> = (from..=to).filter(is_asked).collect();
+    let jobs: Vec<_> = (0..players.len())
+        .flat_map(|player| seeds.iter().map(move |&seed| (seed, player)))
         .collect();
     let practice = (!dice).then(Practice::new);
     let known = Known::default();
