@@ -494,3 +494,39 @@ What works today is described in the [README](../../README.md).
   before the third castle, that habit has had its first lesson and loses little by it (41 of 64 against 43 and 44). The
   strongest habit elsewhere is first the other castle and then always the work, 110 of 256 on Normal and 98 on Hard.
   Recommended to keep, and to look next at what a second lesson should cost.
+- **Q83.i37** What should a second lesson cost where the seat asks for the ram (D11.i30, answers Q82.i36)? Interim: nothing is
+  taken from who gets it, but it is worth little and the way to it is harder. One lesson, screens around the ram, is all
+  the seat's gate asks for; the map says when the crew knows enough. Until then the castles with work take turns: one
+  lighter gate, one held like the seat, by the draw which comes first. On marches 6741 to 6996 "always the work" won 56 of
+  137 on Normal and 46 of 137 on Hard there, the two planners 114 and 108, 97 and 102; under the old rules 69 against 104
+  and 103, 57 against 85 and 79. Recommended to keep.
+- **Q84.i37** What does the seat's gate ask for on Normal? Interim: 21 or 25 archers, all marksmen, whose shots spread less
+  and follow sooner by a quarter; the map says so. With ordinary archers there 45 of 47 seats fell to a seasoned crew of 18 as well
+  as of 25, and what a march had cost in people did not matter. Recommended to keep; whether "marksmen" is a word a
+  player acts on is for a person to say.
+- **Q85.i37** Has this changed how hard Normal and Hard are for who plans (D14.i30, Q81.i36)? Interim: about as hard as
+  before milestone 11. On the same marches 6741 to 6996, 256 a difficulty, who trains the asked crew won 197 on Normal
+  before milestone 11, 189 with it and 209 now, on Hard 169, 166 and 182; who follows the map 212, 193 and 205, on Hard 174,
+  165 and 187. Two differences to before milestone 11 may be more than chance: who trains the ram's crew on Normal wins
+  more (114 of 137 against 100), and who follows the map to a wall on Normal less (97 of 119 against 106). Recommended to
+  leave the numbers until the owner has played.
+- **Q86.i37** Is the scout's word right to a crew that has learned once (answers Q80.i36)? Interim: about as right as to a
+  veteran one. A seat's wall that looked fair to a crew that has taken one castle fell to 124 of 140 of them, to veterans 346 of
+  408 (marches 6741 to 6996, all ten players); under the old rules, with four players, to 63 of 96 and 220 of 258. With
+  the same four it is 19 of 24 now and 248 of 287. The word is stricter to them, so most such walls look hard, and
+  132 of 294 of those fell all the same. At a gate the word was too strict and asks for fewer people now.
+  Recommended to keep.
+- **Q87.i37** What does the map advise (Q79.i36)? Interim: only ways in that are likelier than not. It had sent companies to
+  gates they could not take, because a defeat seemed to cost no stones; it counts them now, and which castles to come are held
+  like the seat. Recommended to keep.
+- **Q88.i37** What does it cost to break a castle's walls (Q76.i36)? Interim: two stones: whole walls leave eight, broken ones
+  six. With six from both, companies that had learned at a gate first came to walls that ask for eight with six.
+  Recommended to keep.
+- **Q89.i37** Is there a habit left that keeps up (Q82.i36)? Interim: none. On marches 6741 to 6996 both planners beat every
+  one of eight habits, on Normal and Hard, for both crews, by more than chance on the same marches (sign test, worst of 64
+  comparisons p = 0.0001). The closest is first the other castle and then always the work where the seat asks for the
+  trebuchet: 73 of 119 on Normal against 95 and 97, 56 of 119 on Hard against 85 and 85. Recommended to keep.
+- **Q90.i37** May the scripted player play better between two milestones (Q63.i28)? Interim: yes, where it plays against
+  what it knows. It sent a ram's wounded crew back out while others sat fit in the camp, and threw stones until dusk with the ram
+  waiting. This made all players better, "always the work" most, so old and new rules were compared with the same
+  hand. Recommended to keep comparing that way.

@@ -134,7 +134,7 @@ fn is_ready(campaign: &Campaign, halt: &Halt) -> bool {
     let way = trains(campaign, 0);
     let knows = campaign.company().skills()[way as usize];
     match knows {
-        Skill::Veteran => false,
+        _ if campaign.knows_enough() => false,
         Skill::Green if is_last_choice(campaign) => true,
         _ => halt.scout.ease_of(way) != Some(Ease::Hard),
     }
@@ -637,6 +637,11 @@ fn try_the_seat(
         (Scenario::castle(seed, difficulty), None)
     };
     (scenario.company, scenario.stones) = (people, stones);
+    if let Ok(only) = std::env::var("ASKED")
+        && asked.map(said_of) != Some(&only)
+    {
+        return None;
+    }
     let skill = std::env::var("SKILL").map_or(0, |v| v.parse().expect("0 to 2"));
     scenario.skills = Default::default();
     scenario.skills[way as usize] = Skill::ALL[skill];

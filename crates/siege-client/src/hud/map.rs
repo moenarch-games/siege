@@ -375,8 +375,23 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
     let is_hard = |halt: &Halt| halt.scout.ease_of(way) == Some(Ease::Hard);
     let mut ahead = march.campaign.ahead().iter();
     let work = ahead.find(|halt| halt.suits == Some(true));
+    let later = march.campaign.has_light_work_later();
+    // What a crew that has learned nothing can learn at.
+    let light = match way {
+        WayIn::Wall => "weaker wall",
+        WayIn::Gate => "lighter gate",
+        WayIn::Over => "gentler slope",
+    };
+    let ready = march.campaign.knows_enough();
     Some(match (halt.suits?, skill) {
-        (true, Skill::Veteran) => (format!("The {crew} crew has no more to learn here"), FADED),
+        (true, _) if ready => {
+            let said = format!("The {crew} crew knows all the seat asks of it already");
+            (said, FADED)
+        }
+        (true, Skill::Green) if is_hard(halt) && later => {
+            let said = format!("Too much for the green {crew} crew. A {light} comes later");
+            (said, EMBER_LIT)
+        }
         (true, _) if is_hard(halt) => {
             let takes = match halt.scout.asks(way, skill) {
                 Some(asks) => {
@@ -401,13 +416,17 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
             let said = format!("Work for the seat's {crew} crew{though}");
             (said, GOLD)
         }
-        (false, Skill::Veteran) => {
+        (false, _) if ready => {
             let said = format!("No work for the {crew} crew, which is ready for the seat");
             (said, FADED)
         }
         (false, _) if halt.scout.ease() != Some(Ease::Hard) && work.is_some_and(is_hard) => {
             let said = format!("No work for the seat's {crew} crew, but one you can take now");
             (said, GOLD)
+        }
+        (false, Skill::Green) if !later && work.is_some_and(|halt| !is_hard(halt)) => {
+            let said = format!("No work for the seat's {crew} crew, and no {light} comes after");
+            (said, EMBER_LIT)
         }
         (false, _) => {
             let said = format!("No work for the seat's {crew} crew");
@@ -564,6 +583,7 @@ fn garrison(march: &March) -> String {
         archers,
         guards,
         ironbound,
+        marksmen,
         ..
     } = march.campaign.at_the_seat();
     let gate = if ironbound { "An ironbound gate, " } else { "" };
@@ -571,7 +591,8 @@ fn garrison(march: &March) -> String {
         1 => "a man-at-arms".to_owned(),
         some => format!("{some} men-at-arms"),
     };
-    let more = format!("{gate}{archers} archers and {guards} more than elsewhere");
+    let shots = if marksmen { ", all marksmen," } else { "" };
+    let more = format!("{gate}{archers} archers{shots} and {guards} more than elsewhere");
     match march.campaign.left_behind() {
         0 => format!("{more}; each castle left untaken sends {FROM_BEHIND} archers"),
         1 => format!("{more}, with those of the castle you left"),
@@ -654,7 +675,7 @@ mod tests {
             learned: 8,
             ..Default::default()
         };
-        let (mut astray, mut beyond, mut instead) = (0, 0, 0);
+        let (mut astray, mut beyond, mut instead, mut later) = (0, 0, 0, 0);
         for seed in 6107..6119 {
             let mut campaign = Campaign::new(seed, Difficulty::Normal);
             let through = campaign.ahead()[0].scout.easiest();
@@ -680,12 +701,14 @@ mod tests {
             astray += count("if no stone");
             beyond += count("Too much for");
             instead += count("one you can take now");
+            later += count("comes later");
             assert!(
                 count("one you can take now") <= count("Too much for"),
                 "{said:?}"
             );
         }
         assert!(astray > 0, "a low wall beside the gate that is asked for");
+        assert!(later > 0, "that it can wait");
         assert!(
             beyond > 0 && instead > 0,
             "work that is too much, and what to do instead"
@@ -698,7 +721,7 @@ mod tests {
             (6107, "hard without a seasoned ram crew"),
             (
                 6148,
-                "hard without a seasoned trebuchet crew, and 2 stones short",
+                "hard without a seasoned trebuchet crew, and 3 stones short",
             ),
         ] {
             let march = Campaign::new(seed, Difficulty::Normal);
