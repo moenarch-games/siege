@@ -503,7 +503,7 @@ fn every_way((campaign, who): (&Campaign, &str), practice: &Practice, known: &Kn
             let (wall, gate) = (halt.scout.wall, halt.scout.gate);
             let over = halt.scout.over;
             println!(
-                "WORD;{};{};{who};{};{};{index};{};{:?};{};{takes:.3};{:.3};{};{people};{stones};{};{};{};{};{};{}",
+                "WORD;{};{};{who};{};{};{index};{};{:?};{};{takes:.3};{:.3};{};{people};{stones};{};{};{};{};{};{};{:?}",
                 campaign.difficulty().name(),
                 campaign.seed(),
                 campaign.past().len(),
@@ -531,6 +531,7 @@ fn every_way((campaign, who): (&Campaign, &str), practice: &Practice, known: &Kn
                     ";{} {} {}",
                     garrison.archers, garrison.guards, garrison.timber
                 ),
+                it.outcome,
             );
         }
     }
