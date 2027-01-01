@@ -7,6 +7,7 @@ mod art;
 mod figures;
 pub mod folk;
 pub mod land;
+mod read;
 mod standin;
 
 use crate::shape::Shaper;

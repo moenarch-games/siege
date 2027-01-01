@@ -1,14 +1,16 @@
 //! The kits of people and what they have (`assets/kits/siege-garrison` and `siege-tower`), read into the
-//! parts and movements of [`Folk`]. One opaque material for all of it.
+//! parts and movements of [`Folk`] with render-engine's own kit reader. One opaque material for all
+//! of it.
 
 use super::Layer;
-use super::art::{Files, buffers_of, file, geometry, image, json, unpack};
 use super::folk::{Clip, Folk, LIMBS, Node, Pose};
-use render_engine::glam::{Quat, Vec3, Vec4};
+use super::read::{Kit, image, open, surface};
+use render_engine::glam::{Mat4, Vec3, Vec4};
 use render_engine::material::{StandardMaterial, TextureData};
 use render_engine::mesh::MeshData;
 use render_engine::world::World;
-use serde_json::Value;
+use render_engine_kits::scene::Scene;
+use render_engine_kits::{Joint, Skeleton, Transform};
 use std::collections::HashMap;
 
 /// A clip is kept as so many poses a second; one that loops ends as it begins.
@@ -39,33 +41,34 @@ impl Figures {
     ///
     /// If it is not what a kit is.
     pub fn read(tar: &[u8]) -> Result<Self, String> {
-        let files = unpack(tar)?;
-        let manifest: Value = json(file(&files, "manifest.json")?)?;
+        let kit = open(tar)?;
         let mut pieces: HashMap<String, [Vec<Part>; 2]> = HashMap::new();
         let mut clips = HashMap::new();
         let mut images = None;
-        for asset in manifest["assets"].as_array().ok_or("no assets")? {
-            let text = |name: &str| {
-                asset[name]
-                    .as_str()
-                    .ok_or(format!("an asset has no {name}"))
-            };
-            let (key, path) = (text("key")?, text("path")?);
+        for key in kit.keys() {
             // The kit's own name, and then the piece's.
             let (_, name) = key.split_once('.').ok_or(format!("not a piece: {key}"))?;
-            let level = usize::from(text("variant")? != "default");
-            let error = |error: String| format!("{key}: {error}");
-            let gltf = gltf::Gltf::from_slice_without_validation(file(&files, path)?)
-                .map_err(|e| error(e.to_string()))?;
-            let buffers = buffers_of(&files, path, &gltf).map_err(error)?;
-            let parts = parts(&gltf, &buffers).map_err(error)?;
-            pieces.entry(name.to_owned()).or_default()[level] = parts;
             // One figure's clips are everybody's: all have the same limbs and movements.
-            if name.starts_with("person.") && level == 0 && clips.is_empty() {
-                clips = movements(&gltf, &buffers).map_err(error)?;
+            if name.starts_with("person.") && clips.is_empty() {
+                clips = movements(&kit, key)?;
             }
-            if images.is_none() {
-                images = Some(images_of(&files, path, &gltf).map_err(error)?);
+            for variant in kit.variants(key) {
+                let scene = kit.scene(key, variant).map_err(|error| error.to_string())?;
+                if images.is_none() {
+                    let worn = &scene
+                        .parts
+                        .first()
+                        .ok_or(format!("{key}: no mesh"))?
+                        .material;
+                    images = Some((
+                        image(&kit, worn.base_color_texture.as_ref())?,
+                        surface(&kit, worn.metallic_roughness_texture.as_ref())?,
+                    ));
+                }
+                let level = usize::from(variant != "default");
+                let parts = parts(&nodes(&kit, key, variant)?, scene)
+                    .map_err(|error| format!("{key}: {error}"))?;
+                pieces.entry(name.to_owned()).or_default()[level] = parts;
             }
         }
         let (color, surface) = images.ok_or("an empty kit")?;
@@ -119,128 +122,114 @@ impl Figures {
     }
 }
 
-/// The parts of a scene, each after what it hangs on.
-fn parts(gltf: &gltf::Gltf, buffers: &[&[u8]]) -> Result<Vec<Part>, String> {
+/// The glTF of a scene for its nodes, which the kit reader does not keep: it has every mesh where
+/// it is in the scene, and what moves here are limbs on joints without a skin
+/// (moritzbrantner/render-engine#720).
+fn nodes(kit: &Kit, key: &str, variant: &str) -> Result<gltf::Gltf, String> {
+    let path = kit.scene_path(key, variant).ok_or(format!("no {key}"))?;
+    let bytes = kit.read(path).map_err(|error| error.to_string())?;
+    gltf::Gltf::from_slice_without_validation(&bytes).map_err(|error| format!("{path}: {error}"))
+}
+
+/// Where a node is from its parent.
+fn place(node: &gltf::Node) -> Vec3 {
+    Vec3::from(node.transform().decomposed().0)
+}
+
+/// The parts of a scene, each after what it hangs on, its mesh from its own joint.
+fn parts(gltf: &gltf::Gltf, mut scene: Scene) -> Result<Vec<Part>, String> {
+    /// `base` is where the node's parent is from the part `on`, and `above` where it is in the scene.
     fn walk(
         node: &gltf::Node,
-        (parent, base): (Option<usize>, Vec3),
-        buffers: &[&[u8]],
+        (on, base, above): (Option<usize>, Vec3, Vec3),
+        scene: &mut Scene,
         parts: &mut Vec<Part>,
     ) -> Result<(), String> {
-        let origin = base + Vec3::from(node.transform().decomposed().0);
+        let (origin, at) = (base + place(node), above + place(node));
         let name = node.name().unwrap_or_default().to_owned();
-        let mesh = node.mesh();
         // What only holds others together is no part; its place counts.
-        let on = if mesh.is_some() || LIMBS.contains(&name.as_str()) {
-            let mesh = mesh.map(|mesh| geometry(buffers, &mesh)).transpose()?;
+        let next = if node.mesh().is_some() || LIMBS.contains(&name.as_str()) {
+            let mesh = node.mesh().map(|_| {
+                let mut pieces = scene.parts.iter();
+                let piece = pieces.position(|piece| piece.node == name);
+                let mut mesh = scene
+                    .parts
+                    .swap_remove(piece.ok_or(format!("no {name}"))?)
+                    .mesh;
+                for position in &mut mesh.positions {
+                    *position -= at;
+                }
+                Ok::<_, String>(mesh)
+            });
             parts.push(Part {
                 name,
-                parent,
+                parent: on,
                 origin,
-                mesh,
+                mesh: mesh.transpose()?,
             });
-            (Some(parts.len() - 1), Vec3::ZERO)
+            (Some(parts.len() - 1), Vec3::ZERO, at)
         } else {
-            (parent, origin)
+            (on, origin, at)
         };
         node.children()
-            .try_for_each(|child| walk(&child, on, buffers, parts))
+            .try_for_each(|child| walk(&child, next, scene, parts))
     }
     let mut parts = Vec::new();
-    let scene = gltf.scenes().next().ok_or("no scene")?;
-    scene
+    let root = (None, Vec3::ZERO, Vec3::ZERO);
+    gltf.scenes()
+        .next()
+        .ok_or("no scene")?
         .nodes()
-        .try_for_each(|node| walk(&node, (None, Vec3::ZERO), buffers, &mut parts))?;
+        .try_for_each(|node| walk(&node, root, &mut scene, &mut parts))?;
     Ok(parts)
 }
 
-/// A value over time, as a glTF sampler has it: between its keys in a straight line.
-fn sampled<T: Copy>(times: &[f32], values: &[T], at: f32, mix: impl Fn(T, T, f32) -> T) -> T {
-    let next = times.partition_point(|&time| time <= at);
-    let (a, b) = (next.saturating_sub(1), next.min(times.len() - 1));
-    let whole = (times[b] - times[a]).max(1e-6);
-    mix(
-        values[a],
-        values[b],
-        ((at - times[a]) / whole).clamp(0.0, 1.0),
-    )
-}
-
-/// Every clip of a scene, by its name.
-pub(super) fn movements(
-    gltf: &gltf::Gltf,
-    buffers: &[&[u8]],
-) -> Result<HashMap<String, Clip>, String> {
-    use gltf::animation::util::ReadOutputs;
-    let mut clips = HashMap::new();
-    for animation in gltf.animations() {
-        let name = animation.name().ok_or("a nameless clip")?.to_owned();
-        let mut turns: Vec<(usize, Vec<f32>, Vec<Quat>)> = Vec::new();
-        let mut roots: Option<(Vec<f32>, Vec<Vec3>)> = None;
-        for channel in animation.channels() {
-            let target = channel.target().node();
-            let limb = LIMBS.iter().position(|limb| Some(*limb) == target.name());
-            let Some(limb) = limb else { continue };
-            let reader = channel.reader(|buffer| buffers.get(buffer.index()).copied());
-            let times: Vec<f32> = reader.read_inputs().ok_or("no times")?.collect();
-            match reader.read_outputs().ok_or("no values")? {
-                ReadOutputs::Rotations(values) => {
-                    turns.push((
-                        limb,
-                        times,
-                        values.into_f32().map(Quat::from_array).collect(),
-                    ));
-                }
-                // Only the hips move from where they are at rest.
-                ReadOutputs::Translations(values) if limb == 0 => {
-                    let rest = Vec3::from(target.transform().decomposed().0);
-                    roots = Some((times, values.map(|at| Vec3::from(at) - rest).collect()));
-                }
-                _ => {}
-            }
-        }
-        let ends = turns.iter().filter_map(|(_, times, _)| times.last());
-        let seconds = ends.copied().fold(0.0, f32::max).max(1e-3);
+/// Every clip of `key`, by its name.
+pub(super) fn movements(kit: &Kit, key: &str) -> Result<HashMap<String, Clip>, String> {
+    let gltf = nodes(kit, key, "default")?;
+    // The limbs as the joints of a skeleton, in their order.
+    let joints = LIMBS.map(|limb| {
+        let node = gltf.nodes().find(|node| node.name() == Some(limb));
+        Ok(Joint {
+            name: limb.to_owned(),
+            parent: None,
+            base: Mat4::IDENTITY,
+            rest: Transform {
+                translation: place(&node.ok_or(format!("{key}: no {limb}"))?),
+                ..Transform::IDENTITY
+            },
+            inverse_bind: Mat4::IDENTITY,
+        })
+    });
+    let joints = joints.into_iter().collect::<Result<_, String>>()?;
+    let skeleton = Skeleton::new(joints).map_err(|error| error.to_string())?;
+    let clips = kit
+        .clips(key, "default", &skeleton)
+        .map_err(|error| error.to_string())?;
+    let rest = skeleton.rest_pose();
+    let clips = clips.into_iter().map(|read| {
+        let seconds = read.duration().max(1e-3);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let last = (seconds * POSES).ceil().max(1.0) as u16;
         let poses = (0..=last).map(|i| {
-            let at = seconds * f32::from(i) / f32::from(last);
-            let mut pose = Pose::STILL;
-            for (limb, times, values) in &turns {
-                pose.turns[*limb] = sampled(times, values, at, Quat::slerp);
-            }
-            if let Some((times, values)) = &roots {
-                pose.root = sampled(times, values, at, Vec3::lerp);
-            }
-            pose
+            let mut joints = rest.clone();
+            read.sample(seconds * f32::from(i) / f32::from(last), &mut joints)
+                .map_err(|error| error.to_string())?;
+            Ok(Pose {
+                turns: std::array::from_fn(|limb| joints[limb].rotation),
+                // Only the hips move from where they are at rest.
+                root: joints[0].translation - rest[0].translation,
+            })
         });
         let clip = Clip {
             seconds,
-            loops: !matches!(name.as_str(), "draw" | "loose"),
+            loops: !matches!(read.name(), "draw" | "loose"),
             stride: 0.0,
-            poses: poses.collect(),
+            poses: poses.collect::<Result<_, String>>()?,
         };
-        clips.insert(name, clip);
-    }
-    Ok(clips)
-}
-
-fn images_of(
-    files: &Files,
-    path: &str,
-    gltf: &gltf::Gltf,
-) -> Result<(TextureData, TextureData), String> {
-    let scene: Value = json(file(files, path)?)?;
-    let material = gltf.materials().next().ok_or("no material")?;
-    let shown = material.pbr_metallic_roughness();
-    let color = shown.base_color_texture().map(|t| t.texture().index());
-    let surface = shown
-        .metallic_roughness_texture()
-        .map(|t| t.texture().index());
-    Ok((
-        image(files, path, &scene, color, true, 0)?,
-        image(files, path, &scene, surface, false, 1)?,
-    ))
+        Ok((read.name().to_owned(), clip))
+    });
+    clips.collect()
 }
 
 #[cfg(test)]

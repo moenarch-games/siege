@@ -3,9 +3,9 @@
 //! render-engine's own kit reader. Without it the ground is plain and nothing grows.
 
 use super::Layer;
-use super::art::{Files, buffers_of, file, unpack};
 use super::figures::movements;
 use super::folk::Clip;
+use super::read::{Kit, open};
 use render_engine::glam::{Mat4, Quat, Vec2, Vec3};
 use render_engine::layered::{Cover, LayerChannel, LayerLibrary, LayerMasks, LayerProjection};
 use render_engine::layered::{LayeredSurface, Overlay, SurfaceLayer};
@@ -16,7 +16,7 @@ use render_engine::mesh::MeshData;
 use render_engine::world::{MaterialId, ShadowCasting, TextureId, World};
 use render_engine_kits::presets::{Plant, foliage};
 use render_engine_kits::texture::Encoding;
-use render_engine_kits::{Kit, Loader, Model};
+use render_engine_kits::{Loader, Model};
 use std::collections::HashMap;
 
 const KEYS: &str = "siege-field.";
@@ -32,7 +32,7 @@ const LAYERS: [(&str, f32); 5] = [
 ];
 
 /// The kit, unpacked.
-pub struct Land(Kit<HashMap<String, Vec<u8>>>);
+pub struct Land(Kit);
 
 /// A thing that grows or lies about, in its levels of detail.
 #[derive(Clone, Debug, Default)]
@@ -63,11 +63,7 @@ impl Land {
     ///
     /// If it is not what a kit is.
     pub fn read(tar: &[u8]) -> Result<Self, String> {
-        let files = unpack(tar)?.into_iter();
-        let files = files.map(|(path, bytes)| (path, bytes.to_vec())).collect();
-        Kit::open(files)
-            .map(Self)
-            .map_err(|error| error.to_string())
+        open(tar).map(Self)
     }
 
     /// Hands everything to the GPU. A thing that cannot be read is left out and said.
@@ -98,16 +94,7 @@ impl Land {
     /// What people learn from the kit, by its names: how they stand, walk, work and fall.
     pub fn movements(&self) -> HashMap<String, Clip> {
         let read = || -> Result<HashMap<String, Clip>, String> {
-            let path = self
-                .0
-                .scene_path(MOTIONS, "default")
-                .ok_or("no movements")?;
-            let files = self.0.files();
-            let files = files.iter().map(|(path, bytes)| (path.clone(), &bytes[..]));
-            let files: Files = files.collect();
-            let gltf = gltf::Gltf::from_slice_without_validation(file(&files, path)?)
-                .map_err(|error| error.to_string())?;
-            let mut clips = movements(&gltf, &buffers_of(&files, path, &gltf)?)?;
+            let mut clips = movements(&self.0, MOTIONS)?;
             let said = self.0.descriptor().map(|all| &all["motions"]["clips"]);
             for (name, clip) in &mut clips {
                 let said = said.map(|all| &all[name]);
