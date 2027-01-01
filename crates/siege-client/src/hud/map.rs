@@ -45,7 +45,8 @@ impl Hud {
         } else {
             SEAT + 10.0
         };
-        let words = if over { 0.0 } else { WORDS };
+        // Beside the buttons where there is room for it.
+        let words = if over || beside { 0.0 } else { WORDS };
         let height = HEAD + rows as f32 * (CARD + 10.0) + seat + words + 52.0;
         let panel = Vec2::new(width, height) * s;
         let at = ((size - panel) / 2.0).max(Vec2::splat(8.0 * s)).round();
@@ -69,7 +70,15 @@ impl Hud {
             self.seat(march, Vec2::new(left, y), right - left);
             y += seat * s;
         }
-        if words > 0.0 {
+        if beside && !over {
+            let buttons = if campaign.past().is_empty() {
+                360.0
+            } else {
+                118.0
+            };
+            let line = Vec2::new(left + (buttons + 14.0) * s, y + 21.0 * s);
+            self.text(MEANT, line, 12.0, FADED, Side::Left);
+        } else if !over {
             let line = Vec2::new(left, y + 6.0 * s);
             self.text(MEANT, line, 12.0, FADED, Side::Left);
             y += words * s;
@@ -190,9 +199,9 @@ impl Hud {
                 let costs = halt.scout.costs(then.way);
                 let way = through(then.way);
                 let looks = halt.scout.ease_of(then.way).unwrap_or(Ease::Hopeless);
-                let best = if !looks.is_good() {
+                let best = if looks >= Ease::Hard {
                     let learns = learns(&halt.scout, then.way);
-                    format!("Best {way}, though {}{learns}", looks.name())
+                    format!("No good way in, {} even {way}{learns}", looks.name())
                 } else {
                     let (folk, rocks) = (costs.people, costs.stones);
                     let learns = learns(&halt.scout, then.way);
@@ -200,7 +209,12 @@ impl Hud {
                         0 => "nobody falls".to_owned(),
                         some => format!("{some} fall"),
                     };
-                    format!("Best {way}: {fall}, {rocks} stones go{learns}")
+                    let best = if looks == Ease::Doubtful {
+                        "Doubtful, best"
+                    } else {
+                        "Best"
+                    };
+                    format!("{best} {way}: {fall}, {rocks} stones go{learns}")
                 };
                 let Means { people, stones, .. } = then.means;
                 let (said, color) = chance(&then.seat, then.means);
@@ -424,9 +438,10 @@ fn reason(march: &March, halt: &Halt) -> Option<(String, Vec4)> {
         }
         (true, _) => {
             let easier = halt.scout.easiest().filter(|&easiest| easiest != way);
+            let low = halt.scout.chance(WayIn::Wall) >= Ease::Doubtful.from();
             let though = match easier {
                 // Who opens a castle first is who learns.
-                Some(WayIn::Wall) => ", if no stone opens the wall first".to_owned(),
+                _ if way != WayIn::Wall && low => ", if no stone opens the wall first".to_owned(),
                 Some(easiest) => format!(", though {} looks easier", what(easiest)),
                 None => String::new(),
             };
@@ -752,7 +767,7 @@ mod tests {
     #[test]
     fn the_first_day_tells_what_the_seat_lacks() {
         for (seed, said) in [
-            (6107, "hard without a seasoned ram crew"),
+            (6107, "hopeless without a seasoned ram crew"),
             (
                 6148,
                 "hard without a seasoned trebuchet crew, and 3 stones short",

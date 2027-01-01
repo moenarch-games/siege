@@ -230,8 +230,8 @@ const UP_A_SLOPE: [Odds; 3] = [
     Odds::by_people(1.0, 4.0),
     Odds::by_people(0.95, 6.0),
 ];
-/// No crew gets in here with what it has.
-const NEVER: Odds = Odds::by_people(0.01, 9.0);
+/// No crew gets in here, whatever it has.
+const NEVER: Odds = Odds::by_stones(0.01, 9.0);
 
 /// What there is to take a castle with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
