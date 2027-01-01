@@ -202,19 +202,19 @@ impl Odds {
 // another one first. What a crew has learned is in what a way takes; what differs is the kind of way.
 
 /// A thin wall comes down to far fewer stones than it seems to ask for.
-const THIN: Odds = Odds::by_stones(2.7, 2.5);
-const THICK: Odds = Odds::by_stones(1.05, 4.5);
-const CRAMPED: Odds = Odds::by_stones(1.1, 6.0);
-const A_GATE: Odds = Odds::by_people(1.6, 4.0);
+const THIN: Odds = Odds::by_stones(2.8, 2.0);
+const THICK: Odds = Odds::by_stones(1.05, 4.0);
+const CRAMPED: Odds = Odds::by_stones(1.15, 4.0);
+const A_GATE: Odds = Odds::by_people(1.7, 5.0);
 /// Many bows over a gate decide it.
-const WATCHED: Odds = Odds::by_people(1.1, 6.0);
+const WATCHED: Odds = Odds::by_people(1.0, 5.0);
 const MANY_BOWS: usize = 12;
-const LEVEL: Odds = Odds::by_people(1.7, 3.5);
+const LEVEL: Odds = Odds::by_people(1.4, 5.0);
 /// Over water the tower stands long under the bows, and up a slope it leans back.
-const OVER_WATER: Odds = Odds::by_people(1.0, 8.0);
+const OVER_WATER: Odds = Odds::by_people(1.05, 4.5);
 const UP_A_SLOPE: [Odds; 3] = [
     Odds::by_people(0.65, 7.0),
-    Odds::by_people(0.95, 4.0),
+    Odds::by_people(1.0, 3.5),
     Odds::by_people(1.05, 5.0),
 ];
 /// No crew gets in here with what it has.

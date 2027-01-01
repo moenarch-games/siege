@@ -15,6 +15,10 @@ const WAYS: f32 = 72.0;
 const CARD: f32 = WAYS + 150.0;
 const SEAT: f32 = WAYS + 88.0;
 const HEAD: f32 = 176.0;
+/// A line that says what the scout's words stand for.
+const WORDS: f32 = 20.0;
+const MEANT: &str =
+    "Of ten such ways in fall: inviting 9, fair 8, doubtful 5, hard 2, hopeless hardly one.";
 /// As wide as a card has to be for what the scout says.
 const NARROWEST: f32 = 440.0;
 
@@ -41,7 +45,8 @@ impl Hud {
         } else {
             SEAT + 10.0
         };
-        let height = HEAD + rows as f32 * (CARD + 10.0) + seat + 52.0;
+        let words = if over { 0.0 } else { WORDS };
+        let height = HEAD + rows as f32 * (CARD + 10.0) + seat + words + 52.0;
         let panel = Vec2::new(width, height) * s;
         let at = ((size - panel) / 2.0).max(Vec2::splat(8.0 * s)).round();
         self.rect(at, panel, 10.0, Vec4::new(0.012, 0.011, 0.010, 0.93));
@@ -63,6 +68,11 @@ impl Hud {
         if seat > 0.0 {
             self.seat(march, Vec2::new(left, y), right - left);
             y += seat * s;
+        }
+        if words > 0.0 {
+            let line = Vec2::new(left, y + 6.0 * s);
+            self.text(MEANT, line, 12.0, FADED, Side::Left);
+            y += words * s;
         }
         self.choices(shown, march, Vec2::new(left, y + 6.0 * s));
     }
@@ -724,6 +734,19 @@ mod tests {
             beyond > 0 && instead > 0,
             "work that is too much, and what to do instead"
         );
+    }
+
+    #[test]
+    fn the_map_says_what_the_words_stand_for() {
+        for (word, of_ten) in Ease::ALL
+            .into_iter()
+            .zip(["9", "8", "5", "2", "hardly one"])
+        {
+            let said = format!("{} {of_ten}", word.name());
+            assert!(MEANT.contains(&said), "{said}");
+            let chance = of_ten.parse().unwrap_or(0.5) / 10.0;
+            assert_eq!(Ease::of(chance), word, "{said}");
+        }
     }
 
     #[test]
