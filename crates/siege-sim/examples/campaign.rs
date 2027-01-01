@@ -10,7 +10,7 @@
 //! each way with a crew of each skill. `seat FROM TO DIFFICULTY PEOPLE:STONES..` has companies of those
 //! sizes try the seats of those marches by each way in, or by the way `WAY` alone (`Wall`, `Gate`, `Over`,
 //! or `Asked`: the one the seat asks for, or `Others`), with a crew of the skill `SKILL` (0 to 2) for it,
-//! and adds up how the scout's word held; `castle` does so with the castles of those seeds.
+//! and adds up how the scout's word held, not counting castles that fell by another way first; `castle` does so with the castles of those seeds.
 //!
 //! `words FROM TO DIFFICULTY [PLAYER..]` has those players go on the marches and besieges every castle ahead of them by
 //! every way in, too, which tells how often each of the scout's words holds.
@@ -715,7 +715,8 @@ struct Tried {
     way: WayIn,
     people: u16,
     word: Ease,
-    won: bool,
+    /// Whether this way in fell; none if the castle did by another one first.
+    fell: Option<bool>,
     line: String,
 }
 
@@ -795,7 +796,13 @@ fn try_the_seat(
     }
     let low = siege.breach().map_or(0.0, |breach| breach.height);
     let (up, _) = siege.besiegers().strength(siege.people());
-    let won = matches!(siege.outcome(), Outcome::Won(_));
+    // The garrison may give up to the stones while no ram has broken the gate.
+    let shut = way == WayIn::Gate && siege.gate().is_some_and(|gate| gate.barrier().is_some());
+    let fell = match siege.won_through() {
+        None => Some(false),
+        Some(through) if through == way && !shut => Some(true),
+        Some(_) => None,
+    };
     let dark = siege.daylight().is_some_and(|left| left <= 0.0);
     let end = match siege.outcome() {
         Outcome::Won(by) => format!("{by:?}"),
@@ -815,7 +822,7 @@ fn try_the_seat(
         way,
         people,
         word: scout.ease_of(way)?,
-        won,
+        fell,
         line,
     })
 }
@@ -861,8 +868,13 @@ fn seats((from, to): (u32, u32), (difficulty, seat): (Difficulty, bool), compani
                 let some = tried
                     .iter()
                     .filter(|it| it.way == way && it.people == people);
-                let some: Vec<_> = some.filter(|it| it.word == word).collect();
-                format!("{}/{}", some.iter().filter(|it| it.won).count(), some.len())
+                let some = some.filter(|it| it.word == word);
+                let some: Vec<_> = some.filter_map(|it| it.fell).collect();
+                format!(
+                    "{}/{}",
+                    some.iter().filter(|&&fell| fell).count(),
+                    some.len()
+                )
             };
             println!("| {way:?} | {people} | {} |", Ease::ALL.map(of).join(" | "));
         }

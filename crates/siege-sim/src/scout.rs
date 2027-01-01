@@ -155,6 +155,8 @@ impl Ease {
 struct Odds {
     even: f32,
     steeper: f32,
+    /// However much it takes.
+    at_least: f32,
     /// Only the people count: of gates and towers' ways as many fell to companies with one stone as with six.
     people_alone: bool,
 }
@@ -167,6 +169,7 @@ impl Odds {
         Self {
             even,
             steeper,
+            at_least: 0.0,
             people_alone: false,
         }
     }
@@ -175,20 +178,23 @@ impl Odds {
         Self {
             even,
             steeper,
+            at_least: 0.0,
             people_alone: true,
         }
     }
 
     fn of(self, needs: Needs, means: Means) -> f32 {
         let takes = needs.counted(self).of(means);
-        MOST / (1.0 + libm::powf(takes / self.even, self.steeper))
+        let more = MOST - self.at_least;
+        self.at_least + more / (1.0 + libm::powf(takes / self.even, self.steeper))
     }
 
     /// What has to be there for a way with these needs to look just fair.
     fn fair(self, needs: Needs) -> Needs {
         // A little more than the least that is called so, for what is lost in reckoning.
         let chance = Ease::Fair.from() + 1e-3;
-        let takes = self.even * libm::powf(MOST / chance - 1.0, 1.0 / self.steeper);
+        let more = (MOST - self.at_least) / (chance - self.at_least);
+        let takes = self.even * libm::powf(more - 1.0, 1.0 / self.steeper);
         let Needs { people, stones } = needs.counted(self);
         Needs {
             people: people * ALL_THERE_IS / takes,
@@ -197,25 +203,32 @@ impl Odds {
     }
 }
 
-// The odds, fitted to some 15000 sieges on marches of every difficulty, in which every castle ahead was tried by every
+// The odds, fitted to some 17000 sieges on 340 marches of every difficulty, in which every castle ahead was tried by every
 // way in (`words` in `examples/campaign.rs`). Of a way in counts whether it fell, and not at all if the castle did by
 // another one first. What a crew has learned is in what a way takes; what differs is the kind of way.
 
 /// A thin wall comes down to far fewer stones than it seems to ask for.
-const THIN: Odds = Odds::by_stones(2.8, 2.0);
-const THICK: Odds = Odds::by_stones(1.05, 4.0);
-const CRAMPED: Odds = Odds::by_stones(1.15, 4.0);
-const A_GATE: Odds = Odds::by_people(1.7, 5.0);
-/// Many bows over a gate decide it.
-const WATCHED: Odds = Odds::by_people(1.0, 5.0);
+const THIN: Odds = Odds::by_stones(2.3, 2.5);
+/// To green crews and to those that have learned, here and at the next.
+const THICK: [Odds; 2] = [Odds::by_stones(1.0, 4.5), Odds::by_stones(1.1, 3.5)];
+const CRAMPED: [Odds; 2] = [Odds::by_stones(0.95, 3.0), Odds::by_stones(1.1, 4.0)];
+/// A thick one whose garrison has less timber than an ordinary one to bar a breach with.
+const HARDLY_BARRED: Odds = Odds::by_stones(1.2, 3.0);
+const A_GATE: [Odds; 2] = [Odds::by_people(1.6, 4.0), Odds::by_people(1.9, 5.0)];
+/// With more bows than this over it they decide it.
 const MANY_BOWS: usize = 12;
-const LEVEL: Odds = Odds::by_people(1.4, 5.0);
-/// Over water the tower stands long under the bows, and up a slope it leans back.
-const OVER_WATER: Odds = Odds::by_people(1.05, 4.5);
+const WATCHED: Odds = Odds::by_people(1.0, 5.5);
+const LEVEL: Odds = Odds::by_people(1.4, 5.5);
+/// Over water the tower stands long under the bows: either there are the people for that, or hardly one in six gets over.
+const OVER_WATER: Odds = Odds {
+    at_least: 0.15,
+    ..Odds::by_people(0.9, 15.0)
+};
+/// Up a slope it leans back, and a longer bridge helps.
 const UP_A_SLOPE: [Odds; 3] = [
-    Odds::by_people(0.65, 7.0),
-    Odds::by_people(1.0, 3.5),
-    Odds::by_people(1.05, 5.0),
+    Odds::by_people(0.6, 5.0),
+    Odds::by_people(1.0, 4.0),
+    Odds::by_people(0.95, 6.0),
 ];
 /// No crew gets in here with what it has.
 const NEVER: Odds = Odds::by_people(0.01, 9.0);
@@ -610,7 +623,9 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     let stone = structure.blocks.iter().find(near)?.material;
     let height = breach.height;
     let depth = 2.0 * passage.half_depth;
-    let barred = barring(siege.garrison().spec().timber);
+    let timber = siege.garrison().spec().timber;
+    let barred = barring(timber);
+    let barred_little = f32::from(timber) < ORDINARY_TIMBER;
     let cramped = siege.scenario().cramps > 1.0;
     let whole = stones_for(stone, height, depth);
     let stones = if siege.scenario().cramps > NO_STONE {
@@ -635,17 +650,24 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
         odds: if stones >= NO_WAY {
             NEVER
         } else if cramped {
-            CRAMPED
-        } else if depth > THIN_TO {
-            THICK
-        } else {
+            CRAMPED[learned(skill)]
+        } else if depth <= THIN_TO {
             THIN
+        } else if barred_little {
+            HARDLY_BARRED
+        } else {
+            THICK[learned(skill)]
         },
     })
 }
 
 /// A wall that is thicker than this is a thick one (metres).
-pub const THIN_TO: f32 = 1.5;
+const THIN_TO: f32 = 1.5;
+
+/// Which of two odds hold for a crew.
+fn learned(skill: Skill) -> usize {
+    usize::from(skill > Skill::Green)
+}
 
 /// The stones that open a wall two times in three, with the men-at-arms barring it again. A thick wall
 /// takes them one layer after the other, and what falls from behind fills the gap.
@@ -695,7 +717,7 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
         } else if bows > MANY_BOWS {
             WATCHED
         } else {
-            A_GATE
+            A_GATE[learned(skill)]
         },
     })
 }
