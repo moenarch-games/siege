@@ -5,8 +5,8 @@ use siege_sim::campaign::{
     Build, Company, FEWEST, Gives, Halt, LEGS, MOST_PEOPLE, MOST_STONES, Report, Stage,
 };
 use siege_sim::{
-    Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege, Skill,
-    Skills, WayIn,
+    Asks, Campaign, Castle, Command, Crew, Difficulty, Ease, EngineState, Means, Outcome, Siege,
+    Skill, Skills, WayIn,
 };
 
 /// Taken in the morning with whole walls, nobody lost.
@@ -129,11 +129,18 @@ fn work_and_other(march: &Campaign) -> (&Halt, &Halt) {
     }
 }
 
+/// The way in that takes the least of the means, which marches are drawn by. Another may be likelier to fall.
+fn lightest(halt: &Halt) -> Option<WayIn> {
+    let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(f32::INFINITY);
+    let ways = WayIn::ALL.into_iter();
+    ways.min_by(|a, b| takes(a).total_cmp(&takes(b)))
+}
+
 /// The castles before each of the three choices of a march whose company knows what the first castle taught it.
 fn choices(seed: u32) -> (WayIn, Vec<Campaign>) {
     let mut march = Campaign::new(seed, Difficulty::ALL[1 + seed as usize % 2]);
     let taught = Report {
-        through: march.ahead()[0].scout.easiest(),
+        through: lightest(&march.ahead()[0]),
         learned: 8,
         ..CLEAN
     };
@@ -146,8 +153,9 @@ fn choices(seed: u32) -> (WayIn, Vec<Campaign>) {
     (march.asked().unwrap(), before)
 }
 
-/// How a castle looks to a company of so many whose crew for this way in has this skill.
-fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) -> Ease {
+/// Whether a company of so many whose crew for this way in has this skill has what it takes, by the measure marches are
+/// drawn by.
+fn has_enough(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) -> bool {
     let mut skills = Skills::default();
     skills[way as usize] = skill;
     let means = Means {
@@ -155,7 +163,7 @@ fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) 
         stones,
         skills,
     };
-    halt.scout.with(means).ease_of(way).unwrap()
+    halt.scout.with(means).takes(way).unwrap() <= 0.95
 }
 
 /// Of the first ninety castles drawn for one choice of this march none has walls that are too much for a green crew: it is
@@ -166,13 +174,14 @@ fn a_castle_without_work_is_found_for_every_choice() {
     on(&mut march, CLEAN);
     while !march.is_at_the_seat() {
         let (_, other) = work_and_other(&march);
-        let looks = to_crew(other, WayIn::Wall, (MOST_PEOPLE, MOST_STONES), Skill::Green);
-        assert_eq!(looks, Ease::Hard, "{other:?}");
+        let most = (MOST_PEOPLE, MOST_STONES);
+        let enough = has_enough(other, WayIn::Wall, most, Skill::Green);
+        assert!(!enough, "{other:?}");
         on(&mut march, CLEAN);
     }
 }
 
-/// Neither the easier castle nor the harder one is always the right one; and where the seat asks for the ram, a
+/// By what castles take, neither the easier nor the harder one is always the right one; and where the seat asks for the ram, a
 /// low wall beside the gate looks easier: so no habit trains its crew.
 #[test]
 fn looks_do_not_tell_which_castle_is_the_right_one() {
@@ -189,7 +198,7 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
             looks[asked as usize][usize::from(work.scout.least() > other.scout.least())] += 1;
             if asked == WayIn::Gate {
                 gates += 1;
-                astray += u32::from(work.scout.easiest() == Some(WayIn::Wall));
+                astray += u32::from(lightest(work) == Some(WayIn::Wall));
             }
         }
     }
@@ -214,8 +223,8 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
             .map(work_and_other)
             .enumerate()
             .filter(|(_, (work, _))| {
-                to_crew(work, asked, (20, 10), Skill::Green) == Ease::Hard
-                    && to_crew(work, asked, (24, 12), Skill::Green) == Ease::Hard
+                !has_enough(work, asked, (20, 10), Skill::Green)
+                    && !has_enough(work, asked, (24, 12), Skill::Green)
             })
             .collect();
         let legs: Vec<_> = held.iter().map(|&(leg, _)| leg).collect();
@@ -228,16 +237,16 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
             first[legs[0]] += 1;
         }
         for (_, (work, other)) in held {
-            // There is no way around, and the other one can be had.
+            // Every other way takes more than there is, and the other castle can be had.
             for way in WayIn::ALL.into_iter().filter(|&way| way != asked) {
-                assert_eq!(work.scout.ease_of(way), Some(Ease::Hard), "{seed}, {way:?}");
+                let takes = work.scout.takes(way).unwrap();
+                assert!(takes > 0.95, "{seed}, {way:?}: {takes}");
             }
-            assert_ne!(other.scout.ease(), Some(Ease::Hard), "{seed}: {other:?}");
-            let learned = to_crew(work, asked, (24, 12), Skill::Seasoned);
-            if learned == Ease::Hard {
-                hard[asked as usize] += 1;
-            } else {
+            assert!(other.scout.ease().unwrap().is_good(), "{seed}: {other:?}");
+            if has_enough(work, asked, (24, 12), Skill::Seasoned) {
                 fair[asked as usize] += 1;
+            } else {
+                hard[asked as usize] += 1;
             }
         }
     }
@@ -356,7 +365,7 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             None => assert_eq!(march.difficulty(), Difficulty::Easy),
             Some(asks) => {
                 asked[asks as usize] += 1;
-                assert_eq!(seat.ease(), Some(Ease::Hard), "{seed}: on the first day");
+                assert!(seat.ease() >= Some(Ease::Hard), "{seed}: on the first day");
                 // At a wall it is a veteran crew that brings it off; a seasoned one is a few stones short.
                 assert!(looks(asks, Skill::Veteran) <= 0.95, "{seed}: {seat:?}");
                 let short = if asks == WayIn::Wall { 1.2 } else { 1.0 };
@@ -373,23 +382,22 @@ fn the_seat_falls_to_the_crew_it_asks_for_and_to_no_other() {
             let Some(asks) = seat.asks(way, Skill::Green) else {
                 continue;
             };
-            let takes = |people, stones| {
+            let is_fair = |people, stones| {
                 let means = Means {
                     people,
                     stones,
                     ..Means::default()
                 };
-                seat.with(means).takes(way).unwrap()
+                seat.with(means).ease_of(way).unwrap().is_good()
             };
-            let fair = takes(asks.people, asks.stones);
-            assert!(fair <= 0.95, "{seed}, {way:?}: {asks:?} make it {fair}");
+            let Asks { people, stones } = asks;
+            assert!(is_fair(people, stones), "{seed}, {way:?}: {asks:?}");
+            assert!(!is_fair(people - 1, stones), "{seed}, {way:?}: {asks:?}");
+            // A gate and a tower's way ask for people alone.
+            assert_eq!(stones > 0, way == WayIn::Wall, "{seed}: {asks:?}");
             assert!(
-                takes(asks.people - 1, asks.stones) > 0.95,
-                "{seed}, {way:?}"
-            );
-            assert!(
-                takes(asks.people, asks.stones - 1) > 0.95,
-                "{seed}, {way:?}"
+                stones == 0 || !is_fair(people, stones - 1),
+                "{seed}, {way:?}: {asks:?}"
             );
         }
     }

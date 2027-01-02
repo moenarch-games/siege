@@ -74,8 +74,25 @@ So a march is a plan: that crew has to take a castle on the way, the trebuchet's
 alive. That means turning away from the crew the first castle has just taught, whose way looks easy from then on, and from
 the castle that gives more. Whoever takes what is easy, or always what is hard, comes to the seat with more people and stones and the wrong crew. Under each
 castle the map names the way in that serves the seat best, what that usually costs, what it teaches, and how the seat would
-look afterwards. When you stand before a castle, *fair* means that a company of that size, led sensibly, takes it more often
-than not; *hard* means that it mostly does not. On Easy the seat asks for no crew.
+look afterwards. On Easy the seat asks for no crew.
+
+### What the scout's words mean
+
+Every word stands for how often such a way in falls to a company like yours that is led sensibly and goes there, wherever the
+castle stands on the march, whichever way it is and whatever the difficulty:
+
+| The scout says | Of ten such ways in fall |
+| --- | --- |
+| **inviting** | nine or more |
+| **fair** | seven to nine |
+| **doubtful** | four to seven |
+| **hard** | one to four |
+| **hopeless** | fewer than one |
+
+"Fair from 15 people" or "3 stones short" count to where a way begins to look fair. A word is about one way in, not about
+the castle: stones that are meant to cover the ram may open a low wall beside a gate that looked hopeless. No ram breaks a
+gate that is bound with iron, but a garrison that is under stones while a ram stands at its doors may give up behind them:
+that counts, too, and with enough people such a gate can look fair.
 
 ### Crews that have learned
 

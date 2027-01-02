@@ -788,7 +788,7 @@ mod tests {
             assert_eq!(castle.strong, Castle::strong_in(seed, difficulty));
             if castle.strong.walls {
                 let siege = crate::Siege::new(crate::Scenario::castle(seed, difficulty));
-                let stands = siege.scout().with(means).chance(WayIn::Wall);
+                let stands = siege.scout().with(means).open_to(WayIn::Wall);
                 let planned = Castle::through_its_walls(seed, difficulty, means);
                 assert!(planned < stands + 1e-3, "{seed}: {planned} for {stands}");
             }

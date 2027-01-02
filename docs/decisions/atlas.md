@@ -60,6 +60,10 @@ What works today is described in the [README](../../README.md).
   should let the models be in household or create special kits and push them to moenarch-games, if we are dealing with
   shared assets." Asked whether the existing kits that only one game uses should move into that game, the owner
   answered "Yes". asset-tooling stays the tool.
+- **D16.i43** (owner, 2027-01-02: "Merge as it is (Recommended)"): The scout's words are true, although habits win more by
+  them. The option the owner chose read: "True words go live, no difficulty number changes. Habits stay clearly behind a
+  plan; look at them again after you have played." This answers Q91.i43, whose numbers were put to the owner with it. How many
+  words there are, which sieges count for them and what else Q92.i43 to Q97.i43 ask stays interim there.
 
 ## Questions
 
@@ -530,3 +534,33 @@ What works today is described in the [README](../../README.md).
   what it knows. It sent a ram's wounded crew back out while others sat fit in the camp, and threw stones until dusk with the ram
   waiting. This made all players better, "always the work" most, so old and new rules were compared with the same
   hand. Recommended to keep comparing that way.
+- **Q91.i43** May the scout's words be true although habits win more by them (D11.i30, D14.i30)? Interim: undecided, and this
+  change waits for it. Castles, garrisons and rules are as before: players who read a castle by the old measure play the same
+  marches siege by siege. But who reads the truer word goes in by better ways. On marches 7125 to 7252, 128 a difficulty, who
+  plans won 99 on Normal before and 103 after, on Hard 88 and 86, who trains the asked crew 102 and 104, 86 and 87. Of the
+  habits, first the other castle and then always the work went from 66 to 82 and from 45 to 62, always the easiest on Hard from
+  22 to 46, who trains one wrong crew there from 24 to 47. Every habit still loses to both planners by more than chance (the
+  closest, on Normal, p = 0.0008), but the smallest lead shrank from 33 marches to 21 on Normal and from 41 to 24 on Hard.
+  Recommended to take the true words, to change no number for it, and to look at the habits' share once the owner has played.
+  Answered by D16.i43: the true words go live as they are.
+- **Q92.i43** What does each of the scout's words mean (Q80.i36, Q86.i37)? Interim: how often such a way in falls to a company
+  that goes there and is led sensibly: inviting nine times in ten or more, fair seven to nine, doubtful four to seven, hard one to
+  four, hopeless less than one. Before there were three words without a share: of the gates called
+  hard 56 of 118 fell to crews that had learned, of the seats' walls to go over with a tower 14 of 325. Recommended to keep; whether five words are too many is for a person to say.
+- **Q93.i43** Which sieges count for a word? Interim: those the way in itself decided. A castle that fell by another way first,
+  mostly a low wall under stones meant to cover the ram, is left out, for it says nothing about the gate. Recommended to keep.
+- **Q94.i43** May the scout have two measures? Interim: yes. Castles are still drawn by what a way takes, the words go by how
+  often such ways fell. One measure for both would be simpler and would draw every march anew. By the words the castle with
+  work for the trebuchet no longer looks harder than the other nearly always, which is part of why habits gain.
+  Recommended to keep until marches are drawn anew for another reason.
+- **Q95.i43** What does the scout say of a gate no ram breaks? Interim: what sieges show. A garrison under stones with a ram at its
+  doors often gives up: 409 of 1146 such gates fell, though the scout had called every one hard, so some now look doubtful or fair.
+  At castles held like the seat that is a way around the trebuchet. Recommended to keep the word true, and to decide after
+  playing whether a garrison should give up behind such a gate.
+- **Q96.i43** Are the words right for castles outside a march, too? Interim: for gates and towers mostly, for thick walls they
+  promise too little. To green crews 45 of 84 walls that looked hard on Normal fell, and 16 of 88 hopeless ones on Hard
+  (castles 3251 to 3400). Recommended to give those walls odds of their own with the next change to the scout.
+- **Q97.i43** Is Easy too easy? Interim: nothing was changed. On marches 7125 to 7252 thirteen of fifteen players won at least 126
+  of 128, among them who always takes the first castle with ram and stones, whatever the map says; the ram alone won 113, the tower alone 105. No rule for
+  the seat on Normal and Hard has come to Easy: its seat asks for no crew and has no marksmen. Recommended to leave it, if Easy is meant
+  for who only wants to knock walls down; otherwise a seat with a few more men-at-arms would be the first thing to try.
