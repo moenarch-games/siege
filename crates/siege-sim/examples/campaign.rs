@@ -358,7 +358,7 @@ fn approach(campaign: &Campaign, halt: &Halt, how: Pick, plan: Option<Plan>) -> 
     };
     // Who wants the ram's crew to learn keeps the stones off a low wall until the ram is lost: whoever
     // is in first has learned it.
-    let low = halt.scout.chance(WayIn::Wall) >= Ease::Doubtful.from();
+    let low = halt.scout.wall.is_some_and(|wall| wall.ease().is_good());
     let spares = !last && low && way == WayIn::Gate && plan.is_none() && how != Pick::Askew;
     let way_plan = if spares { Plan::Ram } else { way.plan() };
     let reads = matches!(plan, None | Some(Plan::Read));
@@ -753,6 +753,8 @@ fn try_the_seat(
             return None;
         }
     }
+    let its = scenario.garrison;
+    let garrison = format!("{} {} {}", its.archers, its.guards, its.timber);
     let mut siege = Siege::new(scenario);
     let scout = *siege.scout();
     let (takes, plan, told) = match way {
@@ -811,9 +813,10 @@ fn try_the_seat(
     };
     let blows = siege.blows().iter().filter(|blow| blow.rammed).count();
     let line = format!(
-        "SEAT;{};{seed};{people}p {stones}st;{way:?}{};{takes:.2};{end} {}s;{told};{up} up, {} st left, {blows} blows, low {low:.1}, bars {};{shots}",
+        "SEAT;{};{seed};{people}p {stones}st;{way:?}{};{takes:.3};{:.3};{garrison};{fell:?};{end} {}s;{told};{up} up, {} st left, {blows} blows, low {low:.1}, bars {};{shots}",
         difficulty.name(),
         if least { "*" } else { "" },
+        scout.chance(way),
         siege.ticks() / 60,
         siege.stones(),
         siege.garrison().barricades().len(),
