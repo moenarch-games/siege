@@ -129,11 +129,18 @@ fn work_and_other(march: &Campaign) -> (&Halt, &Halt) {
     }
 }
 
+/// The way in that takes the least of the means, which marches are drawn by. Another may be likelier to fall.
+fn lightest(halt: &Halt) -> Option<WayIn> {
+    let takes = |way: &WayIn| halt.scout.takes(*way).unwrap_or(f32::INFINITY);
+    let ways = WayIn::ALL.into_iter();
+    ways.min_by(|a, b| takes(a).total_cmp(&takes(b)))
+}
+
 /// The castles before each of the three choices of a march whose company knows what the first castle taught it.
 fn choices(seed: u32) -> (WayIn, Vec<Campaign>) {
     let mut march = Campaign::new(seed, Difficulty::ALL[1 + seed as usize % 2]);
     let taught = Report {
-        through: march.ahead()[0].scout.easiest(),
+        through: lightest(&march.ahead()[0]),
         learned: 8,
         ..CLEAN
     };
@@ -172,7 +179,7 @@ fn a_castle_without_work_is_found_for_every_choice() {
     }
 }
 
-/// Neither the easier castle nor the harder one is always the right one; and where the seat asks for the ram, a
+/// By what castles take, neither the easier nor the harder one is always the right one; and where the seat asks for the ram, a
 /// low wall beside the gate looks easier: so no habit trains its crew.
 #[test]
 fn looks_do_not_tell_which_castle_is_the_right_one() {
@@ -189,7 +196,7 @@ fn looks_do_not_tell_which_castle_is_the_right_one() {
             looks[asked as usize][usize::from(work.scout.least() > other.scout.least())] += 1;
             if asked == WayIn::Gate {
                 gates += 1;
-                astray += u32::from(work.scout.easiest() == Some(WayIn::Wall));
+                astray += u32::from(lightest(work) == Some(WayIn::Wall));
             }
         }
     }
@@ -228,10 +235,10 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
             first[legs[0]] += 1;
         }
         for (_, (work, other)) in held {
-            // There is no way around, and the other one can be had.
+            // Every other way takes more than there is, and the other castle can be had.
             for way in WayIn::ALL.into_iter().filter(|&way| way != asked) {
-                let looks = work.scout.ease_of(way).unwrap();
-                assert!(looks >= Ease::Hard, "{seed}, {way:?}: {looks:?}");
+                let takes = work.scout.takes(way).unwrap();
+                assert!(takes > 0.95, "{seed}, {way:?}: {takes}");
             }
             assert!(other.scout.ease().unwrap().is_good(), "{seed}: {other:?}");
             let learned = to_crew(work, asked, (24, 12), Skill::Seasoned);

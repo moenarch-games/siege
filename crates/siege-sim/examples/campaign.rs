@@ -798,11 +798,9 @@ fn try_the_seat(
     }
     let low = siege.breach().map_or(0.0, |breach| breach.height);
     let (up, _) = siege.besiegers().strength(siege.people());
-    // The garrison may give up to the stones while no ram has broken the gate.
-    let shut = way == WayIn::Gate && siege.gate().is_some_and(|gate| gate.barrier().is_some());
     let fell = match siege.won_through() {
         None => Some(false),
-        Some(through) if through == way && !shut => Some(true),
+        Some(through) if through == way => Some(true),
         Some(_) => None,
     };
     let dark = siege.daylight().is_some_and(|left| left <= 0.0);

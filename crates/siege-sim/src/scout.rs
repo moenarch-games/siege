@@ -157,81 +157,114 @@ struct Odds {
     steeper: f32,
     /// However much it takes.
     at_least: f32,
-    /// Only the people count: of gates and towers' ways as many fell to companies with one stone as with six.
-    people_alone: bool,
 }
 
 /// A siege can go wrong anywhere.
 const MOST: f32 = 0.98;
 
 impl Odds {
-    const fn by_stones(even: f32, steeper: f32) -> Self {
+    const fn new(even: f32, steeper: f32) -> Self {
         Self {
             even,
             steeper,
             at_least: 0.0,
-            people_alone: false,
         }
     }
 
-    const fn by_people(even: f32, steeper: f32) -> Self {
-        Self {
-            even,
-            steeper,
-            at_least: 0.0,
-            people_alone: true,
-        }
+    /// Where the people are given with whom it falls as often as not.
+    const fn about_even(steeper: f32) -> Self {
+        Self::new(ALL_THERE_IS, steeper)
     }
 
-    fn of(self, needs: Needs, means: Means) -> f32 {
-        let takes = needs.counted(self).of(means);
+    fn of(self, counts: Needs, means: Means) -> f32 {
         let more = MOST - self.at_least;
-        self.at_least + more / (1.0 + libm::powf(takes / self.even, self.steeper))
+        self.at_least + more / (1.0 + libm::powf(counts.of(means) / self.even, self.steeper))
     }
 
-    /// What has to be there for a way with these needs to look just fair.
-    fn fair(self, needs: Needs) -> Needs {
+    /// What has to be there for a way of which this counts to look just fair.
+    fn fair(self, counts: Needs) -> Needs {
         // A little more than the least that is called so, for what is lost in reckoning.
         let chance = Ease::Fair.from() + 1e-3;
         let more = (MOST - self.at_least) / (chance - self.at_least);
         let takes = self.even * libm::powf(more - 1.0, 1.0 / self.steeper);
-        let Needs { people, stones } = needs.counted(self);
         Needs {
-            people: people * ALL_THERE_IS / takes,
-            stones: stones * ALL_THERE_IS / takes,
+            people: counts.people * ALL_THERE_IS / takes,
+            stones: counts.stones * ALL_THERE_IS / takes,
         }
     }
 }
 
-// The odds, fitted to some 17000 sieges on 340 marches of every difficulty, in which every castle ahead was tried by every
-// way in (`words` in `examples/campaign.rs`). Of a way in counts whether it fell, and not at all if the castle did by
-// another one first. What a crew has learned is in what a way takes; what differs is the kind of way.
+// The odds, fitted to some 22000 sieges: 470 marches of every difficulty, in which every castle ahead was tried by every
+// way in (`words` in `examples/campaign.rs`), and 750 castles for themselves (`castle`), whose garrisons are stronger. Of a
+// way in counts whether the castle fell by it, and not at all if it did by another one first. What a crew has learned is in
+// what a way takes; what differs is the kind of way.
 
 /// A thin wall comes down to far fewer stones than it seems to ask for.
-const THIN: Odds = Odds::by_stones(2.3, 2.5);
-/// To green crews and to those that have learned, here and at the next.
-const THICK: [Odds; 2] = [Odds::by_stones(1.0, 4.5), Odds::by_stones(1.1, 3.5)];
-const CRAMPED: [Odds; 2] = [Odds::by_stones(0.95, 3.0), Odds::by_stones(1.1, 4.0)];
+const THIN: Odds = Odds::new(2.3, 2.5);
+/// To green crews and to those that have learned, here and at the next two.
+const THICK: [Odds; 2] = [Odds::new(1.0, 4.5), Odds::new(1.1, 3.5)];
+const CRAMPED: [Odds; 2] = [Odds::new(0.95, 3.0), Odds::new(1.1, 4.0)];
 /// A thick one whose garrison has less timber than an ordinary one to bar a breach with.
-const HARDLY_BARRED: Odds = Odds::by_stones(1.2, 3.0);
-const A_GATE: [Odds; 2] = [Odds::by_people(1.6, 4.0), Odds::by_people(1.9, 5.0)];
+const HARDLY_BARRED: Odds = Odds::new(1.2, 3.0);
+const A_GATE: [Odds; 2] = [Odds::about_even(4.1), Odds::new(1.9, 5.0)];
 /// With more bows than this over it they decide it.
 const MANY_BOWS: usize = 12;
-const WATCHED: Odds = Odds::by_people(1.0, 5.5);
-const LEVEL: Odds = Odds::by_people(1.4, 5.5);
+const WATCHED: Odds = Odds::new(1.0, 5.5);
+/// No ram breaks a gate that is bound with iron, but before one that stands at it under the stones many a garrison gives up.
+const IRONBOUND: Odds = Odds::about_even(3.2);
+const LEVEL: Odds = Odds::about_even(4.6);
 /// Over water the tower stands long under the bows: either there are the people for that, or hardly one in six gets over.
 const OVER_WATER: Odds = Odds {
     at_least: 0.15,
-    ..Odds::by_people(0.9, 15.0)
+    ..Odds::new(0.9, 15.0)
 };
 /// Up a slope it leans back, and a longer bridge helps.
 const UP_A_SLOPE: [Odds; 3] = [
-    Odds::by_people(0.6, 5.0),
-    Odds::by_people(1.0, 4.0),
-    Odds::by_people(0.95, 6.0),
+    Odds::new(0.6, 5.0),
+    Odds::about_even(3.5),
+    Odds::new(0.95, 6.0),
 ];
 /// No crew gets in here, whatever it has.
-const NEVER: Odds = Odds::by_stones(0.01, 9.0);
+const NEVER: Odds = Odds::new(0.01, 9.0);
+
+/// The people with whom as many of these ways fell as not, beside an ordinary garrison of twelve archers and five
+/// men-at-arms. A green ram's crew before a gate without grate or water, and more people for what there is of it:
+const EVEN_AT_A_GATE: f32 = 9.1;
+const FOR_AN_ARCHER: f32 = 0.93;
+const FOR_A_GRATE: f32 = 4.5;
+const FOR_WATER_BEFORE_IT: f32 = 2.5;
+/// With a ram before a gate bound with iron: fewer for a crew that has learned, and for every engine on the towers after the
+/// first, for the garrison loses heart with them.
+const EVEN_AT_IRON: f32 = 21.9;
+const LESS_IF_LEARNED: f32 = 8.5;
+const LESS_FOR_AN_ENGINE: f32 = 8.2;
+const FOR_A_GUARD_AT_IRON: f32 = 4.4;
+const FOR_WATER_AT_IRON: f32 = 8.5;
+/// Where the wall is thin the stones are in first if all goes well.
+const WHERE_THE_WALL_IS_THIN: f32 = 4.7;
+/// With a tower on level ground, and with one whose crew has learned up a slope.
+const EVEN_ON_LEVEL_GROUND: f32 = 11.5;
+const FOR_AN_ARCHER_THERE: f32 = 0.74;
+const FOR_A_GUARD_THERE: f32 = 1.6;
+const EVEN_UP_A_SLOPE: f32 = 21.3;
+const FOR_A_GUARD_UP_A_SLOPE: f32 = 2.0;
+const FOR_AN_ENGINE_UP_A_SLOPE: f32 = 5.6;
+/// Nobody takes a castle with fewer.
+const FEWEST_TO_BE_EVEN: f32 = 3.0;
+
+/// So many people, whatever there is of stones.
+fn people(count: f32) -> Needs {
+    Needs {
+        people: count.max(FEWEST_TO_BE_EVEN),
+        stones: 0.0,
+    }
+}
+
+/// How many more archers and men-at-arms the garrison has than an ordinary one.
+fn beyond_ordinary(siege: &Siege) -> (f32, f32) {
+    let spec = siege.garrison().spec();
+    (f32::from(spec.archers) - 12.0, f32::from(spec.guards) - 5.0)
+}
 
 /// What there is to take a castle with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,12 +282,6 @@ pub struct Needs {
 }
 
 impl Needs {
-    /// What of it the odds go by.
-    fn counted(self, odds: Odds) -> Self {
-        let stones = if odds.people_alone { 0.0 } else { self.stones };
-        Self { stones, ..self }
-    }
-
     /// How much of what there is that takes, by what is scarcer.
     fn of(self, means: Means) -> f32 {
         let people = self.people / f32::from(means.people.max(1));
@@ -278,6 +305,8 @@ pub struct ThroughAWall {
     pub takes: f32,
     /// How likely it is to fall.
     pub chance: f32,
+    /// What the odds go by.
+    counts: Needs,
     odds: Odds,
 }
 
@@ -298,6 +327,8 @@ pub struct ThroughTheGate {
     pub takes: f32,
     /// How likely it is to fall.
     pub chance: f32,
+    /// What the odds go by.
+    counts: Needs,
     odds: Odds,
 }
 
@@ -329,6 +360,8 @@ pub struct OverAWall {
     pub takes: f32,
     /// How likely it is to fall.
     pub chance: f32,
+    /// What the odds go by.
+    counts: Needs,
     odds: Odds,
 }
 
@@ -343,12 +376,12 @@ macro_rules! eased {
             /// The people and the stones with which it looks just fair.
             #[must_use]
             pub fn fair(&self) -> Needs {
-                self.odds.fair(self.needs)
+                self.odds.fair(self.counts)
             }
 
             fn to(&mut self, means: Means) {
                 self.takes = self.needs.of(means);
-                self.chance = self.odds.of(self.needs, means);
+                self.chance = self.odds.of(self.counts, means);
             }
         }
     )+};
@@ -636,15 +669,17 @@ fn wall(siege: &Siege, skill: Skill) -> Option<ThroughAWall> {
     } else {
         whole * OF_THE_STONES[skill as usize] + barred
     };
+    let needs = Needs {
+        people: FOR_A_TREBUCHET,
+        stones,
+    };
     Some(ThroughAWall {
         stone,
         height,
         depth,
         cramped,
-        needs: Needs {
-            people: FOR_A_TREBUCHET,
-            stones,
-        },
+        needs,
+        counts: needs,
         takes: 0.0,
         chance: 0.0,
         odds: if stones >= NO_WAY {
@@ -699,7 +734,20 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
     let people = shot_at + if held_up { FOR_WATER } else { 0.0 };
     let alone = skill == Skill::Green && siege.scenario().cramps > NO_STONE;
     let people = if alone { UNSCREENED * people } else { people };
-    let people = if blows > IN_A_DAY { NO_WAY } else { people };
+    let people = people.max(FOR_A_RAM[skill as usize]);
+    let (counts, odds) = if blows > IN_A_DAY {
+        (before_iron(siege, skill, water), IRONBOUND)
+    } else if bows > MANY_BOWS {
+        (self::people(people), WATCHED)
+    } else if skill == Skill::Green {
+        let (archers, _) = beyond_ordinary(siege);
+        let grate = if portcullis { FOR_A_GRATE } else { 0.0 };
+        let water = if water { FOR_WATER_BEFORE_IT } else { 0.0 };
+        let even = EVEN_AT_A_GATE + FOR_AN_ARCHER * archers + grate + water;
+        (self::people(even), A_GATE[0])
+    } else {
+        (self::people(people), A_GATE[1])
+    };
     Some(ThroughTheGate {
         water,
         portcullis,
@@ -707,19 +755,32 @@ fn gate(siege: &Siege, skill: Skill) -> Option<ThroughTheGate> {
         blows,
         bows,
         needs: Needs {
-            people: people.max(FOR_A_RAM[skill as usize]),
+            people: if blows > IN_A_DAY { NO_WAY } else { people },
             stones: TO_CLEAR,
         },
         takes: 0.0,
         chance: 0.0,
-        odds: if blows > IN_A_DAY {
-            NEVER
-        } else if bows > MANY_BOWS {
-            WATCHED
-        } else {
-            A_GATE[learned(skill)]
-        },
+        counts,
+        odds,
     })
+}
+
+/// The people with whom a gate that no ram breaks falls as often as not.
+fn before_iron(siege: &Siege, skill: Skill, water: bool) -> Needs {
+    let passages = &siege.scenario().structure.passages;
+    let mut walls = passages.iter().filter(|it| it.kind == PassageKind::Wall);
+    let (_, guards) = beyond_ordinary(siege);
+    let engines = siege.garrison().spec().throwers.saturating_sub(1);
+    let when = |it: bool, more: f32| if it { more } else { 0.0 };
+    let even = EVEN_AT_IRON + FOR_A_GUARD_AT_IRON * guards
+        - LESS_FOR_AN_ENGINE * f32::from(engines)
+        - when(skill > Skill::Green, LESS_IF_LEARNED)
+        + when(water, FOR_WATER_AT_IRON)
+        + when(
+            walls.any(|it| 2.0 * it.half_depth <= THIN_TO),
+            WHERE_THE_WALL_IS_THIN,
+        );
+    people(even)
 }
 
 /// What an archer of the garrison is worth beside an ordinary one.
@@ -798,6 +859,24 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
                 people: against + slope + fire,
                 stones: TO_CLEAR + AT_AN_ENGINE * count,
             };
+            let (archers, guards) = beyond_ordinary(siege);
+            let (counts, odds) = if footing == Stance::Tips {
+                (needs, NEVER)
+            } else if slope > 0.0 && skill == Skill::Seasoned {
+                let even = EVEN_UP_A_SLOPE
+                    + FOR_A_GUARD_UP_A_SLOPE * guards
+                    + FOR_AN_ENGINE_UP_A_SLOPE * count;
+                (people(even), UP_A_SLOPE[1])
+            } else if slope > 0.0 {
+                (people(needs.people), UP_A_SLOPE[skill as usize])
+            } else if held_up {
+                (people(needs.people), OVER_WATER)
+            } else {
+                let even = EVEN_ON_LEVEL_GROUND
+                    + FOR_AN_ARCHER_THERE * archers
+                    + FOR_A_GUARD_THERE * guards;
+                (people(even), LEVEL)
+            };
             let way = OverAWall {
                 stretch: index,
                 name: stretch.name,
@@ -809,15 +888,8 @@ fn over(siege: &Siege, skill: Skill) -> Option<OverAWall> {
                 needs,
                 takes: 0.0,
                 chance: 0.0,
-                odds: if footing == Stance::Tips {
-                    NEVER
-                } else if slope > 0.0 {
-                    UP_A_SLOPE[skill as usize]
-                } else if held_up {
-                    OVER_WATER
-                } else {
-                    LEVEL
-                },
+                counts,
+                odds,
             };
             // Of equals the gentlest, away from the engines.
             (needs.people + needs.stones + 10.0 * steepest, way)
