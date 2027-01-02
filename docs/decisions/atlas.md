@@ -60,6 +60,10 @@ What works today is described in the [README](../../README.md).
   should let the models be in household or create special kits and push them to moenarch-games, if we are dealing with
   shared assets." Asked whether the existing kits that only one game uses should move into that game, the owner
   answered "Yes". asset-tooling stays the tool.
+- **D16.i43** (owner, 2027-01-02: "Merge as it is (Recommended)"): The scout's words are true, although habits win more by
+  them. The option the owner chose read: "True words go live, no difficulty number changes. Habits stay clearly behind a
+  plan; look at them again after you have played." This answers Q91.i43, whose numbers were put to the owner with it. How many
+  words there are, which sieges count for them and what else Q92.i43 to Q97.i43 ask stays interim there.
 
 ## Questions
 
@@ -538,6 +542,7 @@ What works today is described in the [README](../../README.md).
   22 to 46, who trains one wrong crew there from 24 to 47. Every habit still loses to both planners by more than chance (the
   closest, on Normal, p = 0.0008), but the smallest lead shrank from 33 marches to 21 on Normal and from 41 to 24 on Hard.
   Recommended to take the true words, to change no number for it, and to look at the habits' share once the owner has played.
+  Answered by D16.i43: the true words go live as they are.
 - **Q92.i43** What does each of the scout's words mean (Q80.i36, Q86.i37)? Interim: how often such a way in falls to a company
   that goes there and is led sensibly: inviting nine times in ten or more, fair seven to nine, doubtful four to seven, hard one to
   four, hopeless less than one. Before there were three words without a share: of the gates called
