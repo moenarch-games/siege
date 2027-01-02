@@ -789,7 +789,7 @@ impl Hud {
             scout.gate.map(|g| {
                 let way = way(g.water, planks(WayIn::Gate), g.steepest);
                 let said = if g.outlasts_a_day() {
-                    format!("{way}ironbound: no ram breaks it")
+                    format!("{way}ironbound: only if they give up")
                 } else {
                     let bars = if g.portcullis { "portcullis" } else { "doors" };
                     let screened = scout.means.skills[WayIn::Gate as usize] > Skill::Green;

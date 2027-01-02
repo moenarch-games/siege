@@ -153,8 +153,9 @@ fn choices(seed: u32) -> (WayIn, Vec<Campaign>) {
     (march.asked().unwrap(), before)
 }
 
-/// How a castle looks to a company of so many whose crew for this way in has this skill.
-fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) -> Ease {
+/// Whether a company of so many whose crew for this way in has this skill has what it takes, by the measure marches are
+/// drawn by.
+fn has_enough(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) -> bool {
     let mut skills = Skills::default();
     skills[way as usize] = skill;
     let means = Means {
@@ -162,7 +163,7 @@ fn to_crew(halt: &Halt, way: WayIn, (people, stones): (u16, u16), skill: Skill) 
         stones,
         skills,
     };
-    halt.scout.with(means).ease_of(way).unwrap()
+    halt.scout.with(means).takes(way).unwrap() <= 0.95
 }
 
 /// Of the first ninety castles drawn for one choice of this march none has walls that are too much for a green crew: it is
@@ -173,8 +174,9 @@ fn a_castle_without_work_is_found_for_every_choice() {
     on(&mut march, CLEAN);
     while !march.is_at_the_seat() {
         let (_, other) = work_and_other(&march);
-        let looks = to_crew(other, WayIn::Wall, (MOST_PEOPLE, MOST_STONES), Skill::Green);
-        assert!(!looks.is_good(), "{looks:?}: {other:?}");
+        let most = (MOST_PEOPLE, MOST_STONES);
+        let enough = has_enough(other, WayIn::Wall, most, Skill::Green);
+        assert!(!enough, "{other:?}");
         on(&mut march, CLEAN);
     }
 }
@@ -221,8 +223,8 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
             .map(work_and_other)
             .enumerate()
             .filter(|(_, (work, _))| {
-                !to_crew(work, asked, (20, 10), Skill::Green).is_good()
-                    && !to_crew(work, asked, (24, 12), Skill::Green).is_good()
+                !has_enough(work, asked, (20, 10), Skill::Green)
+                    && !has_enough(work, asked, (24, 12), Skill::Green)
             })
             .collect();
         let legs: Vec<_> = held.iter().map(|&(leg, _)| leg).collect();
@@ -241,11 +243,10 @@ fn sometimes_the_work_is_too_much_for_who_comes_too_soon() {
                 assert!(takes > 0.95, "{seed}, {way:?}: {takes}");
             }
             assert!(other.scout.ease().unwrap().is_good(), "{seed}: {other:?}");
-            let learned = to_crew(work, asked, (24, 12), Skill::Seasoned);
-            if !learned.is_good() {
-                hard[asked as usize] += 1;
-            } else {
+            if has_enough(work, asked, (24, 12), Skill::Seasoned) {
                 fair[asked as usize] += 1;
+            } else {
+                hard[asked as usize] += 1;
             }
         }
     }

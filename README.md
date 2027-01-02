@@ -90,8 +90,9 @@ castle stands on the march, whichever way it is and whatever the difficulty:
 | **hopeless** | fewer than one |
 
 "Fair from 15 people" or "3 stones short" count to where a way begins to look fair. A word is about one way in, not about
-the castle: stones that are meant to cover the ram may open a low wall beside a gate that looked hopeless, and a garrison
-that has lost nearly everybody gives up behind doors no ram breaks.
+the castle: stones that are meant to cover the ram may open a low wall beside a gate that looked hopeless. No ram breaks a
+gate that is bound with iron, but a garrison that is under stones while a ram stands at its doors may give up behind them:
+that counts, too, and with enough people such a gate can look fair.
 
 ### Crews that have learned
 

@@ -554,7 +554,8 @@ fn chance(seat: &Scout, means: Means) -> (String, Vec4) {
         return (said, EMBER_LIT);
     }
     let Some((_, folk, rocks, way)) = lacks(Skill::next) else {
-        return ("hopeless, whatever you bring".to_owned(), EMBER_LIT);
+        let word = seat.ease().unwrap_or(Ease::Hopeless).name();
+        return (format!("{word}, and never fair"), EMBER_LIT);
     };
     let skill = means.skills[way as usize].next();
     let crew = format!("without a {} {} crew", skill.name(), engine(way));
